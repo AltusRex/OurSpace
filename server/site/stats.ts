@@ -1,0 +1,71 @@
+/**
+ * In-house analytics: daily counters, never per-person rows. Each request adds one route view
+ * (by route pattern, so no usernames), a status class when it fails, and any events the
+ * handler recorded with track(). They're written in one batch after the response is ready.
+ */
+import type { D1Database } from "../shared/d1.js";
+
+/** Events handlers may record. Keep this list short and coarse: it's for spotting trends. */
+export type StatEvent =
+  | "signup"
+  | "login"
+  | "login-failed"
+  | "profile-saved"
+  | "profile-rejected"
+  | "comment"
+  | "comment-hustle"
+  | "message"
+  | "friend-request"
+  | "friend-accepted"
+  | "invite-created"
+  | "feedback";
+
+const ROUTES: [RegExp, string][] = [
+  [/^\/$/, "/"],
+  [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback)$/, ""],
+  [/^\/join\/[^/]+$/, "/join/:invite"],
+  [/^\/u\/[^/]+$/, "/u/:name"],
+  [/^\/u\/[^/]+\/comments(\/delete)?$/, "/u/:name/comments"],
+  [/^\/friends\/(add|of)\/[^/]+$/, "/friends/$1/:name"],
+  [/^\/friends\/(respond|remove|top8)$/, ""],
+  [/^\/messages\/[^/]+$/, "/messages/:name"],
+  [/^\/settings\/[a-z-]+$/, ""],
+  [/^\/admin\/[a-z/-]+$/, ""],
+  [/^\/invites\/revoke$/, ""],
+  [/^\/api\/profile$/, ""],
+];
+
+/** A route pattern with names and tokens taken out, or "other". Static files aren't counted. */
+export function routeLabel(path: string): string | null {
+  if (path.startsWith("/static/") || path === "/robots.txt" || path === "/favicon.ico") return null;
+  for (const [re, label] of ROUTES) {
+    const m = re.exec(path);
+    if (m) return label === "" ? path : label.replace("$1", m[1] ?? "");
+  }
+  return "other";
+}
+
+export const statDay = (now: number) => new Date(now * 1000).toISOString().slice(0, 10);
+
+export function statNames(method: string, path: string, status: number, events: readonly StatEvent[]): string[] {
+  const route = routeLabel(path);
+  if (!route) return [];
+  const names = [`${method === "POST" ? "post" : "view"}:${route}`];
+  if (status >= 400) names.push(`status:${status >= 500 ? "5xx" : status === 404 ? "404" : "4xx"} ${route}`);
+  for (const e of events) names.push(`event:${e}`);
+  return names;
+}
+
+export async function recordStats(db: D1Database, now: number, names: string[]): Promise<void> {
+  if (!names.length) return;
+  const day = statDay(now);
+  const counts = new Map<string, number>();
+  for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
+  await db.batch(
+    [...counts].map(([name, n]) =>
+      db
+        .prepare("INSERT INTO daily_stats (day, name, count) VALUES (?, ?, ?) ON CONFLICT (day, name) DO UPDATE SET count = count + excluded.count")
+        .bind(day, name.slice(0, 120), n),
+    ),
+  );
+}

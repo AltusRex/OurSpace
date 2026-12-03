@@ -81,10 +81,12 @@ export async function postComment(ctx: Ctx, me: SessionUser, owner: { id: number
   const body = cleanText(form?.get("body") ?? "", MAX_COMMENT);
   if (!body) return { ok: false, error: "Write something first.", draft: "" };
   const hustle = hustleCheck(body, await loadBlocklist(ctx.db));
+  if (hustle) ctx.track("comment-hustle");
   if (hustle) return { ok: false, error: `This comment wasn't posted because it ${hustle}. OurSpace is hustle-free: no selling, tip jars or self-promo in comments.`, draft: body };
   const recent = await ctx.db.prepare("SELECT COUNT(*) AS n FROM comments WHERE author_id = ? AND created_at > ?").bind(me.id, ctx.now - 3600).first<{ n: number }>();
   if ((recent?.n ?? 0) >= COMMENTS_PER_HOUR) return { ok: false, error: "You've posted a lot of comments this hour. Take a breather and try again later.", draft: body };
   await ctx.db.prepare("INSERT INTO comments (profile_id, author_id, body, created_at) VALUES (?, ?, ?, ?)").bind(owner.id, me.id, body, ctx.now).run();
+  ctx.track("comment");
   return { ok: true };
 }
 
@@ -201,6 +203,7 @@ export async function sendMessage(ctx: Ctx, me: SessionUser, name: string): Prom
   const recent = await ctx.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE sender_id = ? AND created_at > ?").bind(me.id, ctx.now - 3600).first<{ n: number }>();
   if ((recent?.n ?? 0) >= MESSAGES_PER_HOUR) return conversationPage(ctx, me, name, "You've sent a lot of messages this hour. Try again a bit later.", body, 429);
   await ctx.db.prepare("INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?, ?, ?, ?)").bind(me.id, them.id, body, ctx.now).run();
+  ctx.track("message");
   return redirect(`/messages/${them.username}`);
 }
 
@@ -216,7 +219,7 @@ export async function newMembersPanel(ctx: Ctx, me: SessionUser): Promise<Html> 
     )
     .bind(me.id)
     .all<{ username: string; display_name: string; created_at: number; mine: string | null; theirs: string | null }>();
-  if (!rows.results.length) return html`${panel("New on OurSpace", html`<p class="muted">Nobody else is here yet. ${me.is_admin ? html`<a href="/admin">Invite someone</a>.` : ""}</p>`)}`;
+  if (!rows.results.length) return html`${panel("New on OurSpace", html`<p class="muted">Nobody else is here yet. ${me.is_admin || me.can_invite ? html`<a href="/invites">Invite someone</a>.` : ""}</p>`)}`;
   const daysAgo = (t: number) => {
     const d = Math.floor((ctx.now - t) / 86400);
     return d <= 0 ? "joined today" : d === 1 ? "joined yesterday" : `joined ${d} days ago`;

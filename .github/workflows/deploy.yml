@@ -1,0 +1,75 @@
+name: Deploy
+
+# Deploys both Workers and applies database migrations whenever main changes.
+# It skips itself until the Cloudflare setup in docs/DEPLOY.md is done.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ vars.D1_DATABASE_ID != '' }}
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      WRANGLER: npx --yes wrangler@4.171.0
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      SITE_ORIGIN: ${{ vars.SITE_ORIGIN }}
+      CONTENT_ORIGIN: ${{ vars.CONTENT_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Check settings
+        run: |
+          fail() { echo "::error::$1 (see docs/DEPLOY.md)"; exit 1; }
+          [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]] || fail "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are needed"
+          [[ "$D1_DATABASE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "D1_DATABASE_ID doesn't look like a D1 database ID"
+          [[ "$SITE_ORIGIN" =~ ^https://[a-z0-9.-]+$ ]] || fail "SITE_ORIGIN must look like https://ourspace.example.workers.dev"
+          [[ "$CONTENT_ORIGIN" =~ ^https://[a-z0-9.-]+$ ]] || fail "CONTENT_ORIGIN must look like https://ourspace-content.example.workers.dev"
+          [[ "$SITE_ORIGIN" != "$CONTENT_ORIGIN" ]] || fail "SITE_ORIGIN and CONTENT_ORIGIN must differ"
+          sed -i "s/00000000-0000-0000-0000-000000000000/$D1_DATABASE_ID/" server/site/wrangler.toml server/content/wrangler.toml
+
+      - name: Write secrets files
+        env:
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          BOOTSTRAP_INVITE: ${{ secrets.BOOTSTRAP_INVITE }}
+        run: |
+          node -e '
+            const { AUTH_SECRET, BOOTSTRAP_INVITE, RUNNER_TEMP } = process.env;
+            if (!AUTH_SECRET || AUTH_SECRET.length < 32) { console.log("::error::AUTH_SECRET secret is missing or shorter than 32 characters"); process.exit(1); }
+            const fs = require("fs");
+            const site = { AUTH_SECRET };
+            if (BOOTSTRAP_INVITE) site.BOOTSTRAP_INVITE = BOOTSTRAP_INVITE;
+            fs.writeFileSync(`${RUNNER_TEMP}/site-secrets.json`, JSON.stringify(site), { mode: 0o600 });
+            fs.writeFileSync(`${RUNNER_TEMP}/content-secrets.json`, JSON.stringify({ AUTH_SECRET }), { mode: 0o600 });
+          '
+
+      - name: Apply database migrations
+        run: $WRANGLER d1 migrations apply ourspace --remote -c server/site/wrangler.toml
+
+      - name: Deploy the content Worker
+        run: $WRANGLER deploy -c server/content/wrangler.toml --var "SITE_ORIGIN:$SITE_ORIGIN" --secrets-file "$RUNNER_TEMP/content-secrets.json"
+
+      - name: Deploy the site Worker
+        run: $WRANGLER deploy -c server/site/wrangler.toml --var "CONTENT_ORIGIN:$CONTENT_ORIGIN" --secrets-file "$RUNNER_TEMP/site-secrets.json"
+
+      - name: Remove secrets files
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/*-secrets.json

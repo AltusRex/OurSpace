@@ -1,0 +1,111 @@
+/**
+ * The only script the main site serves. It turns passwords into PBKDF2 keys in the browser
+ * before a form is sent (see server/shared/passwords.ts for why), so raw passwords never reach
+ * the server. Raw password inputs have no `name`, so they are never submitted even if this
+ * script fails to run.
+ *
+ * Form conventions:
+ *   <form data-derive [data-username="fixed name"]>  (or an input named "username")
+ *   <input type="password" data-key="key" [data-min="10"]>  -> hidden input name="key"
+ *   <input type="password" data-confirm="id-of-password-input">
+ *   <p class="form-status" role="status"></p>
+ */
+import { CLIENT_ITERATIONS, CLIENT_SALT_PREFIX } from "../shared/passwords.js";
+
+export const CLIENT_JS = `"use strict";
+(() => {
+  const ITERATIONS = ${CLIENT_ITERATIONS};
+  const SALT_PREFIX = ${JSON.stringify(CLIENT_SALT_PREFIX)};
+  const enc = new TextEncoder();
+  async function deriveKey(username, password) {
+    const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", hash: "SHA-256", salt: enc.encode(SALT_PREFIX + username.trim().toLowerCase()), iterations: ITERATIONS },
+      base, 256);
+    return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  for (const form of document.querySelectorAll("form[data-derive]")) {
+    const status = form.querySelector(".form-status");
+    const say = (msg) => { if (status) status.textContent = msg; };
+    const buttons = form.querySelectorAll("button");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const userInput = form.querySelector("[name=username]");
+      const username = userInput ? userInput.value : form.dataset.username || "";
+      if (!username.trim()) { say("Enter your username first."); return; }
+      for (const c of form.querySelectorAll("input[data-confirm]")) {
+        const target = document.getElementById(c.dataset.confirm);
+        if (target && target.value !== c.value) { say("The two passwords don't match."); c.focus(); return; }
+      }
+      const inputs = form.querySelectorAll("input[type=password][data-key]");
+      for (const p of inputs) {
+        const min = Number(p.dataset.min || 0);
+        if (p.value.length < min) { say("Passwords need at least " + min + " characters."); p.focus(); return; }
+      }
+      buttons.forEach((b) => (b.disabled = true));
+      say("Securing your password...");
+      try {
+        for (const p of inputs) {
+          let hidden = form.querySelector("input[type=hidden][name='" + p.dataset.key + "']");
+          if (!hidden) {
+            hidden = document.createElement("input");
+            hidden.type = "hidden";
+            hidden.name = p.dataset.key;
+            form.appendChild(hidden);
+          }
+          hidden.value = await deriveKey(username, p.value);
+        }
+      } catch (err) {
+        buttons.forEach((b) => (b.disabled = false));
+        say("Your browser couldn't secure the password. Try an up-to-date browser.");
+        return;
+      }
+      HTMLFormElement.prototype.submit.call(form);
+    });
+  }
+  // Coming back with the Back button restores a page whose buttons were disabled.
+  addEventListener("pageshow", () => document.querySelectorAll("form[data-derive] button").forEach((b) => (b.disabled = false)));
+})();
+`;
+
+export const SITE_CSS = `
+*,*::before,*::after{box-sizing:border-box}
+:root{--bg:#e5e5e5;--panel:#fff;--ink:#111;--muted:#555;--brand:#036;--brand-2:#6699cc;--accent:#f60;--line:#b1d0f0;--bad:#b00020;--good:#06702a;
+  font:14px/1.5 Verdana,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+@media (prefers-color-scheme:dark){:root{--bg:#14161c;--panel:#1f232b;--ink:#e8e8ea;--muted:#a4a8b3;--brand:#0b1a2e;--brand-2:#3d6b99;--line:#33465e;--bad:#ff6b81;--good:#6fd68f}}
+body{margin:0;background:var(--bg)}
+a{color:var(--brand-2)}
+.bar{background:var(--brand);color:#fff;padding:0 16px}
+.bar-inner{max-width:960px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:48px}
+.logo{color:#fff;font-weight:bold;font-size:20px;text-decoration:none;margin-right:auto}
+.logo span{color:var(--accent)}
+.bar a.nav,.bar button.nav{color:#fff;text-decoration:none;background:none;border:0;font:inherit;padding:4px 0;cursor:pointer}
+.bar a.nav:hover,.bar button.nav:hover{text-decoration:underline}
+.bar form{margin:0}
+.bar button.nav{margin:0}
+main{max-width:960px;margin:16px auto;padding:0 16px}
+.panel{background:var(--panel);border:1px solid var(--line);margin-bottom:16px}
+.panel>h1,.panel>h2{margin:0;padding:6px 12px;background:var(--brand-2);color:#fff;font-size:15px}
+.panel>.body{padding:12px}
+.narrow{max-width:460px}
+label{display:block;font-weight:bold;margin:12px 0 4px}
+label .hint{font-weight:normal;color:var(--muted)}
+input[type=text],input[type=password],input[type=number]{width:100%;padding:8px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button,.button{display:inline-block;margin-top:14px;padding:8px 16px;font:inherit;font-weight:bold;background:var(--accent);color:#fff;border:0;cursor:pointer;text-decoration:none}
+button.secondary{background:var(--brand-2)}
+button:disabled{opacity:.6;cursor:wait}
+.error{color:var(--bad);font-weight:bold}
+.ok{color:var(--good);font-weight:bold}
+.form-status{min-height:1.5em;margin:8px 0 0;color:var(--muted)}
+.muted{color:var(--muted)}
+.qr{width:200px;height:200px;display:block;margin:8px 0;border:1px solid var(--line)}
+code,.secret{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.secret{display:block;padding:8px;background:var(--bg);border:1px dashed var(--line);letter-spacing:1px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.link-box{padding:10px;background:var(--bg);border:2px solid var(--accent)}
+.profile-bar{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:8px}
+.profile-bar h1{margin:0;font-size:20px}
+.profile-frame{display:block;width:100%;height:calc(100vh - 150px);min-height:480px;border:1px solid var(--line);background:#fff}
+details summary{cursor:pointer;font-weight:bold}
+`.trim();

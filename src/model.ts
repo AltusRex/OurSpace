@@ -16,12 +16,17 @@ export interface Theme {
   [token: string]: string;
 }
 
-/** Classic MySpace two-column flow, or a free 12-column grid for drag-and-drop placement. */
-export type CanvasMode = "classic" | "grid";
+/**
+ * - classic: MySpace two-column flow.
+ * - grid: boxes snap to a column grid.
+ * - free: boxes sit anywhere at any size (drag-and-drop editor default). On phones, free and
+ *   grid layouts fall back to a single column in reading order.
+ */
+export type CanvasMode = "classic" | "grid" | "free";
 
 export interface Canvas {
   mode: CanvasMode;
-  /** Max content width in px (classic) or total grid width in px (grid). 320..2400. */
+  /** Max content width in px (classic) or canvas width in px (grid, free). 320..2400. */
   width?: number;
   /** Grid only: number of columns (1..24) and row height in px (8..400). */
   columns?: number;
@@ -30,7 +35,9 @@ export interface Canvas {
 
 export type ClassicPlacement = { column: "left" | "right" | "full"; order?: number };
 export type GridPlacement = { col: number; row: number; colSpan: number; rowSpan: number; layer?: number };
-export type Placement = ClassicPlacement | GridPlacement;
+/** Free placement in px, relative to the top-left of the canvas. `rotate` in degrees. */
+export type FreePlacement = { x: number; y: number; w: number; h: number; z?: number; rotate?: number };
+export type Placement = ClassicPlacement | GridPlacement | FreePlacement;
 
 /** Structured style set by a visual editor: CSS property -> value, validated like any CSS. */
 export type StyleMap = Record<string, string>;

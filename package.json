@@ -1,6 +1,6 @@
 {
   "name": "spacecss",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Secure MySpace-style profile customization: a CSS compiler, container registry and sandboxed renderer.",
   "main": "dist/index.js",
   "scripts": {

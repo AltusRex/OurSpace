@@ -1,8 +1,12 @@
-import { compileLayout } from "../src/compile.js";
+import { compileLayout, type CompileOptions } from "../src/compile.js";
 import { renderProfileDocument } from "../src/render.js";
 import type { Hooks } from "../src/hooks.js";
 import type { Layout, ProfileData } from "../src/model.js";
 import { PRESETS } from "./presets.js";
+import { Editor } from "./editor.js";
+import { Store, type Source } from "./store.js";
+import { autosave, checkLayout, downloadLayout, readAutosave, type CheckReport } from "./storage.js";
+import { SPACECSS_VERSION } from "../src/version.js";
 import { FRIEND_NAMES, UPLOADS, friendPics, me, placeholder } from "./samples.js";
 
 const MEDIA = "https://media.ourspace.example";
@@ -59,6 +63,9 @@ function forPreview(doc: string): string {
   });
 }
 
+
+const compileOpts: CompileOptions = { hooks, mediaOrigin: MEDIA, outbound: (u) => u };
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const cssBox = $<HTMLTextAreaElement>("css");
 const boxesBox = $<HTMLTextAreaElement>("boxes");
@@ -69,7 +76,13 @@ const outBox = $<HTMLPreElement>("output");
 const status = $<HTMLParagraphElement>("status");
 const presetSel = $<HTMLSelectElement>("preset");
 const autoplay = $<HTMLInputElement>("autoplay");
+const undoBtn = $<HTMLButtonElement>("undo");
+const redoBtn = $<HTMLButtonElement>("redo");
+const fileInput = $<HTMLInputElement>("load-file");
+const dialog = $<HTMLDialogElement>("check-dialog");
+$("version").textContent = `v${SPACECSS_VERSION}`;
 
+presetSel.append(Object.assign(document.createElement("option"), { value: "", textContent: "Your layout", disabled: true }));
 for (const [key, p] of Object.entries(PRESETS)) {
   const o = document.createElement("option");
   o.value = key;
@@ -77,73 +90,123 @@ for (const [key, p] of Object.entries(PRESETS)) {
   presetSel.append(o);
 }
 
-function loadPreset(key: string) {
-  const { css, ...rest } = PRESETS[key].layout;
-  cssBox.value = css ?? "";
-  boxesBox.value = JSON.stringify(rest, null, 2);
-  run();
+const store = new Store(structuredClone(PRESETS.free.layout));
+const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
+
+function boxesJson(l: Layout) {
+  const { css: _css, ...rest } = l;
+  return JSON.stringify(rest, null, 2);
 }
 
+store.on((layout, source: Source) => {
+  if (source !== "css") cssBox.value = layout.css ?? "";
+  if (source !== "boxes") boxesBox.value = boxesJson(layout);
+  if (source !== "inspector") editor.renderPanel();
+  if (editor.selected && !JSON.stringify(layout.containers).includes(`"id":"${editor.selected}"`)) editor.select(null);
+  undoBtn.disabled = !store.canUndo;
+  redoBtn.disabled = !store.canRedo;
+  autosave(layout);
+  schedule(source === "css" || source === "boxes" || source === "inspector" ? 200 : 0);
+});
+
 let seq = 0;
+let loaded = false;
 async function run() {
   const mine = ++seq;
-  let layout: Layout;
-  try {
-    layout = { ...JSON.parse(boxesBox.value), css: cssBox.value };
-    boxesBox.classList.remove("bad");
-  } catch (e) {
-    boxesBox.classList.add("bad");
-    status.textContent = `Boxes: ${(e as Error).message}`;
-    return;
-  }
   const t0 = performance.now();
   try {
-    const compiled = await compileLayout(layout, { hooks, mediaOrigin: MEDIA, outbound: (u) => u });
+    const compiled = await compileLayout(store.layout, compileOpts);
     if (mine !== seq) return;
-    const doc = renderProfileDocument(compiled, data, { mediaOrigin: MEDIA, viewer: { allowAutoplay: autoplay.checked } });
-    preview.srcdoc = forPreview(doc);
+    const doc = forPreview(renderProfileDocument(compiled, data, { mediaOrigin: MEDIA, viewer: { allowAutoplay: autoplay.checked } }));
+    paint(doc);
     outBox.textContent = compiled.css.replace(/}/g, "}\n");
+    showMessages(compiled.diagnostics);
     const n = compiled.diagnostics.length;
-    msgCount.textContent = String(n);
-    msgCount.hidden = n === 0;
-    msgList.replaceChildren(
-      ...(n
-        ? compiled.diagnostics.map((d) => {
-            const li = document.createElement("li");
-            li.className = d.level;
-            const where = document.createElement("span");
-            where.className = "where";
-            where.textContent = d.source + (d.line ? `, line ${d.line}` : "");
-            const what = document.createElement("span");
-            what.textContent = d.message;
-            li.append(where, what);
-            return li;
-          })
-        : [Object.assign(document.createElement("li"), { className: "ok", textContent: "Nothing was removed. Everything you wrote is in the preview." })]),
-    );
     status.textContent = `Compiled in ${Math.round(performance.now() - t0)} ms · ${n ? `${n} thing${n === 1 ? "" : "s"} removed or changed` : "nothing removed"}`;
   } catch (e) {
     status.textContent = `Error: ${(e as Error).message}`;
   }
 }
 
+/** First render loads the frame; later renders patch it in place so scroll and selection stay put. */
+function paint(html: string) {
+  const doc = preview.contentDocument;
+  if (!loaded || !doc || !doc.body) {
+    loaded = true;
+    preview.srcdoc = html;
+    return;
+  }
+  const next = new DOMParser().parseFromString(html, "text/html");
+  doc.head.innerHTML = next.head.innerHTML;
+  doc.body.innerHTML = next.body.innerHTML;
+  editor.refresh();
+}
+preview.addEventListener("load", () => editor.attachFrame());
+
+function showMessages(diags: { level: string; source: string; message: string; line?: number }[]) {
+  const n = diags.length;
+  msgCount.textContent = String(n);
+  msgCount.hidden = n === 0;
+  msgList.replaceChildren(
+    ...(n
+      ? diags.map((d) => {
+          const li = document.createElement("li");
+          li.className = d.level;
+          const where = document.createElement("span");
+          where.className = "where";
+          where.textContent = d.source + (d.line ? `, line ${d.line}` : "");
+          const what = document.createElement("span");
+          what.textContent = d.message;
+          li.append(where, what);
+          return li;
+        })
+      : [Object.assign(document.createElement("li"), { className: "ok", textContent: "Nothing was removed. Everything you made is in the preview." })]),
+  );
+}
+
 let timer: number | undefined;
-const later = () => {
+function schedule(ms: number) {
   clearTimeout(timer);
-  timer = window.setTimeout(run, 250);
-};
-cssBox.addEventListener("input", later);
-boxesBox.addEventListener("input", later);
-autoplay.addEventListener("change", run);
-presetSel.addEventListener("change", () => loadPreset(presetSel.value));
+  timer = window.setTimeout(run, ms);
+}
+
+cssBox.addEventListener("input", () => store.set({ ...store.layout, css: cssBox.value }, "css", "css-typing"));
+boxesBox.addEventListener("input", () => {
+  try {
+    const parsed = JSON.parse(boxesBox.value);
+    boxesBox.classList.remove("bad");
+    store.set({ ...parsed, css: store.layout.css }, "boxes", "boxes-typing");
+  } catch (e) {
+    boxesBox.classList.add("bad");
+    status.textContent = `Boxes: ${(e as Error).message}`;
+  }
+});
+autoplay.addEventListener("change", () => schedule(0));
+presetSel.addEventListener("change", () => {
+  editor.select(null);
+  store.set(structuredClone(PRESETS[presetSel.value].layout), "file");
+});
+undoBtn.addEventListener("click", () => store.undo());
+redoBtn.addEventListener("click", () => store.redo());
+$("save").addEventListener("click", () => downloadLayout(store.layout));
+$("load").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", async () => {
+  const f = fileInput.files?.[0];
+  fileInput.value = "";
+  if (!f) return;
+  const report = await checkLayout(await f.text(), compileOpts);
+  showCheck(report, (layout) => {
+    editor.select(null);
+    store.set(layout, "file");
+  });
+});
 
 for (const ta of [cssBox, boxesBox]) {
   ta.addEventListener("keydown", (e) => {
     if (e.key !== "Tab" || e.shiftKey) return;
     e.preventDefault();
-    const s = ta.selectionStart, end = ta.selectionEnd;
-    ta.setRangeText("  ", s, end, "end");
-    later();
+    ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end");
+    ta.dispatchEvent(new Event("input"));
   });
 }
 
@@ -154,8 +217,41 @@ document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
       t.setAttribute("aria-selected", String(on));
       $(t.getAttribute("aria-controls")!).hidden = !on;
     });
+    editor.setActive(tab.id === "tab-design");
   }),
 );
 
-$("reset").addEventListener("click", () => loadPreset(presetSel.value));
-loadPreset("emo");
+function showCheck(report: CheckReport, open: (l: Layout) => void) {
+  $("check-headline").textContent = report.headline;
+  const list = $<HTMLUListElement>("check-lines");
+  list.replaceChildren(
+    ...report.lines.map((l) => Object.assign(document.createElement("li"), { className: l.level, textContent: l.text })),
+  );
+  const openBtn = $<HTMLButtonElement>("check-open");
+  openBtn.hidden = !report.ok;
+  openBtn.onclick = () => {
+    dialog.close();
+    if (report.layout) open(report.layout);
+  };
+  $("check-cancel").onclick = () => dialog.close();
+  dialog.showModal();
+}
+
+// Start: restore the last session if there is one (checked against this version), else a preset.
+(async () => {
+  const saved = readAutosave();
+  if (saved) {
+    const report = await checkLayout(saved, compileOpts);
+    if (report.ok && report.layout) {
+      store.reset(report.layout, "init");
+      presetSel.value = "";
+      // Only interrupt when the saved session came from a different version.
+      if (report.lines.some((l) => l.level === "info")) showCheck({ ...report, headline: `Restored your last session. ${report.headline}` }, () => {});
+      editor.setActive(true);
+      return;
+    }
+  }
+  presetSel.value = "free";
+  store.reset(structuredClone(PRESETS.free.layout), "init");
+  editor.setActive(true);
+})();

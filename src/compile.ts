@@ -32,7 +32,7 @@ export interface CompiledContainer {
 
 export interface CompiledProfile {
   version: typeof LAYOUT_VERSION;
-  canvas: Required<Canvas>;
+  canvas: CompiledCanvas;
   containers: CompiledContainer[];
   /** Compiled, scoped CSS: theme + visual-editor styles + placement + user CSS, in that order. */
   css: string;
@@ -44,6 +44,9 @@ export interface CompiledProfile {
 const SAFE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const SAFE_TOKEN = /^[a-z][a-z0-9-]{0,31}$/;
 const MAX_DEPTH = 3;
+const MIN_FREE_SIZE = 24;
+const MAX_FREE_HEIGHT = 4000;
+const MAX_FREE_TOP = 20000;
 
 export async function compileLayout(input: unknown, opts: CompileOptions): Promise<CompiledProfile> {
   const cache = new ResolveCache(opts.hooks, opts.mediaOrigin);
@@ -82,6 +85,8 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
   const frameOrigins = new Set<string>();
   const seenIds = new Set<string>();
   let count = 0;
+  let freeCursor = 0;
+  const freeBoxes: { id: string; x: number; y: number }[] = [];
   const maxContainers = opts.maxContainers ?? 80;
 
   // Theme tokens -> custom properties on the root.
@@ -157,6 +162,19 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       const rspan = clampInt(pl.rowSpan, 1, 200, 1);
       const z = clampInt(pl.layer ?? 0, 0, 50, 0);
       cssParts.push(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}{grid-column:${col}/span ${span};grid-row:${row}/span ${rspan};z-index:${z}}`);
+    } else if (canvas.mode === "free" && !parentIsGroup) {
+      const f = pl && typeof pl === "object" && "x" in pl ? pl : { x: 0, y: freeCursor, w: Math.min(canvas.width, 400), h: 200 };
+      const w = clampInt(f.w, MIN_FREE_SIZE, canvas.width, 300);
+      const x = clampInt(f.x, 0, canvas.width - w, 0);
+      const h = clampInt(f.h, MIN_FREE_SIZE, MAX_FREE_HEIGHT, 200);
+      const y = clampInt(f.y, 0, MAX_FREE_TOP, 0);
+      const z = clampInt(f.z ?? 0, 0, 100, 0);
+      const rot = clampInt(f.rotate ?? 0, -180, 180, 0);
+      freeCursor = Math.max(freeCursor, y + h + 16);
+      freeBoxes.push({ id: c.id, x, y });
+      cssParts.push(
+        `.${ROOT_CLASS} #${ID_PREFIX}${c.id}{left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z}${rot ? `;transform:rotate(${rot}deg)` : ""}}`,
+      );
     } else if (canvas.mode === "classic" && !parentIsGroup) {
       column = pl?.column === "right" || pl?.column === "full" ? pl.column : "left";
     }
@@ -189,6 +207,17 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
   if (canvas.mode === "classic") {
     const orderOf = new Map(layout.containers.map((c, i) => [c?.id, typeof (c?.placement as any)?.order === "number" ? (c.placement as any).order : i]));
     containers.sort((a, b) => (orderOf.get(a.id) ?? 0) - (orderOf.get(b.id) ?? 0));
+  }
+
+  // Free mode: reading order (top to bottom, then left to right) is what phones and screen
+  // readers get, so the DOM follows it.
+  if (canvas.mode === "free") {
+    const pos = new Map(freeBoxes.map((b) => [b.id, b]));
+    containers.sort((a, b) => {
+      const pa = pos.get(a.id)!, pb = pos.get(b.id)!;
+      return pa.y - pb.y || pa.x - pb.x;
+    });
+    canvas.height = Math.max(200, freeCursor);
   }
 
   // User CSS last, so it can override everything above.
@@ -319,11 +348,17 @@ function validateShape(input: unknown, d: Diagnostics): Layout {
   };
 }
 
-function normalizeCanvas(c: Canvas | undefined, _d: Diagnostics): Required<Canvas> {
-  const mode = c?.mode === "grid" ? "grid" : "classic";
+export interface CompiledCanvas extends Required<Canvas> {
+  /** Free mode: canvas height in px, derived from the lowest box. 0 otherwise. */
+  height: number;
+}
+
+function normalizeCanvas(c: Canvas | undefined, _d: Diagnostics): CompiledCanvas {
+  const mode = c?.mode === "grid" || c?.mode === "free" ? c.mode : "classic";
   return {
     mode,
-    width: clampInt(c?.width, 320, 2400, mode === "grid" ? 960 : 800),
+    height: 0,
+    width: clampInt(c?.width, 320, 2400, mode === "classic" ? 800 : 960),
     columns: clampInt(c?.columns, 1, 24, 12),
     rowHeight: clampInt(c?.rowHeight, 8, 400, 40),
   };

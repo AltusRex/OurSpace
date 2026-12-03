@@ -19,7 +19,10 @@ h1 b{color:#ffcc66}
 .head p{margin:4px 0 0;max-width:60ch;color:#dbe6ff;font-size:14px}
 .controls{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;font-size:14px}
 .controls select,.controls button{font:inherit;font-size:14px;padding:6px 10px;border-radius:4px;border:1px solid #8fb0e8;background:#fff;color:#0b1a40;min-height:36px}
-.controls button{cursor:pointer;background:#ffcc66;border-color:#ffcc66;font-weight:bold}
+.controls button{cursor:pointer}
+.controls button.primary{background:#ffcc66;border-color:#ffcc66;font-weight:bold}
+.controls button:disabled{opacity:.5;cursor:default}
+.version{font-size:12px;color:#c9d8ff}
 .controls label{display:flex;gap:6px;align-items:center;white-space:nowrap}
 main.band{padding-block:20px 32px}
 .work{max-width:1400px;margin:0 auto;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:20px;align-items:start}
@@ -46,19 +49,67 @@ textarea.bad{box-shadow:inset 3px 0 0 var(--err)}
 .notes{max-width:1400px;margin:18px auto 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:12px 28px;font-size:14px;color:var(--muted)}
 .notes p{margin:0}.notes b{color:var(--ink)}
 code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--soft);padding:1px 4px;border-radius:3px}
-@media(max-width:900px){.work{grid-template-columns:1fr}.stage{position:static;order:-1}#preview{height:70vh}textarea,#messages,#output{height:55vh}}
+.frame-wrap{position:relative}
+.overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.overlay.on{pointer-events:auto;touch-action:none}
+@media (max-width:700px){.overlay.on{touch-action:pan-y}}
+.ov-box{position:absolute;outline:1px dashed transparent;pointer-events:none}
+.overlay.on .ov-box{outline-color:rgba(255,138,61,.45)}
+.ov-box.sel{outline:2px solid var(--accent)}
+.ov-tag{position:absolute;left:-2px;top:-22px;background:var(--accent);color:#fff;font:12px/20px ui-monospace,Consolas,monospace;padding:0 6px;border-radius:3px 3px 0 0;white-space:nowrap}
+.ov-h{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--accent);border-radius:2px;pointer-events:auto;margin:-6px 0 0 -6px}
+.ov-nw{left:0;top:0;cursor:nwse-resize}.ov-n{left:50%;top:0;cursor:ns-resize}.ov-ne{left:100%;top:0;cursor:nesw-resize}.ov-e{left:100%;top:50%;cursor:ew-resize}
+.ov-se{left:100%;top:100%;cursor:nwse-resize}.ov-s{left:50%;top:100%;cursor:ns-resize}.ov-sw{left:0;top:100%;cursor:nesw-resize}.ov-w{left:0;top:50%;cursor:ew-resize}
+.ov-guide{position:absolute;background:#ff2e7e;pointer-events:none}.ov-guide.v{width:1px}.ov-guide.h{height:1px}
+.design-panel{height:min(68vh,720px);overflow:auto;padding:4px 16px 16px;font-size:14px}
+.insp-section{border-bottom:1px solid var(--soft);padding:10px 0 12px}
+.insp-section h4{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:bold}
+.insp-head{display:flex;align-items:baseline;gap:10px;padding-top:12px}.insp-head h3{margin:0;font-size:18px}
+.insp-actions{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0}
+.design-panel button{font:inherit;font-size:13px;padding:6px 10px;border-radius:4px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer;min-height:32px}
+.design-panel button:hover{border-color:var(--accent)}
+.design-panel button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:bold}
+.design-panel button.danger{color:var(--err)}
+.design-panel button.link{border:0;background:none;color:var(--muted);text-decoration:underline;padding:2px 4px;min-height:0}
+.palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:6px}
+.palette button{text-align:left}
+.insp-note{margin:10px 0 0;color:var(--muted);font-size:13px}
+.field{display:grid;gap:3px;margin:0 0 10px}
+.field label,.field .label{font-size:13px;font-weight:bold}
+.field small{color:var(--muted);font-size:12px}
+.field input,.field select,.field textarea{font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);width:100%}
+.field textarea{font:13px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+.field.check{display:flex;align-items:center;gap:8px}.field.check input{width:auto}
+.field.color{grid-template-columns:1fr auto auto auto;align-items:center;gap:8px}
+.field.color input{width:44px;height:32px;padding:2px}
+.pos-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
+.link-row{display:grid;grid-template-columns:1fr 1.4fr auto;gap:6px;margin-bottom:6px}
+dialog{border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);max-width:min(560px,92vw);padding:20px 22px}
+dialog::backdrop{background:rgba(0,10,40,.55)}
+dialog h2{margin:0 0 8px;font-size:20px}
+#check-lines{margin:0;padding-left:18px;max-height:40vh;overflow:auto;font-size:14px}
+#check-lines li{margin:4px 0}#check-lines li.warning{color:var(--warn)}#check-lines li.error{color:var(--err)}
+.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.dialog-actions button{font:inherit;font-size:14px;padding:8px 14px;border-radius:4px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.dialog-actions button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:bold}
+@media(max-width:900px){.work{grid-template-columns:1fr}.stage{position:static;order:-1}#preview{height:70vh}textarea,#messages,#output,.design-panel{height:55vh}}
 </style>
 
 <header class="band">
   <div class="head">
     <div>
       <h1>OurSpace <b>SpaceCSS</b> playground</h1>
-      <p>Write any CSS you like. Everything is checked, scoped to your profile and made safe before anyone sees it.</p>
+      <p>Drag boxes anywhere, or write any CSS you like. Everything is checked and made safe before anyone sees it.</p>
     </div>
     <div class="controls">
       <label for="preset">Start from <select id="preset"></select></label>
+      <button type="button" id="undo" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" id="redo" disabled title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" id="save" class="primary">Save layout</button>
+      <button type="button" id="load">Open layout</button>
+      <input type="file" id="load-file" accept=".json,application/json" hidden>
       <label><input type="checkbox" id="autoplay"> Visitor allows autoplay</label>
-      <button type="button" id="reset">Reset</button>
+      <span id="version" class="version"></span>
     </div>
   </div>
 </header>
@@ -67,12 +118,16 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
   <div class="work">
     <section class="editor" aria-label="Editor">
       <div class="tabs" role="tablist">
-        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="true">Your CSS</button>
+        <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
+        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
         <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
       </div>
-      <div id="pane-css" role="tabpanel">
+      <div id="pane-design" role="tabpanel">
+        <div id="design-panel" class="design-panel"></div>
+      </div>
+      <div id="pane-css" role="tabpanel" hidden>
         <textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
       </div>
       <div id="pane-boxes" role="tabpanel" hidden>
@@ -91,14 +146,28 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
 
     <section class="stage" aria-label="Preview">
       <div class="stage-bar"><b>Preview</b><p id="status">Compiling…</p></div>
-      <iframe id="preview" sandbox="" title="Profile preview"></iframe>
+      <div class="frame-wrap">
+        <!-- allow-same-origin lets the editor read where boxes are drawn; scripts stay off inside. -->
+        <iframe id="preview" sandbox="allow-same-origin" title="Profile preview"></iframe>
+        <div id="overlay" class="overlay" aria-hidden="true"></div>
+      </div>
     </section>
   </div>
 
   <div class="notes">
     <p><b>Shortcuts:</b> <code>glitter</code>, <code>rounded</code>, <code>text-glow</code>, <code>box-glow</code>, <code>blink</code>, <code>rainbow-text</code>, <code>scroll-box</code>. Box types work as selectors (<code>top8</code>, <code>blurbs</code>, <code>music-player</code>) and box ids as <code>#song</code>.</p>
+    <p><b>Your work is saved in this browser</b> as you go. Use Save layout to keep a file; opening it in a newer playground checks it and lists anything that changed.</p>
     <p><b>Pictures here are stand-ins.</b> This page can't load outside images, so <code>media:</code> uploads show sample art and web addresses show a grey "copied" card. The real site copies them to its own server.</p>
     <p><b>Links</b> are checked after following redirects. Store and donation links (Etsy, Ko-fi, Cash App and others) are removed; links to your other socials stay.</p>
   </div>
 </main>
+<dialog id="check-dialog" aria-labelledby="check-title">
+  <h2 id="check-title">Layout check</h2>
+  <p id="check-headline"></p>
+  <ul id="check-lines"></ul>
+  <div class="dialog-actions">
+    <button type="button" id="check-cancel">Close</button>
+    <button type="button" id="check-open" class="primary">Open it</button>
+  </div>
+</dialog>
 <script src="playground.js"></script>

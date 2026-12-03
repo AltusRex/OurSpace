@@ -17,11 +17,18 @@ from OurSpace's own servers.
 
 ## Try it
 
+**No install needed:** download the repo (Code, then Download ZIP on GitHub), unzip it and
+double-click `playground/index.html`. It opens in any browser.
+
+**For development** (Node.js 22+):
+
 ```bash
-npm install
-npm test               # 87 tests, including CSS and HTML attack corpora
-npm run playground     # builds playground/dist/index.html; open it in a browser
+npm install            # also sets up the git hook that keeps the playground built
+npm run check          # type check, 87 tests (incl. CSS and HTML attack corpora), playground build
 ```
+
+The built playground is committed on purpose and must be rebuilt before every commit. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
@@ -34,7 +41,7 @@ npm run playground     # builds playground/dist/index.html; open it in a browser
 | `src/compile.ts` | `compileLayout()`: the single save-time pipeline |
 | `src/render.ts` | Per-view rendering, CSP and response headers |
 | `src/hooks.ts` | Where the platform plugs in media re-hosting and link checking |
-| `playground/` | A live editor to try layouts and attacks |
+| `playground/` | A live editor to try layouts and attacks (`index.html` and `playground.js` are built; edit `template.html` and the `.ts` files) |
 | `docs/DESIGN.md` | How it works, the security model, and what comes next |
 
 ## Usage

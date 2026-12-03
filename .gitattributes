@@ -1,0 +1,4 @@
+# LF everywhere, so the generated playground is byte-identical on Windows and Linux
+# and the shell hook runs under Git for Windows.
+* text=auto eol=lf
+*.png binary

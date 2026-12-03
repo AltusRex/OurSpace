@@ -12,6 +12,7 @@ import { clearSessionCookie, clientIp, editorCsp, isSameOrigin, readForm, redire
 import { EMBED_PROVIDERS, profileSandbox } from "../../src/index.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import * as friends from "./friends.js";
+import * as social from "./social.js";
 import { MAX_LAYOUT_BYTES, saveProfile } from "./profile-api.js";
 import { DUMMY_RECORD, hashForStorage, normalizeUsername, parseClientKey, PASSWORD_SCHEME, USERNAME_RE, verifyPassword } from "../shared/passwords.js";
 import { clearFailures, isLocked, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
@@ -78,9 +79,11 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
   const profile = /^\/u\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const addFriend = /^\/friends\/add\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const friendsOf = /^\/friends\/of\/([A-Za-z0-9_]{3,20})$/.exec(path);
+  const convo = /^\/messages\/([A-Za-z0-9_]{3,20})$/.exec(path);
+  const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete)?$/.exec(path);
 
   if (method === "GET") {
-    if (path === "/") return page(views.homePage(ctx.user));
+    if (path === "/") return page(views.homePage(ctx.user, ctx.user ? await social.newMembersPanel(ctx, ctx.user) : undefined));
     if (path === "/login") return ctx.user ? redirect("/") : page(views.loginPage());
     if (path === "/recover") return page(views.recoverPage());
     if (join) return joinGet(ctx, join[1]);
@@ -92,6 +95,8 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
     if (addFriend) return requireUser(ctx, (u) => friends.addFriendPage(ctx, u, addFriend[1]));
     if (friendsOf) return requireUser(ctx, (u) => friends.friendsOfPage(ctx, u, friendsOf[1]));
+    if (path === "/messages") return requireUser(ctx, (u) => social.inboxPage(ctx, u));
+    if (convo) return requireUser(ctx, (u) => social.conversationPage(ctx, u, convo[1]));
   } else {
     if (path === "/login") return loginPost(ctx);
     if (path === "/logout") return logoutPost(ctx);
@@ -102,6 +107,8 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
     if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
     if (path === "/api/profile") return ctx.user ? profilePost(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (addFriend) return requireUser(ctx, (u) => friends.addFriend(ctx, u, addFriend[1]));
+    if (convo) return requireUser(ctx, (u) => social.sendMessage(ctx, u, convo[1]));
+    if (comments) return requireUser(ctx, (u) => (comments[2] ? social.deleteComment(ctx, u, comments[1]) : commentPost(ctx, u, comments[1])));
     if (path === "/friends/respond") return requireUser(ctx, (u) => friends.respond(ctx, u));
     if (path === "/friends/remove") return requireUser(ctx, (u) => friends.cancelOrRemove(ctx, u));
     if (path === "/friends/top8") return requireUser(ctx, (u) => friends.saveTop8(ctx, u));
@@ -373,7 +380,7 @@ async function revokeInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
 
 /* ---------------------------------------------------------------- profiles */
 
-async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<Response> {
+async function profileView(ctx: Ctx, u: SessionUser, rawName: string, commentError?: { error: string; draft: string }): Promise<Response> {
   const name = rawName.toLowerCase();
   if (name !== rawName) return redirect(`/u/${name}`);
   const owner = await ctx.db
@@ -387,8 +394,17 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   try {
     frameOrigins = owner.compiled_json ? ((JSON.parse(owner.compiled_json) as { frameOrigins?: string[] }).frameOrigins ?? []) : [];
   } catch {}
-  const rel = await friends.relation(ctx.db, u.id, owner.id);
-  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }), friends.friendButton(rel, owner)));
+  const [rel, list] = await Promise.all([friends.relation(ctx.db, u.id, owner.id), social.loadComments(ctx.db, owner.id)]);
+  const below = social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft);
+  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }), friends.friendButton(rel, owner), below), commentError ? 400 : 200);
+}
+
+async function commentPost(ctx: Ctx, u: SessionUser, name: string): Promise<Response> {
+  const owner = await friends.findUser(ctx.db, name);
+  if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const result = await social.postComment(ctx, u, owner);
+  if (!result.ok) return profileView(ctx, u, owner.username, result);
+  return redirect(`/u/${owner.username}#comments`);
 }
 
 /* ---------------------------------------------------------------- profile editing API */

@@ -25,7 +25,8 @@ ${
   user
     ? html`<a class="nav" href="/u/${user.username}">My profile</a>
 <a class="nav" href="/edit">Edit</a>
-<a class="nav" href="/friends">Friends</a>
+<a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
+<a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
 <a class="nav" href="/settings">Settings</a>
 ${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
 <form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form>`
@@ -44,7 +45,7 @@ const panel = (title: string, body: Html, cls = "") =>
 
 const errorLine = (error?: string) => (error ? html`<p class="error" role="alert">${error}</p>` : "");
 
-export function homePage(user: SessionUser | null): Html {
+export function homePage(user: SessionUser | null, extra?: Html): Html {
   if (!user) {
     return page(
       "Welcome",
@@ -58,19 +59,8 @@ No ads, no algorithms, no hustle.</p>
       ),
     );
   }
-  return page(
-    "Home",
-    user,
-    panel(
-      `Hi, ${user.display_name}!`,
-      html`<p>This is the testbed. Here's what works so far:</p>
-<ul>
-<li><a href="/u/${user.username}">Your profile page</a> (layouts arrive in the next stage)</li>
-<li><a href="/settings">Settings</a>: change your password or authenticator</li>
-${user.is_admin ? html`<li><a href="/admin">Admin</a>: invite people</li>` : ""}
-</ul>`,
-    ),
-  );
+  return page("Home", user, html`${panel(`Hi, ${user.display_name}!`, html`<p>Welcome to the OurSpace testbed.
+<a href="/edit">Decorate your profile</a>, find people below, and leave them a comment.</p>`)}${extra ?? ""}`);
 }
 
 export function loginPage(opts: { username?: string; error?: string } = {}): Html {
@@ -281,18 +271,19 @@ ${panel(
   );
 }
 
-export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string, sandbox: string, friend: Html): Html {
+export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string, sandbox: string, friend: Html, below: Html): Html {
   const mine = user.username === owner.username;
   return page(
     owner.display_name,
     user,
     html`<div class="profile-bar"><h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
-${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : friend}
-<a href="/friends/of/${owner.username}">Friends</a></div>
+${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
+<a href="/friends/of/${owner.username}">Friends</a> <a href="#comments">Comments</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
-  referrerpolicy="no-referrer" loading="eager"></iframe>`,
+  referrerpolicy="no-referrer" loading="eager"></iframe>
+${below}`,
   );
 }
 

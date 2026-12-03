@@ -20,12 +20,26 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
     )
     .bind(owner.id)
     .all<{ username: string; display_name: string }>();
+  const comments = await db
+    .prepare(
+      `SELECT u.username, u.display_name, c.body, c.created_at FROM comments c JOIN users u ON u.id = c.author_id
+       WHERE c.profile_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 50`,
+    )
+    .bind(owner.id)
+    .all<{ username: string; display_name: string; body: string; created_at: number }>();
   return {
     user: { name: owner.display_name, headline: owner.headline || undefined, mood: owner.mood || undefined },
     friends: friends.results.map((f) => ({ name: f.display_name, url: `${site}/u/${f.username}` })),
-    comments: [],
+    comments: comments.results.map((c) => ({
+      author: c.display_name,
+      authorUrl: `${site}/u/${c.username}`,
+      date: new Date(c.created_at * 1000).toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }),
+      text: c.body,
+    })),
     actions: [
       { label: "Add to Friends", url: `${site}/friends/add/${owner.username}` },
+      { label: "Send Message", url: `${site}/messages/${owner.username}` },
+      { label: "Leave a Comment", url: `${site}/u/${owner.username}#comments` },
       { label: "View Friends", url: `${site}/friends/of/${owner.username}` },
     ],
   };

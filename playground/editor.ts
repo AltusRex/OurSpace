@@ -72,7 +72,6 @@ export class Editor {
     ov.addEventListener("pointermove", (e) => this.onMove(e));
     ov.addEventListener("pointerup", (e) => this.onUp(e));
     ov.addEventListener("pointercancel", (e) => this.onUp(e));
-    ov.addEventListener("wheel", (e) => this.doc?.defaultView?.scrollBy(e.deltaX, e.deltaY), { passive: true });
     window.addEventListener("keydown", (e) => this.onKey(e));
     window.addEventListener("resize", () => this.refresh());
   }
@@ -88,6 +87,11 @@ export class Editor {
   private get stacked(): boolean {
     return this.els.frame.clientWidth <= 640;
   }
+  /** How much the preview is scaled down to fit (1 = actual size). */
+  private get scale(): number {
+    const f = this.els.frame;
+    return f.offsetWidth ? f.getBoundingClientRect().width / f.offsetWidth : 1;
+  }
   private get free(): boolean {
     return this.store.layout.canvas?.mode === "free";
   }
@@ -101,7 +105,6 @@ export class Editor {
 
   /** Called after every render of the profile. */
   attachFrame() {
-    this.doc?.defaultView?.addEventListener("scroll", () => this.refresh(), { passive: true });
     this.refresh();
   }
 
@@ -128,7 +131,7 @@ export class Editor {
       Object.assign(o.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
       if (id === this.selected) {
         const tag = document.createElement("span");
-        tag.className = "ov-tag";
+        tag.className = r.top < 24 ? "ov-tag inside" : "ov-tag";
         tag.textContent = `#${id}`;
         o.append(tag);
         if (this.free && this.isTopLevel(id) && !this.stacked) {
@@ -168,7 +171,8 @@ export class Editor {
   private boxAt(clientX: number, clientY: number): string | null {
     // Pointer events give page coordinates; elementFromPoint inside the frame needs frame ones.
     const r = this.els.frame.getBoundingClientRect();
-    const el = this.doc?.elementFromPoint(clientX - r.left, clientY - r.top)?.closest("section.sc-box");
+    const s = this.scale;
+    const el = this.doc?.elementFromPoint((clientX - r.left) / s, (clientY - r.top) / s)?.closest("section.sc-box");
     return el ? el.id.replace(/^u-/, "") : null;
   }
 
@@ -193,8 +197,9 @@ export class Editor {
       this.els.overlay.style.cursor = this.active && this.boxAt(e.clientX, e.clientY) ? (this.free ? "move" : "pointer") : "default";
       return;
     }
-    const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
-    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    const sc = this.scale;
+    if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < 3) return;
+    const dx = (e.clientX - d.startX) / sc, dy = (e.clientY - d.startY) / sc;
     d.moved = true;
     const s = d.start;
     let { x, y, w, h } = s;
@@ -328,7 +333,6 @@ export class Editor {
     const canvas = doc?.querySelector(".sc-layout");
     if (!doc || !canvas) return;
     const c = canvas.getBoundingClientRect();
-    const scrollY = doc.defaultView?.scrollY ?? 0;
     const measured = new Map<string, FreePlacement>();
     for (const box of this.store.layout.containers) {
       const el = doc.getElementById(`u-${box.id}`);
@@ -336,7 +340,6 @@ export class Editor {
       const r = el.getBoundingClientRect();
       measured.set(box.id, { x: Math.round(r.left - c.left), y: Math.round(r.top - c.top), w: Math.round(r.width), h: Math.round(r.height) });
     }
-    void scrollY;
     this.store.update((l) => {
       l.canvas = { mode: "free", width: Math.round(c.width) };
       for (const box of l.containers) {
@@ -352,9 +355,11 @@ export class Editor {
     const id = uniqueId(type === "music-player" ? "music" : type, allIds(this.store.layout.containers));
     const box: ContainerInstance = { id, type, ...(start.title ? { title: start.title } : {}), ...(start.props ? { props: structuredClone(start.props) } : {}) };
     if (this.free) {
-      const scrollY = this.doc?.defaultView?.scrollY ?? 0;
+      // Drop the new box near the top of what's visible on screen.
+      const frameTop = this.els.frame.getBoundingClientRect().top;
+      const visibleTop = Math.max(0, -frameTop) / this.scale;
       const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
-      const top = Math.max(0, Math.round(scrollY + 40 - (canvas ? canvas.top + scrollY : 0)));
+      const top = Math.max(0, Math.round(visibleTop + 40 - (canvas ? canvas.top : 0)));
       box.placement = { x: 24, y: Math.round(top / GRID) * GRID, w: Math.min(start.w, this.canvasWidth()), h: start.h, z: this.topZ() + 1 };
     }
     void spec;

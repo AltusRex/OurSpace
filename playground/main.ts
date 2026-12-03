@@ -4,6 +4,7 @@ import type { Hooks } from "../src/hooks.js";
 import type { Layout, ProfileData } from "../src/model.js";
 import { PRESETS } from "./presets.js";
 import { Editor } from "./editor.js";
+import { Viewport, type ViewMode } from "./viewport.js";
 import { Store, type Source } from "./store.js";
 import { autosave, checkLayout, downloadLayout, readAutosave, type CheckReport } from "./storage.js";
 import { SPACECSS_VERSION } from "../src/version.js";
@@ -51,6 +52,8 @@ const data: ProfileData = {
 /** Display-only: swap internal media URLs for the playground's stand-in pictures. */
 function forPreview(doc: string): string {
   const safe = (s: string) => s.replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  // The preview frame is sized to its content, so the profile's "fill the screen" min-height would only ever grow it.
+  doc = doc.replace("</head>", "<style>.sc-root{min-height:0!important}</style></head>");
   doc = doc.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com">`);
   return doc.replace(/https:\/\/media\.ourspace\.example\/([a-z]+)\/([^"')\s]+)/g, (_m, kind: string, rest: string) => {
     if (kind === "pfp") return safe(friendPics[Number(rest)] ?? me);
@@ -92,6 +95,17 @@ for (const [key, p] of Object.entries(PRESETS)) {
 
 const store = new Store(structuredClone(PRESETS.free.layout));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
+const viewport = new Viewport(
+  { outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") },
+  () => editor.refresh(),
+);
+const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
+for (const b of viewButtons)
+  b.addEventListener("click", () => {
+    for (const o of viewButtons) o.setAttribute("aria-pressed", String(o === b));
+    viewport.setMode(b.dataset.view as ViewMode);
+    editor.renderPanel();
+  });
 
 function boxesJson(l: Layout) {
   const { css: _css, ...rest } = l;
@@ -118,6 +132,7 @@ async function run() {
     const compiled = await compileLayout(store.layout, compileOpts);
     if (mine !== seq) return;
     const doc = forPreview(renderProfileDocument(compiled, data, { mediaOrigin: MEDIA, viewer: { allowAutoplay: autoplay.checked } }));
+    viewport.setDesktopWidth(compiled.canvas.width + 24);
     paint(doc);
     outBox.textContent = compiled.css.replace(/}/g, "}\n");
     showMessages(compiled.diagnostics);
@@ -139,9 +154,12 @@ function paint(html: string) {
   const next = new DOMParser().parseFromString(html, "text/html");
   doc.head.innerHTML = next.head.innerHTML;
   doc.body.innerHTML = next.body.innerHTML;
-  editor.refresh();
+  viewport.watch();
 }
-preview.addEventListener("load", () => editor.attachFrame());
+preview.addEventListener("load", () => {
+  editor.attachFrame();
+  viewport.watch();
+});
 
 function showMessages(diags: { level: string; source: string; message: string; line?: number }[]) {
   const n = diags.length;
@@ -217,9 +235,31 @@ document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
       t.setAttribute("aria-selected", String(on));
       $(t.getAttribute("aria-controls")!).hidden = !on;
     });
-    editor.setActive(tab.id === "tab-design");
+    editor.setActive(tab.id === "tab-design" && !document.body.classList.contains("live"));
   }),
 );
+
+// Preview: hide the editor and show the profile full-width at actual size, like a visitor sees it.
+const liveBtn = $<HTMLButtonElement>("live");
+function setLive(on: boolean) {
+  document.body.classList.toggle("live", on);
+  liveBtn.setAttribute("aria-pressed", String(on));
+  liveBtn.textContent = on ? "Back to editing" : "Preview";
+  if (on) editor.select(null);
+  editor.setActive(!on && $("tab-design").getAttribute("aria-selected") === "true");
+  if (on && viewport.mode === "actual") {
+    for (const o of viewButtons) o.setAttribute("aria-pressed", String(o.dataset.view === "fit"));
+    viewport.mode = "fit";
+  }
+  viewport.setLive(on);
+  if (on) window.scrollTo({ top: 0 });
+  const fit = viewButtons.find((b) => b.dataset.view === "fit");
+  if (fit) fit.textContent = on ? "Desktop" : "Fit";
+}
+liveBtn.addEventListener("click", () => setLive(!document.body.classList.contains("live")));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.body.classList.contains("live") && !$<HTMLDialogElement>("check-dialog").open) setLive(false);
+});
 
 function showCheck(report: CheckReport, open: (l: Layout) => void) {
   $("check-headline").textContent = report.headline;

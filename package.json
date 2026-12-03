@@ -7,7 +7,9 @@
     "build": "tsc -p .",
     "test": "vitest run",
     "typecheck": "tsc -p . --noEmit",
-    "playground": "node scripts/build-playground.mjs"
+    "playground": "node scripts/build-playground.mjs",
+    "check": "npm run typecheck && npm test && npm run playground",
+    "prepare": "node scripts/install-hooks.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {

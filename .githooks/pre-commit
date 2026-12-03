@@ -1,0 +1,12 @@
+#!/bin/sh
+# Keeps the committed playground (playground/index.html + playground/playground.js) in sync
+# with the code. Runs automatically on `git commit` once `npm install` has set up the hooks.
+changed=$(git diff --cached --name-only --diff-filter=ACMR)
+if echo "$changed" | grep -qE '^(src/|playground/(template\.html|[^/]+\.ts)$|scripts/build-playground\.mjs$|package(-lock)?\.json$)'; then
+  echo "pre-commit: code changed, rebuilding the playground..."
+  if ! npm run --silent playground; then
+    echo "pre-commit: playground build failed, so the commit was stopped." >&2
+    exit 1
+  fi
+  git add playground/index.html playground/playground.js
+fi

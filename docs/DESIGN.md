@@ -109,6 +109,10 @@ small store with undo/redo (`playground/store.ts`), and every edit is compiled a
   (theme tokens), canvas width and the box palette.
 - Classic and grid layouts can be converted to free placement in one click; the editor
   measures where each box currently renders and keeps it there.
+- The preview frame is drawn at the profile's real width and full height, then scaled to fit
+  (Fit), shown at actual size (100%) or at phone width (Phone). The page scrolls, never the
+  frame, so the mouse wheel works normally. Preview hides the editor and shows the profile
+  full-width at actual size, the way a visitor sees it.
 - At phone width the preview stacks, so the editor only selects there; dragging needs a wider
   screen.
 

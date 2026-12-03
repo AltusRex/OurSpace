@@ -22,7 +22,8 @@ from OurSpace's own servers.
 double-click `playground/index.html`. It opens in any browser. The Design tab is the
 drag-and-drop editor: click a box to edit it, drag to move, pull the handles to resize. Save
 layout downloads your layout as a file; Open layout checks it against the current version
-before loading it.
+before loading it. Preview hides the editor and shows the profile as visitors will see it;
+the Fit, 100% and Phone buttons change the preview size.
 
 **For development** (Node.js 22+):
 

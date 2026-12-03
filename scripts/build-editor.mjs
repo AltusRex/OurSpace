@@ -1,0 +1,46 @@
+// Bundles the live profile editor (/edit) for the site Worker's static assets.
+// Output goes to server/site/public/static/ (not committed; Wrangler runs this before deploys).
+import { build } from "esbuild";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+// Wrangler runs this from wherever it was started, so work from the repo root.
+const root = fileURLToPath(new URL("..", import.meta.url));
+process.chdir(root);
+const out = "server/site/public/static";
+mkdirSync(out, { recursive: true });
+
+const empty = { name: "empty-node-builtins", setup(b) {
+  b.onResolve({ filter: /^(fs|path|url|source-map-js|nanoid\/non-secure)$/ }, (a) => ({ path: a.path, namespace: "empty" }));
+  b.onLoad({ filter: /.*/, namespace: "empty" }, () => ({ contents: "export default {}; export const join = () => ''; export const resolve = () => ''; export const nanoid = () => 'x';", loader: "js" }));
+} };
+
+await build({
+  absWorkingDir: root,
+  entryPoints: ["server/site/editor/app.ts"],
+  outfile: `${out}/editor.js`,
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  minify: true,
+  legalComments: "none",
+  define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
+  plugins: [empty],
+  logLevel: "warning",
+});
+
+// Same look as the playground: reuse its stylesheet, plus a few rules for living inside the site.
+const template = readFileSync("playground/template.html", "utf8");
+const css = /<style>([\s\S]*?)<\/style>/.exec(template)[1];
+const extra = `
+body.editor-page{margin:0}
+.site-bar{background:#002266;padding:0 max(4vw,16px)}
+.site-bar a{color:#fff;margin-right:16px;font-size:14px;line-height:36px;text-decoration:none}
+.site-bar a:hover{text-decoration:underline}
+.save-state{font-size:13px;color:#dbe6ff}
+.save-state.unsaved{color:#ffcc66;font-weight:bold}
+.controls a.button-link{color:#fff;font-size:14px}
+`;
+writeFileSync(`${out}/editor.css`, css + extra);
+console.log(`${out}/editor.js + editor.css`);

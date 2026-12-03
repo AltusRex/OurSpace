@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { compileLayout } from "../src/compile.js";
+import { parseEmbedLink } from "../src/containers.js";
+import { renderProfileDocument } from "../src/render.js";
+import { fakeHooks, MEDIA } from "./helpers.js";
+
+const embed = async (props: Record<string, unknown>) => {
+  const c = await compileLayout({ version: 1, containers: [{ id: "v", type: "embed", props }] }, { hooks: fakeHooks, mediaOrigin: MEDIA });
+  return { c, src: c.containers[0]?.props.src as string | undefined, html: renderProfileDocument(c, { user: { name: "x" } }, { mediaOrigin: MEDIA }) };
+};
+
+describe("embed links", () => {
+  it.each([
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42", { provider: "youtube", kind: "video", id: "dQw4w9WgXcQ" }],
+    ["https://youtu.be/dQw4w9WgXcQ?si=abc", { provider: "youtube", kind: "video", id: "dQw4w9WgXcQ" }],
+    ["https://www.youtube.com/shorts/dQw4w9WgXcQ", { provider: "youtube", kind: "video", id: "dQw4w9WgXcQ" }],
+    ["https://music.youtube.com/watch?v=dQw4w9WgXcQ", { provider: "youtube", kind: "video", id: "dQw4w9WgXcQ" }],
+    ["https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI", { provider: "youtube", kind: "playlist", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" }],
+    ["https://vimeo.com/76979871", { provider: "vimeo", kind: "video", id: "76979871" }],
+    ["https://open.spotify.com/intl-de/playlist/37i9dQZF1DXcBWIGoYBM5M?si=x", { provider: "spotify", kind: "playlist", id: "37i9dQZF1DXcBWIGoYBM5M" }],
+    ["https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", { provider: "spotify", kind: "track", id: "4uLU6hMCjMI75M1A2tKUQC" }],
+    [
+      `<iframe width="100%" height="166" src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/playlists/1234567&color=%23ff5500"></iframe>`,
+      { provider: "soundcloud", kind: "playlist", id: "1234567" },
+    ],
+    [`<iframe src="https://bandcamp.com/EmbeddedPlayer/album=3463798201/size=large/bgcol=ffffff/" seamless></iframe>`, { provider: "bandcamp", kind: "album", id: "3463798201" }],
+  ])("reads %s", (link, ref) => {
+    expect(parseEmbedLink(link)).toEqual(ref);
+  });
+
+  it.each([
+    "https://evil.test/watch?v=dQw4w9WgXcQ",
+    "https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ",
+    "javascript:alert(1)//youtube.com/watch?v=dQw4w9WgXcQ",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ%22onload=alert(1)",
+    "https://www.youtube.com/playlist?list=PL%22%3E%3Cscript%3E",
+    "https://soundcloud.com/artist/track-name",
+    "https://open.spotify.com/artist/0OdUWJ0sBjDrqHygGUXeCF",
+  ])("refuses %s", (link) => {
+    expect(parseEmbedLink(link)).toBeNull();
+  });
+
+  it("a pasted link picks the site and type, and the player address is rebuilt from scratch", async () => {
+    const { src, c, html } = await embed({ provider: "vimeo", kind: "video", id: "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI&evil=1" });
+    expect(src).toBe("https://www.youtube-nocookie.com/embed/videoseries?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI");
+    expect(c.frameOrigins).toEqual(["https://www.youtube-nocookie.com"]);
+    expect(html).not.toContain("evil");
+    expect(c.diagnostics).toEqual([]);
+  });
+
+  it("bare ids still work, per kind", async () => {
+    expect((await embed({ provider: "youtube", kind: "playlist", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" })).src).toContain("videoseries?list=PL");
+    expect((await embed({ provider: "soundcloud", kind: "playlist", id: "1234567" })).src).toContain("api.soundcloud.com/playlists/1234567");
+    expect((await embed({ provider: "youtube", kind: "video", id: " dQw4w9WgXcQ " })).src).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+  });
+
+  it("an id from the wrong kind or an unknown link is refused with a message", async () => {
+    const wrong = await embed({ provider: "youtube", kind: "video", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" });
+    expect(wrong.src).toBeUndefined();
+    expect(wrong.c.frameOrigins).toEqual([]);
+    expect(wrong.c.diagnostics[0].message).toContain("isn't a valid YouTube video id");
+    const unknown = await embed({ provider: "youtube", id: "https://evil.test/player" });
+    expect(unknown.src).toBeUndefined();
+    expect(unknown.c.diagnostics[0].message).toContain("isn't a");
+  });
+
+  it("an unknown kind falls back to the provider's first kind", async () => {
+    expect((await embed({ provider: "vimeo", kind: "playlist", id: "76979871" })).src).toBe("https://player.vimeo.com/video/76979871?dnt=1");
+  });
+});

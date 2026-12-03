@@ -1,6 +1,6 @@
 /** Drives the two Workers in-process, the way a browser would. */
 import site, { type SiteEnv } from "../../server/site/index.js";
-import content, { type ContentEnv } from "../../server/content/index.js";
+import content, { type ContentDeps, type ContentEnv } from "../../server/content/index.js";
 import { deriveClientKey } from "../../server/shared/passwords.js";
 import { base32Decode, stepAt, totpAt } from "../../server/shared/totp.js";
 import { createTestD1 } from "./d1.js";
@@ -38,7 +38,16 @@ export async function call(env: Env, method: string, path: string, opts: CallOpt
   return site.fetch(new Request(SITE + path, { method, headers, body }), env.siteEnv);
 }
 
-export const fetchContent = (env: Env, url: string) => content.fetch(new Request(url), env.contentEnv);
+export const fetchContent = (env: Env, url: string, init?: RequestInit, deps?: ContentDeps) =>
+  content.fetch(new Request(url, init), env.contentEnv, undefined, deps ?? { fetch: async () => new Response("no network in tests", { status: 599 }) });
+
+export async function saveLayout(env: Env, cookie: string, layout: unknown) {
+  const res = await site.fetch(
+    new Request(SITE + "/api/profile", { method: "POST", headers: { Cookie: cookie, Origin: SITE, "Content-Type": "application/json" }, body: JSON.stringify({ layout }) }),
+    env.siteEnv,
+  );
+  return { status: res.status, body: (await res.json()) as { ok: boolean; error?: string; diagnostics?: { message: string; source: string }[] } };
+}
 
 /** Fast key for tests. The server only checks that a key is 32 bytes, so iterations don't matter here. */
 export const key = (username: string, password: string) => deriveClientKey(username, password, 1);
@@ -65,7 +74,10 @@ export async function join(env: Env, token: string, username: string, password: 
   const res = await call(env, "POST", `/join/${token}`, {
     form: { display_name: displayName, username, key: await key(username, password), totp_secret: secret, totp_code: await codeFor(secret) },
   });
-  if (res.status !== 303) throw new Error(`join failed: ${res.status} ${await res.text()}`);
+  if (res.status !== 303) {
+    const html = await res.text();
+    throw new Error(`join failed: ${res.status} ${/class="error"[^>]*>([^<]*)</.exec(html)?.[1] ?? html.slice(0, 200)}`);
+  }
   return { cookie: cookieFrom(res), secret };
 }
 

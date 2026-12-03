@@ -81,3 +81,27 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   hour, and the content Worker refuses unsigned requests.
 - **Deleting a user row deletes everything they own** (foreign keys with `ON DELETE CASCADE`),
   ready for the instant delete-everything button.
+
+## Profiles, the editor and media
+
+- **`/edit`** is the playground editor wired to your real profile. The browser compiles for
+  the instant preview; **Save** sends the layout to the server, which compiles it again with
+  the real link checker and media proxy and publishes it. Unsaved work is kept in the browser.
+- **Pictures and songs come from web addresses** (R2 uploads aren't on). At save time the site
+  checks each address really is that kind of file and swaps it for a signed address on the
+  content Worker (`/m/<kind>/<signature>/<address>`). The content Worker fetches the original
+  when someone views the profile, checks the type and size again, and serves it (pictures are
+  cached by Cloudflare; songs stream so seeking works). Visitors never contact the original
+  site, and the proxy refuses any address that didn't go through a save.
+- **Built-in art** (`media:stars`, `media:glitter`, `media:glitter-blue`, `media:me`) is served
+  by the content Worker at `/s/<name>.svg`, so the templates look right without uploads.
+- **Links** are checked at save time: every redirect is followed and each hop is compared with
+  the blocklist (built-in list in `server/shared/links.ts` plus the `link_blocklist` table).
+  Daily per-domain counts go to `link_stats`, with no user ids.
+- **Embeds** (YouTube videos and playlists, Vimeo, Spotify, SoundCloud, Bandcamp) can be added
+  by pasting the link or the site's embed code; only the id is kept and the player address is
+  rebuilt. A profile with an embed gets `allow-scripts allow-same-origin` on its frame, because
+  a nested player can never have more permissions than the frame around it. The profile
+  document itself still has `script-src 'none'`, lives on the cookieless content origin, and
+  went through the sanitizer. Profiles without embeds keep the fully script-free sandbox.
+- **Free plan CPU:** compiling a typical layout takes about 2 ms, well inside the 10 ms limit.

@@ -25,6 +25,27 @@ export function siteSecurityHeaders(contentOrigin: string): Record<string, strin
   };
 }
 
+/**
+ * The editor page needs more than the rest of the site: its preview frame is an `srcdoc`
+ * document (it inherits this policy), so inline styles, and pictures and songs from the web
+ * addresses the author typed, must be allowed. Scripts are still only our own bundle.
+ */
+export function editorCsp(contentOrigin: string, embedOrigins: string[]): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' https: data:",
+    "media-src https: data:",
+    "font-src https: data:",
+    `frame-src ${[contentOrigin, ...embedOrigins].join(" ")}`,
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 export function htmlResponse(body: Html, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(body.value, {
     status,

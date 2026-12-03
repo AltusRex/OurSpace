@@ -3,3 +3,4 @@ dist
 scratch
 .wrangler
 .dev.vars
+server/site/public

@@ -57,55 +57,110 @@ export function esc(s: unknown): string {
 
 export interface EmbedProvider {
   label: string;
-  kinds: readonly string[];
-  idPattern: RegExp;
+  /** Each kind has its own strict id pattern; the URL is built from kind + id, never taken as typed. */
+  kinds: Readonly<Record<string, RegExp>>;
   origin: string;
   url: (kind: string, id: string) => string;
   height: number;
 }
 
+const YT_VIDEO = /^[A-Za-z0-9_-]{11}$/;
+const YT_LIST = /^(PL|OL|UU|FL|RD|LL|OLAK5uy_)[A-Za-z0-9_-]{8,64}$/;
+const NUMERIC = /^\d{1,15}$/;
+
 export const EMBED_PROVIDERS: Record<string, EmbedProvider> = {
   youtube: {
     label: "YouTube",
-    kinds: ["video"],
-    idPattern: /^[A-Za-z0-9_-]{11}$/,
+    kinds: { video: YT_VIDEO, playlist: YT_LIST },
     origin: "https://www.youtube-nocookie.com",
-    url: (_k, id) => `https://www.youtube-nocookie.com/embed/${id}`,
+    url: (k, id) => (k === "playlist" ? `https://www.youtube-nocookie.com/embed/videoseries?list=${id}` : `https://www.youtube-nocookie.com/embed/${id}`),
     height: 280,
   },
   vimeo: {
     label: "Vimeo",
-    kinds: ["video"],
-    idPattern: /^\d{1,12}$/,
+    kinds: { video: /^\d{1,12}$/ },
     origin: "https://player.vimeo.com",
     url: (_k, id) => `https://player.vimeo.com/video/${id}?dnt=1`,
     height: 280,
   },
   spotify: {
     label: "Spotify",
-    kinds: ["track", "album", "playlist"],
-    idPattern: /^[A-Za-z0-9]{22}$/,
+    kinds: { track: /^[A-Za-z0-9]{22}$/, album: /^[A-Za-z0-9]{22}$/, playlist: /^[A-Za-z0-9]{22}$/ },
     origin: "https://open.spotify.com",
     url: (k, id) => `https://open.spotify.com/embed/${k}/${id}`,
     height: 152,
   },
   soundcloud: {
     label: "SoundCloud",
-    kinds: ["track"],
-    idPattern: /^\d{1,15}$/,
+    kinds: { track: NUMERIC, playlist: NUMERIC },
     origin: "https://w.soundcloud.com",
-    url: (_k, id) => `https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/${id}`,
+    url: (k, id) => `https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/${k === "playlist" ? "playlists" : "tracks"}/${id}`,
     height: 166,
   },
   bandcamp: {
     label: "Bandcamp",
-    kinds: ["track", "album"],
-    idPattern: /^\d{1,15}$/,
+    kinds: { track: NUMERIC, album: NUMERIC },
     origin: "https://bandcamp.com",
     url: (k, id) => `https://bandcamp.com/EmbeddedPlayer/${k}=${id}/size=large/tracklist=false/artwork=small/`,
     height: 120,
   },
 };
+
+export interface EmbedRef {
+  provider: string;
+  kind: string;
+  id: string;
+}
+
+/**
+ * Reads a link people copy from their browser or a site's Share/Embed box and returns the
+ * provider, kind and id it points at, or null. Only the id is kept: the player address is always
+ * rebuilt from EMBED_PROVIDERS, and the id must still pass that kind's pattern.
+ */
+export function parseEmbedLink(input: string): EmbedRef | null {
+  const text = input.trim();
+  // A pasted embed code: take the src out of it.
+  const src = /src=["']([^"']+)["']/i.exec(text)?.[1] ?? text;
+  let u: URL;
+  try {
+    u = new URL(src.replace(/&amp;/g, "&"));
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, "");
+  const parts = u.pathname.split("/").filter(Boolean);
+  const ok = (provider: string, kind: string, id: string | null | undefined): EmbedRef | null =>
+    id && EMBED_PROVIDERS[provider].kinds[kind]?.test(id) ? { provider, kind, id } : null;
+
+  if (host === "youtube.com" || host === "youtube-nocookie.com") {
+    const list = u.searchParams.get("list");
+    if (parts[0] === "playlist" || (parts[0] === "embed" && parts[1] === "videoseries")) return ok("youtube", "playlist", list);
+    if (parts[0] === "watch") return ok("youtube", "video", u.searchParams.get("v"));
+    if (["embed", "shorts", "live", "v"].includes(parts[0])) return ok("youtube", "video", parts[1]);
+    return null;
+  }
+  if (host === "youtu.be") return ok("youtube", "video", parts[0]);
+  if (host === "vimeo.com") return ok("vimeo", "video", parts.find((p) => /^\d+$/.test(p)));
+  if (host === "player.vimeo.com" && parts[0] === "video") return ok("vimeo", "video", parts[1]);
+  if (host === "open.spotify.com") {
+    const at = parts[0]?.startsWith("intl-") ? 1 : 0;
+    const off = parts[at] === "embed" ? at + 1 : at;
+    return ok("spotify", parts[off], parts[off + 1]);
+  }
+  if (host === "w.soundcloud.com" || host === "api.soundcloud.com") {
+    const inner = host === "w.soundcloud.com" ? u.searchParams.get("url") : u.toString();
+    const m = inner ? /api\.soundcloud\.com\/(tracks|playlists)\/(\d+)/.exec(decodeURIComponent(inner)) : null;
+    return m ? ok("soundcloud", m[1] === "playlists" ? "playlist" : "track", m[2]) : null;
+  }
+  if (host === "bandcamp.com" && parts[0] === "EmbeddedPlayer") {
+    for (const p of parts) {
+      const m = /^(album|track)=(\d+)$/.exec(p);
+      if (m) return ok("bandcamp", m[1], m[2]);
+    }
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------------------------------------
 
@@ -229,12 +284,12 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
   embed: {
     name: "embed",
     label: "Video or music embed",
-    description: "YouTube, Vimeo, Spotify, SoundCloud or Bandcamp. Loads only when a visitor clicks play.",
+    description: "YouTube videos and playlists, Vimeo, Spotify, SoundCloud or Bandcamp. Loads only when a visitor clicks play.",
     defaultTitle: "",
     props: [
       { key: "provider", label: "Site", kind: "select", options: Object.keys(EMBED_PROVIDERS), default: "youtube" },
       { key: "kind", label: "Type", kind: "select", options: ["video", "track", "album", "playlist"], default: "video" },
-      { key: "id", label: "Video or track id", kind: "text", maxLength: 64, default: "" },
+      { key: "id", label: "Link or id (paste the address or the Share/Embed code)", kind: "text", maxLength: 600, default: "" },
       { key: "label", label: "Button text", kind: "text", maxLength: 80, default: "Click to play" },
     ],
     frameOrigins: (p) => (p.src ? [EMBED_PROVIDERS[p.provider].origin] : []),

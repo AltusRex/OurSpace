@@ -8,7 +8,11 @@ import { ConfigError, decrypt, deriveKeys, encrypt, randomBytes, sha256Hex, timi
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { signFrame } from "../shared/frame.js";
 import type { Html } from "../shared/html.js";
-import { clearSessionCookie, clientIp, htmlResponse, isSameOrigin, readForm, redirect, siteSecurityHeaders } from "../shared/http.js";
+import { clearSessionCookie, clientIp, editorCsp, isSameOrigin, readForm, redirect, siteSecurityHeaders } from "../shared/http.js";
+import { EMBED_PROVIDERS, profileSandbox } from "../../src/index.js";
+import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
+import * as friends from "./friends.js";
+import { MAX_LAYOUT_BYTES, saveProfile } from "./profile-api.js";
 import { DUMMY_RECORD, hashForStorage, normalizeUsername, parseClientKey, PASSWORD_SCHEME, USERNAME_RE, verifyPassword } from "../shared/passwords.js";
 import { clearFailures, isLocked, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
 import { base32Decode, base32Encode, newTotpSecret, totpContext, verifyTotp } from "../shared/totp.js";
@@ -16,18 +20,11 @@ import { CLIENT_JS, SITE_CSS } from "./client.js";
 import type { SiteEnv } from "./env.js";
 import { loadSession, newSession, type SessionUser } from "./session.js";
 import * as views from "./views.js";
+import { asset, formError, json, page, requireAdmin, requireUser, type Ctx } from "./context.js";
+
+const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
 
 export type { SiteEnv } from "./env.js";
-
-interface Ctx {
-  req: Request;
-  env: SiteEnv;
-  db: D1Database;
-  url: URL;
-  now: number;
-  user: SessionUser | null;
-  keys: () => Promise<Keys>;
-}
 
 const NO_JS = "Your browser needs JavaScript turned on to sign in here (it protects your password before sending it).";
 const INVITE_INVALID = "This invite link doesn't work. It may have been used already or expired. Ask the person who sent it for a new one.";
@@ -47,7 +44,8 @@ export default {
       }
     }
     const headers = new Headers(res.headers);
-    for (const [k, v] of Object.entries(siteSecurityHeaders(env.CONTENT_ORIGIN))) headers.set(k, v);
+    // Handlers may set a stricter or page-specific header (the editor's CSP); keep theirs.
+    for (const [k, v] of Object.entries(siteSecurityHeaders(env.CONTENT_ORIGIN))) if (!headers.has(k)) headers.set(k, v);
     return new Response(req.method === "HEAD" ? null : res.body, { status: res.status, headers });
   },
 };
@@ -59,6 +57,13 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
 
   if (method === "GET" && path === "/static/site.css") return asset(SITE_CSS, "text/css; charset=utf-8");
   if (method === "GET" && path === "/static/auth.js") return asset(CLIENT_JS, "text/javascript; charset=utf-8");
+  if (method === "GET" && /^\/static\/editor\.(js|css)$/.test(path)) {
+    if (!env.ASSETS) return new Response("Not built. Run npm run build:editor.", { status: 404 });
+    const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin)));
+    const headers = new Headers(res.headers);
+    headers.set("Cache-Control", "public, max-age=3600");
+    return new Response(res.body, { status: res.status, headers });
+  }
   if (method === "GET" && path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8");
 
   if (method !== "GET" && method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD, POST" } });
@@ -71,6 +76,8 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
 
   const join = /^\/join\/([A-Za-z0-9_-]{16,128})$/.exec(path);
   const profile = /^\/u\/([A-Za-z0-9_]{3,20})$/.exec(path);
+  const addFriend = /^\/friends\/add\/([A-Za-z0-9_]{3,20})$/.exec(path);
+  const friendsOf = /^\/friends\/of\/([A-Za-z0-9_]{3,20})$/.exec(path);
 
   if (method === "GET") {
     if (path === "/") return page(views.homePage(ctx.user));
@@ -80,8 +87,11 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
     if (path === "/settings") return requireUser(ctx, (u) => page(views.settingsPage(u, base32Encode(newTotpSecret()))));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
-    if (path === "/edit") return requireUser(ctx, (u) => page(views.comingSoonPage(u, "Edit your profile", "The layout editor from the playground, wired to your real profile.")));
-    if (path === "/friends") return requireUser(ctx, (u) => page(views.comingSoonPage(u, "Friends", "Friend requests and your Top 8.")));
+    if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
+    if (path === "/api/profile") return ctx.user ? profileGet(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
+    if (addFriend) return requireUser(ctx, (u) => friends.addFriendPage(ctx, u, addFriend[1]));
+    if (friendsOf) return requireUser(ctx, (u) => friends.friendsOfPage(ctx, u, friendsOf[1]));
   } else {
     if (path === "/login") return loginPost(ctx);
     if (path === "/logout") return logoutPost(ctx);
@@ -90,30 +100,17 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
     if (path === "/settings/password") return requireUser(ctx, (u) => changePassword(ctx, u));
     if (path === "/settings/authenticator") return requireUser(ctx, (u) => changeAuthenticator(ctx, u));
     if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
+    if (path === "/api/profile") return ctx.user ? profilePost(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (addFriend) return requireUser(ctx, (u) => friends.addFriend(ctx, u, addFriend[1]));
+    if (path === "/friends/respond") return requireUser(ctx, (u) => friends.respond(ctx, u));
+    if (path === "/friends/remove") return requireUser(ctx, (u) => friends.cancelOrRemove(ctx, u));
+    if (path === "/friends/top8") return requireUser(ctx, (u) => friends.saveTop8(ctx, u));
     if (path === "/admin/invites") return requireAdmin(ctx, (u) => createInvite(ctx, u));
     if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
   }
   return page(views.messagePage(ctx.user, "Not found", "There's nothing at this address."), 404);
 }
 
-const page = (body: Html, status = 200, headers: Record<string, string> = {}) => htmlResponse(body, status, headers);
-
-function asset(body: string, type: string): Response {
-  return new Response(body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=3600" } });
-}
-
-async function requireUser(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
-  if (!ctx.user) return redirect("/login");
-  return fn(ctx.user);
-}
-
-async function requireAdmin(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
-  if (!ctx.user) return redirect("/login");
-  if (!ctx.user.is_admin) return page(views.messagePage(ctx.user, "Not found", "There's nothing at this address."), 404);
-  return fn(ctx.user);
-}
-
-const formError = (body: Html, status = 400) => page(body, status);
 
 /* ---------------------------------------------------------------- sign in */
 
@@ -379,9 +376,49 @@ async function revokeInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
 async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<Response> {
   const name = rawName.toLowerCase();
   if (name !== rawName) return redirect(`/u/${name}`);
-  const owner = await ctx.db.prepare("SELECT username, display_name FROM users WHERE username = ?").bind(name).first<{ username: string; display_name: string }>();
+  const owner = await ctx.db
+    .prepare("SELECT u.id, u.username, u.display_name, p.compiled_json FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.username = ?")
+    .bind(name)
+    .first<{ id: number; username: string; display_name: string; compiled_json: string | null }>();
   if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
   const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
   const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}`;
-  return page(views.profilePage(u, owner, src));
+  let frameOrigins: string[] = [];
+  try {
+    frameOrigins = owner.compiled_json ? ((JSON.parse(owner.compiled_json) as { frameOrigins?: string[] }).frameOrigins ?? []) : [];
+  } catch {}
+  const rel = await friends.relation(ctx.db, u.id, owner.id);
+  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }), friends.friendButton(rel, owner)));
+}
+
+/* ---------------------------------------------------------------- profile editing API */
+
+async function profileGet(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const row = await ctx.db
+    .prepare("SELECT u.id, u.username, u.display_name, COALESCE(p.headline, '') AS headline, COALESCE(p.mood, '') AS mood, p.layout_json, p.updated_at FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?")
+    .bind(u.id)
+    .first<ProfileOwner & { layout_json: string | null; updated_at: number | null }>();
+  if (!row) return json({ error: "Not found" }, 404);
+  const data = await loadProfileData(ctx.db, row, ctx.url.origin);
+  return json({ username: row.username, layout: row.layout_json ? JSON.parse(row.layout_json) : null, updatedAt: row.updated_at, data });
+}
+
+async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const type = ctx.req.headers.get("Content-Type") ?? "";
+  if (!type.toLowerCase().startsWith("application/json")) return json({ ok: false, error: "Expected JSON." }, 415);
+  const text = await ctx.req.text();
+  if (text.length > MAX_LAYOUT_BYTES + 1024) return json({ ok: false, error: "This layout is bigger than 256 KB. Trim some CSS or boxes." }, 413);
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return json({ ok: false, error: "That wasn't valid JSON." }, 400);
+  }
+  const result = await saveProfile(
+    { db: ctx.db, keys: await ctx.keys(), contentOrigin: ctx.env.CONTENT_ORIGIN, fetch: ctx.env.FETCH ?? ((url, init) => fetch(url, init)), now: ctx.now },
+    u.id,
+    body,
+  );
+  if (!result.ok) return json({ ok: false, error: result.error }, result.status);
+  return json({ ok: true, diagnostics: result.compiled.diagnostics });
 }

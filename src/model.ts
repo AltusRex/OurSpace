@@ -1,0 +1,75 @@
+/**
+ * The Layout document: the ONE shared model behind every way of customizing a profile.
+ *
+ * - The raw-CSS editor edits `css` (plus `html` fields inside containers).
+ * - A drag-and-drop editor edits `containers`, `placement`, `style` and `theme`.
+ *
+ * Both are compiled through the same pipeline (see compile.ts), so there is exactly one
+ * security choke point no matter which editor produced the change. Structured edits are
+ * turned into CSS text and then validated exactly like hand-written CSS.
+ */
+
+export const LAYOUT_VERSION = 1 as const;
+
+/** Theme tokens. Each becomes a CSS custom property (`--bg`, `--text`, ...) on the profile root. */
+export interface Theme {
+  [token: string]: string;
+}
+
+/** Classic MySpace two-column flow, or a free 12-column grid for drag-and-drop placement. */
+export type CanvasMode = "classic" | "grid";
+
+export interface Canvas {
+  mode: CanvasMode;
+  /** Max content width in px (classic) or total grid width in px (grid). 320..2400. */
+  width?: number;
+  /** Grid only: number of columns (1..24) and row height in px (8..400). */
+  columns?: number;
+  rowHeight?: number;
+}
+
+export type ClassicPlacement = { column: "left" | "right" | "full"; order?: number };
+export type GridPlacement = { col: number; row: number; colSpan: number; rowSpan: number; layer?: number };
+export type Placement = ClassicPlacement | GridPlacement;
+
+/** Structured style set by a visual editor: CSS property -> value, validated like any CSS. */
+export type StyleMap = Record<string, string>;
+
+export interface ContainerInstance {
+  /** User-chosen slug, unique per layout: [a-z][a-z0-9-]{0,31}. Exposed to CSS as `#<id>`. */
+  id: string;
+  /** A type from the container registry (containers.ts). */
+  type: string;
+  /** Type-specific settings, validated by the container type's schema. */
+  props?: Record<string, unknown>;
+  placement?: Placement;
+  style?: StyleMap;
+  /** Optional title shown in the box header; most types have a default. */
+  title?: string;
+  hidden?: boolean;
+  /** Child containers, for types that accept children (e.g. `group`). Max depth 3. */
+  children?: ContainerInstance[];
+}
+
+export interface Layout {
+  version: typeof LAYOUT_VERSION;
+  theme?: Theme;
+  canvas?: Canvas;
+  containers: ContainerInstance[];
+  /** Hand-written SpaceCSS (normal CSS plus aliases). */
+  css?: string;
+}
+
+/** Per-render data supplied by the platform (never by the layout author). */
+export interface ProfileData {
+  user: { name: string; picture?: string; headline?: string; mood?: string; status?: string; online?: boolean };
+  friends?: { name: string; url: string; picture?: string }[];
+  comments?: { author: string; authorUrl: string; picture?: string; date: string; text: string }[];
+  /** Platform-generated links for the contact box (add friend, message, ...). */
+  actions?: { label: string; url: string }[];
+}
+
+export interface Viewer {
+  /** Visitor's site-wide "mute profiles" setting. When false, autoplay is stripped. */
+  allowAutoplay?: boolean;
+}

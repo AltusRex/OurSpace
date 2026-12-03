@@ -1,0 +1,144 @@
+/**
+ * Per-view rendering. Cheap and synchronous: everything risky already happened in compileLayout.
+ *
+ * The output is a full HTML document meant to be served from a SEPARATE user-content origin
+ * (e.g. https://u.ourspace.example/<user>) and framed by the main site with:
+ *
+ *   <iframe src="https://u.ourspace.example/<user>"
+ *           sandbox="allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+ *           referrerpolicy="no-referrer"></iframe>
+ *
+ * No `allow-scripts`, no `allow-same-origin`: the profile can't run code or read cookies even
+ * if every other layer failed. The platform bar (nav, report, block, mute) lives OUTSIDE the
+ * iframe, so no layout can cover or fake it. Serve the document with `profileHeaders()` too.
+ */
+import type { CompiledContainer, CompiledProfile } from "./compile.js";
+import { CONTAINER_TYPES, esc } from "./containers.js";
+import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
+import type { ProfileData, Viewer } from "./model.js";
+
+export interface RenderOptions {
+  mediaOrigin: string;
+  viewer?: Viewer;
+}
+
+export function contentSecurityPolicy(profile: CompiledProfile, mediaOrigin: string): string {
+  const media = new URL(mediaOrigin).origin;
+  const frames = profile.frameOrigins.length ? profile.frameOrigins.join(" ") : "'none'";
+  return [
+    "default-src 'none'",
+    `img-src ${media}`,
+    `media-src ${media}`,
+    `font-src ${media}`,
+    "style-src 'unsafe-inline'",
+    `frame-src ${frames}`,
+    "script-src 'none'",
+    "connect-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+}
+
+/** HTTP headers for the user-content origin. `frame-ancestors` and `sandbox` only work as headers. */
+export function profileHeaders(profile: CompiledProfile, mediaOrigin: string, mainSiteOrigin: string): Record<string, string> {
+  return {
+    "Content-Security-Policy": `${contentSecurityPolicy(profile, mediaOrigin)}; frame-ancestors ${mainSiteOrigin}; sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation`,
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-site",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cache-Control": "private, max-age=60",
+  };
+}
+
+export function renderProfileDocument(profile: CompiledProfile, data: ProfileData, opts: RenderOptions): string {
+  const viewer = opts.viewer ?? {};
+  const body = renderBody(profile, data, viewer);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${esc(contentSecurityPolicy(profile, opts.mediaOrigin))}">
+<meta name="referrer" content="no-referrer">
+<title>${esc(data.user.name)}</title>
+<style>${BASE_CSS}</style>
+<style>${profile.css}</style>
+</head>
+<body>
+${body}
+</body>
+</html>`;
+}
+
+export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: Viewer): string {
+  const box = (c: CompiledContainer): string => {
+    const type = CONTAINER_TYPES[c.type];
+    const children = c.children.map(box).join("");
+    const inner = type.render(c.props as Record<string, any>, { data, viewer, children });
+    const title = c.title ? c.title.replace(/\{name\}/g, data.user.name) : "";
+    return `<section class="sc-box box ${TYPE_CLASS_PREFIX}${c.type}" id="${ID_PREFIX}${c.id}" data-type="${c.type}">${
+      title ? `<h2 class="title">${esc(title)}</h2>` : ""
+    }<div class="content">${inner}</div></section>`;
+  };
+
+  if (profile.canvas.mode === "grid") {
+    return `<div class="${ROOT_CLASS} profile mode-grid"><main class="sc-layout sc-grid" style="--sc-cols:${profile.canvas.columns};--sc-row:${profile.canvas.rowHeight}px;--sc-width:${profile.canvas.width}px">${profile.containers
+      .map(box)
+      .join("")}</main></div>`;
+  }
+  const col = (name: "left" | "right" | "full") =>
+    profile.containers
+      .filter((c) => (c.column ?? "left") === name)
+      .map(box)
+      .join("");
+  return `<div class="${ROOT_CLASS} profile mode-classic"><main class="sc-layout sc-classic" style="--sc-width:${profile.canvas.width}px"><div class="sc-full">${col(
+    "full",
+  )}</div><div class="column left">${col("left")}</div><div class="column right">${col("right")}</div></main></div>`;
+}
+
+/** Platform default look, driven by theme tokens. Users override any of it. */
+export const BASE_CSS = `
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--page-bg,#e5e5e5)}
+.sc-root{--bg:#e5e5e5;--text:#000;--link:#039;--accent:#f60;--box-bg:#fff;--box-border:#6699cc;--title-bg:#6699cc;--title-text:#fff;--label-bg:#b1d0f0;--font:Verdana,Arial,sans-serif;
+  min-height:100vh;background:var(--bg);color:var(--text);font:12px/1.4 var(--font);padding:12px}
+.sc-root a{color:var(--link)}
+.sc-layout{max-width:var(--sc-width);margin:0 auto}
+.sc-classic{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-areas:"full full" "left right";gap:12px}
+.sc-full{grid-area:full;display:flex;flex-direction:column;gap:12px}
+.sc-full:empty{display:none}
+.column.left{grid-area:left;display:flex;flex-direction:column;gap:12px}
+.column.right{grid-area:right;display:flex;flex-direction:column;gap:12px}
+.sc-grid{display:grid;grid-template-columns:repeat(var(--sc-cols),minmax(0,1fr));grid-auto-rows:minmax(var(--sc-row),auto);gap:8px}
+.box{background:var(--box-bg);border:1px solid var(--box-border);overflow:hidden;min-width:0}
+.box>.title{margin:0;padding:3px 6px;background:var(--title-bg);color:var(--title-text);font-size:12px;font-weight:bold}
+.box>.content{padding:6px}
+.box .subtitle{color:var(--accent);font-size:12px;margin:6px 0 2px}
+.box img{max-width:100%;height:auto}
+.sc-t-header>.content{display:flex;gap:10px;align-items:flex-start}
+.sc-t-header .profile-pic img{width:150px;border:1px solid var(--box-border)}
+.sc-t-header .name{margin:0;font-size:20px}
+.sc-t-header .online{color:#090;font-weight:bold}
+.interests-table,.comments-table{width:100%;border-collapse:separate;border-spacing:2px}
+.interests-table .label{background:var(--label-bg);color:var(--link);font-weight:bold;width:30%;vertical-align:top;padding:4px}
+.interests-table td{padding:4px;vertical-align:top}
+.friends-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+.friend{display:flex;flex-direction:column;align-items:center;text-decoration:none}
+.friend img{width:90px;height:90px;object-fit:cover}
+.comment-author{width:110px;background:var(--label-bg);text-align:center;vertical-align:top;padding:4px}
+.comment-author img{width:90px}
+.comment-body{vertical-align:top;padding:4px}
+.comment-date{margin:0 0 4px;font-weight:bold}
+.actions{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.sc-t-music-player audio{width:100%}
+.embed-gate summary{cursor:pointer;font-weight:bold;padding:6px;background:var(--label-bg)}
+.embed-frame{width:100%;border:0;display:block;margin-top:6px}
+.sc-blocked-link{text-decoration:line-through;opacity:.7}
+.empty{opacity:.6;font-style:italic}
+@keyframes sc-blink{50%{visibility:hidden}}
+.sc-blink{animation:sc-blink 1s step-end infinite}
+@media (max-width:640px){.sc-classic{grid-template-columns:1fr;grid-template-areas:"full" "left" "right"}.sc-grid{grid-template-columns:1fr;grid-auto-rows:auto}.sc-grid>.box{grid-column:auto!important;grid-row:auto!important}.friends-grid{grid-template-columns:repeat(2,1fr)}}
+@media (prefers-reduced-motion:reduce){.sc-root *{animation-duration:0s!important;animation-iteration-count:1!important}}
+`.trim();

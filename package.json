@@ -1,0 +1,29 @@
+{
+  "name": "spacecss",
+  "version": "0.1.0",
+  "description": "Secure MySpace-style profile customization: a CSS compiler, container registry and sandboxed renderer.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "vitest run",
+    "typecheck": "tsc -p . --noEmit",
+    "playground": "node scripts/build-playground.mjs"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "css-tree": "^3.2.1",
+    "sanitize-html": "^2.18.2"
+  },
+  "devDependencies": {
+    "@types/css-tree": "^2.3.11",
+    "@types/node": "^22.20.7",
+    "@types/sanitize-html": "^2.16.2",
+    "esbuild": "^0.24.2",
+    "htmlparser2": "^8.0.2",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
+  },
+  "type": "module",
+  "types": "dist/index.d.ts",
+  "private": true
+}

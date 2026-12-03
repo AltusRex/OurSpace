@@ -1,0 +1,335 @@
+/**
+ * compileLayout: the single save-time pipeline. Takes an untrusted Layout (from either editor),
+ * validates it, sanitizes every piece, resolves every URL through the hooks, and returns a
+ * CompiledProfile that is safe to store and render many times.
+ */
+import { CONTAINER_TYPES, CONTAINER_TYPE_NAMES, EMBED_PROVIDERS, type PropSpec } from "./containers.js";
+import { compileDeclarations, compileStylesheet, DEFAULT_LIMITS, ID_PREFIX, ROOT_CLASS, type CssEnv, type CssLimits } from "./css.js";
+import { Diagnostics, type Diagnostic } from "./diagnostics.js";
+import { ResolveCache, type Hooks } from "./hooks.js";
+import { sanitizeUserHtml, type HtmlEnv } from "./html.js";
+import { LAYOUT_VERSION, type Canvas, type ContainerInstance, type Layout } from "./model.js";
+
+export interface CompileOptions {
+  hooks: Hooks;
+  /** Origin of the platform media host, e.g. "https://media.ourspace.example". */
+  mediaOrigin: string;
+  /** Wraps approved outbound links, e.g. (u) => `https://ourspace.example/out?u=${encodeURIComponent(u)}`. */
+  outbound?: (finalUrl: string) => string;
+  limits?: Partial<CssLimits>;
+  maxContainers?: number;
+}
+
+/** A normalized container: every prop is safe to print (after escaping text). */
+export interface CompiledContainer {
+  id: string;
+  type: string;
+  title: string | null;
+  props: Record<string, unknown>;
+  children: CompiledContainer[];
+  column?: "left" | "right" | "full";
+}
+
+export interface CompiledProfile {
+  version: typeof LAYOUT_VERSION;
+  canvas: Required<Canvas>;
+  containers: CompiledContainer[];
+  /** Compiled, scoped CSS: theme + visual-editor styles + placement + user CSS, in that order. */
+  css: string;
+  /** Third-party origins that embeds may frame (used for the CSP frame-src). */
+  frameOrigins: string[];
+  diagnostics: Diagnostic[];
+}
+
+const SAFE_ID = /^[a-z][a-z0-9-]{0,31}$/;
+const SAFE_TOKEN = /^[a-z][a-z0-9-]{0,31}$/;
+const MAX_DEPTH = 3;
+
+export async function compileLayout(input: unknown, opts: CompileOptions): Promise<CompiledProfile> {
+  const cache = new ResolveCache(opts.hooks, opts.mediaOrigin);
+  // Pass 1 collects every URL and link; pass 2 runs with everything resolved.
+  let result = runPass(input, opts, cache);
+  if (result.pending) {
+    await cache.flush();
+    result = runPass(input, opts, cache);
+    if (result.pending) throw new Error("SpaceCSS internal error: URLs still pending after resolution");
+  }
+  return result.profile;
+}
+
+function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { profile: CompiledProfile; pending: boolean } {
+  const d = new Diagnostics();
+  let pending = false;
+  const limits = { ...DEFAULT_LIMITS, ...(opts.limits ?? {}) };
+  const cssEnv = (source: string): CssEnv => ({
+    asset: (u, k) => cache.asset(u, k),
+    mediaOrigin: opts.mediaOrigin,
+    containerTypes: CONTAINER_TYPE_NAMES,
+    limits,
+    diagnostics: d,
+    source,
+  });
+  const htmlEnv = (source: string): HtmlEnv => ({
+    css: cssEnv(source),
+    link: (u) => cache.link(u),
+    outbound: opts.outbound ?? ((u) => u),
+    onPending: () => (pending = true),
+  });
+
+  const layout = validateShape(input, d);
+  const canvas = normalizeCanvas(layout.canvas, d);
+  const cssParts: string[] = [];
+  const frameOrigins = new Set<string>();
+  const seenIds = new Set<string>();
+  let count = 0;
+  const maxContainers = opts.maxContainers ?? 80;
+
+  // Theme tokens -> custom properties on the root.
+  const themeDecls: string[] = [];
+  for (const [token, value] of Object.entries(layout.theme ?? {})) {
+    if (!SAFE_TOKEN.test(token) || typeof value !== "string" || /[;{}]/.test(value)) {
+      d.warn("theme", `Theme setting "${String(token).slice(0, 40)}" was skipped.`);
+      continue;
+    }
+    const r = compileDeclarations(`--${token}: ${value}`, cssEnv(`theme "${token}"`));
+    if (r.pending) pending = true;
+    if (r.css) themeDecls.push(r.css);
+  }
+  if (themeDecls.length) cssParts.push(`.${ROOT_CLASS}{${themeDecls.join(";")}}`);
+
+  const normalize = (c: ContainerInstance, depth: number, parentIsGroup: boolean): CompiledContainer | null => {
+    const label = `box #${typeof c?.id === "string" ? c.id.slice(0, 32) : "?"}`;
+    if (!c || typeof c !== "object") return null;
+    if (++count > maxContainers) {
+      d.error("layout", `A profile can have at most ${maxContainers} boxes; the rest were skipped.`);
+      return null;
+    }
+    if (typeof c.id !== "string" || !SAFE_ID.test(c.id)) {
+      d.warn("layout", `A box has an invalid id "${String(c.id).slice(0, 40)}" and was skipped. Use lowercase letters, numbers and dashes.`);
+      return null;
+    }
+    if (seenIds.has(c.id)) {
+      d.warn("layout", `Two boxes use the id "${c.id}"; the second was skipped.`);
+      return null;
+    }
+    seenIds.add(c.id);
+    const type = CONTAINER_TYPES[c.type];
+    if (!type) {
+      d.warn(label, `Unknown box type "${String(c.type).slice(0, 40)}"; skipped.`);
+      return null;
+    }
+    if (c.hidden === true) return null;
+
+    const props = normalizeProps(type.props, c.props ?? {}, label, d, cache, htmlEnv(label), () => (pending = true));
+    if (c.type === "embed") {
+      const prov = EMBED_PROVIDERS[props.provider as string];
+      const kind = prov.kinds.includes(props.kind as string) ? (props.kind as string) : prov.kinds[0];
+      if (props.id && prov.idPattern.test(props.id as string)) {
+        props.src = prov.url(kind, props.id as string);
+        frameOrigins.add(prov.origin);
+      } else if (props.id) {
+        d.warn(label, `"${String(props.id).slice(0, 40)}" isn't a valid ${prov.label} id.`);
+      }
+    }
+
+    // Visual-editor style map: each entry compiled on its own, so a value can't break out.
+    if (c.style && typeof c.style === "object") {
+      const decls: string[] = [];
+      for (const [prop, value] of Object.entries(c.style)) {
+        if (typeof value !== "string" || !/^-{0,2}[a-z][a-z0-9-]*$/i.test(prop) || /[;{}]/.test(value)) {
+          d.warn(label, `Style "${prop.slice(0, 40)}" was skipped.`);
+          continue;
+        }
+        const r = compileDeclarations(`${prop}: ${value}`, cssEnv(`${label} style`));
+        if (r.pending) pending = true;
+        if (r.css) decls.push(r.css);
+      }
+      if (decls.length) cssParts.push(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}{${decls.join(";")}}`);
+    }
+
+    // Placement.
+    let column: CompiledContainer["column"];
+    const pl = c.placement as any;
+    if (canvas.mode === "grid" && !parentIsGroup && pl && typeof pl === "object" && "col" in pl) {
+      const col = clampInt(pl.col, 1, canvas.columns, 1);
+      const span = clampInt(pl.colSpan, 1, canvas.columns - col + 1, 1);
+      const row = clampInt(pl.row, 1, 500, 1);
+      const rspan = clampInt(pl.rowSpan, 1, 200, 1);
+      const z = clampInt(pl.layer ?? 0, 0, 50, 0);
+      cssParts.push(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}{grid-column:${col}/span ${span};grid-row:${row}/span ${rspan};z-index:${z}}`);
+    } else if (canvas.mode === "classic" && !parentIsGroup) {
+      column = pl?.column === "right" || pl?.column === "full" ? pl.column : "left";
+    }
+
+    if (c.type === "group") {
+      cssParts.push(
+        `.${ROOT_CLASS} #${ID_PREFIX}${c.id}>.content>.group-inner{display:flex;flex-direction:${props.direction};gap:${props.gap}px}`,
+      );
+    }
+
+    let children: CompiledContainer[] = [];
+    if (Array.isArray(c.children) && c.children.length) {
+      if (!type.acceptsChildren) d.warn(label, `A ${type.label} can't hold other boxes; its children were skipped.`);
+      else if (depth >= MAX_DEPTH) d.warn(label, `Groups can be nested at most ${MAX_DEPTH} deep.`);
+      else children = c.children.map((ch) => normalize(ch, depth + 1, true)).filter((x): x is CompiledContainer => !!x);
+    }
+
+    let title: string | null = null;
+    if (typeof c.title === "string") title = c.title.slice(0, 120);
+    else if (!type.untitled) title = type.defaultTitle;
+
+    return { id: c.id, type: c.type, title, props, children, ...(column ? { column } : {}) };
+  };
+
+  const containers = layout.containers
+    .map((c) => normalize(c, 1, false))
+    .filter((x): x is CompiledContainer => !!x);
+
+  // Classic mode keeps the author's order within each column; `order` can override.
+  if (canvas.mode === "classic") {
+    const orderOf = new Map(layout.containers.map((c, i) => [c?.id, typeof (c?.placement as any)?.order === "number" ? (c.placement as any).order : i]));
+    containers.sort((a, b) => (orderOf.get(a.id) ?? 0) - (orderOf.get(b.id) ?? 0));
+  }
+
+  // User CSS last, so it can override everything above.
+  if (typeof layout.css === "string" && layout.css.trim()) {
+    const r = compileStylesheet(layout.css, cssEnv("profile CSS"));
+    if (r.pending) pending = true;
+    if (r.css) cssParts.push(r.css);
+  }
+
+  return {
+    pending,
+    profile: {
+      version: LAYOUT_VERSION,
+      canvas,
+      containers,
+      css: cssParts.join("\n"),
+      frameOrigins: [...frameOrigins].sort(),
+      diagnostics: d.items,
+    },
+  };
+}
+
+function normalizeProps(
+  specs: PropSpec[],
+  raw: Record<string, unknown>,
+  label: string,
+  d: Diagnostics,
+  cache: ResolveCache,
+  html: HtmlEnv,
+  onPending: () => void,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const spec of specs) {
+    const v = raw[spec.key];
+    switch (spec.kind) {
+      case "text": {
+        let s = typeof v === "string" ? v.slice(0, spec.maxLength) : spec.default ?? "";
+        if (spec.pattern && s && !spec.pattern.test(s)) {
+          d.warn(label, `${spec.label}: ${spec.patternHint ?? "invalid value"}.`);
+          s = spec.default ?? "";
+        }
+        out[spec.key] = s;
+        break;
+      }
+      case "html":
+        out[spec.key] = typeof v === "string" ? sanitizeUserHtml(v, html, `${label} ${spec.label}`) : spec.default ?? "";
+        break;
+      case "number":
+        out[spec.key] = clampInt(v, spec.min, spec.max, spec.default);
+        break;
+      case "boolean":
+        out[spec.key] = typeof v === "boolean" ? v : spec.default;
+        break;
+      case "select":
+        out[spec.key] = typeof v === "string" && spec.options.includes(v) ? v : spec.default;
+        break;
+      case "media": {
+        out[spec.key] = null;
+        if (typeof v !== "string" || !v) {
+          if (spec.required) d.warn(label, `${spec.label} isn't set yet.`);
+          break;
+        }
+        if (!/^(https?:\/\/|media:)/i.test(v)) {
+          d.warn(label, `${spec.label} must be an uploaded file or an http(s) address.`);
+          break;
+        }
+        const r = cache.asset(v, spec.assetKind);
+        if (r === undefined) onPending();
+        else if (r === null) d.warn(label, `${spec.label} couldn't be copied to our media server.`);
+        else out[spec.key] = r;
+        break;
+      }
+      case "link":
+        out[spec.key] = typeof v === "string" && v ? checkOneLink(v, label, spec.label, d, cache, html, onPending) : null;
+        break;
+      case "links": {
+        const items = Array.isArray(v) ? v.slice(0, spec.max) : [];
+        const kept: { label: string; href: string }[] = [];
+        for (const it of items) {
+          const l = it as any;
+          if (!l || typeof l.url !== "string") continue;
+          const text = typeof l.label === "string" && l.label.trim() ? l.label.slice(0, 80) : l.url.slice(0, 80);
+          const href = checkOneLink(l.url, label, text, d, cache, html, onPending);
+          if (href) kept.push({ label: text, href });
+        }
+        out[spec.key] = kept;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+function checkOneLink(
+  url: string,
+  label: string,
+  what: string,
+  d: Diagnostics,
+  cache: ResolveCache,
+  html: HtmlEnv,
+  onPending: () => void,
+): string | null {
+  if (!/^https?:\/\//i.test(url)) {
+    d.warn(label, `${what}: links must start with http:// or https://.`);
+    return null;
+  }
+  const v = cache.link(url);
+  if (v === undefined) {
+    onPending();
+    return null;
+  }
+  if (!v.ok) {
+    d.warn(label, `${what}: link removed (${v.reason}).`);
+    return null;
+  }
+  return html.outbound(v.finalUrl);
+}
+
+function validateShape(input: unknown, d: Diagnostics): Layout {
+  const l = (input ?? {}) as any;
+  if (l.version !== undefined && l.version !== LAYOUT_VERSION) d.warn("layout", `Layout version ${String(l.version)} was read as version ${LAYOUT_VERSION}.`);
+  return {
+    version: LAYOUT_VERSION,
+    theme: l.theme && typeof l.theme === "object" && !Array.isArray(l.theme) ? l.theme : {},
+    canvas: l.canvas && typeof l.canvas === "object" ? l.canvas : undefined,
+    containers: Array.isArray(l.containers) ? l.containers : [],
+    css: typeof l.css === "string" ? l.css : "",
+  };
+}
+
+function normalizeCanvas(c: Canvas | undefined, _d: Diagnostics): Required<Canvas> {
+  const mode = c?.mode === "grid" ? "grid" : "classic";
+  return {
+    mode,
+    width: clampInt(c?.width, 320, 2400, mode === "grid" ? 960 : 800),
+    columns: clampInt(c?.columns, 1, 24, 12),
+    rowHeight: clampInt(c?.rowHeight, 8, 400, 40),
+  };
+}
+
+function clampInt(v: unknown, min: number, max: number, dflt: number): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.round(v) : dflt;
+  return Math.min(max, Math.max(min, n));
+}

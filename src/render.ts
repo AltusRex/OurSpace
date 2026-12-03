@@ -39,10 +39,26 @@ export function contentSecurityPolicy(profile: CompiledProfile, mediaOrigin: str
   ].join("; ");
 }
 
+const BASE_SANDBOX = "allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
+
+/**
+ * Sandbox flags for the profile frame (both the main site's iframe attribute and the CSP header).
+ *
+ * A nested frame can never get more sandbox permissions than its parent. Third-party players
+ * (YouTube, Spotify, ...) need scripts and their own origin inside their frame, so a profile
+ * that contains an embed must allow them on the profile frame too, or the players stay blank.
+ * The profile document itself still can't run a single script: its CSP is `script-src 'none'`
+ * whatever the sandbox says, it lives on the cookieless user-content origin, and all of its
+ * HTML went through the sanitizer. Profiles without embeds keep the full script-free sandbox.
+ */
+export function profileSandbox(profile: Pick<CompiledProfile, "frameOrigins">): string {
+  return profile.frameOrigins.length ? `${BASE_SANDBOX} allow-scripts allow-same-origin allow-presentation` : BASE_SANDBOX;
+}
+
 /** HTTP headers for the user-content origin. `frame-ancestors` and `sandbox` only work as headers. */
 export function profileHeaders(profile: CompiledProfile, mediaOrigin: string, mainSiteOrigin: string): Record<string, string> {
   return {
-    "Content-Security-Policy": `${contentSecurityPolicy(profile, mediaOrigin)}; frame-ancestors ${mainSiteOrigin}; sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation`,
+    "Content-Security-Policy": `${contentSecurityPolicy(profile, mediaOrigin)}; frame-ancestors ${mainSiteOrigin}; sandbox ${profileSandbox(profile)}`,
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-site",

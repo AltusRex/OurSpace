@@ -1,17 +1,21 @@
 /**
- * The user-content Worker: serves profile documents on their own origin, so nothing a profile
- * contains can touch the main site's cookies or pages. The main site frames these documents in a
- * sandboxed iframe (no scripts, no same-origin) and this Worker adds the matching CSP, sandbox
- * and frame-ancestors headers (see src/render.ts).
+ * The user-content Worker: serves profile documents, the media proxy and built-in art on their
+ * own origin, so nothing a profile contains can touch the main site's cookies or pages. The main
+ * site frames profile documents in a sandboxed iframe and this Worker adds the matching CSP,
+ * sandbox and frame-ancestors headers (see src/render.ts).
  *
- * Requests carry a short-lived signature from the main site (server/shared/frame.ts), because
- * this origin never sees the session cookie and the testbed is members-only.
+ * Profile requests carry a short-lived signature from the main site (server/shared/frame.ts),
+ * because this origin never sees the session cookie and the testbed is members-only. Media
+ * requests carry a signature made at save time (server/shared/media.ts).
  */
-import { renderProfileDocument, profileHeaders, type CompiledProfile, type ProfileData } from "../../src/index.js";
+import { renderProfileDocument, profileHeaders, type CompiledProfile } from "../../src/index.js";
 import { ConfigError, deriveKeys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { verifyFrame } from "../shared/frame.js";
 import { escapeHtml } from "../shared/html.js";
+import { MEDIA_KINDS, mediaTypeOk, verifyMediaPath } from "../shared/media.js";
+import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
+import { STICKERS } from "../shared/stickers.js";
 
 export interface ContentEnv {
   DB: D1Database;
@@ -20,11 +24,7 @@ export interface ContentEnv {
   SITE_ORIGIN: string;
 }
 
-interface ProfileRow {
-  username: string;
-  display_name: string;
-  headline: string;
-  mood: string;
+interface ProfileRow extends ProfileOwner {
   compiled_json: string | null;
 }
 
@@ -34,6 +34,8 @@ const BASE_HEADERS = {
   "Cross-Origin-Resource-Policy": "same-site",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 };
+/** Media and art are never documents: no scripts, no framing, sandboxed if opened directly. */
+const MEDIA_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'" };
 
 function plain(status: number, text: string): Response {
   return new Response(text, {
@@ -42,31 +44,59 @@ function plain(status: number, text: string): Response {
   });
 }
 
+export interface ContentDeps {
+  fetch: (req: Request) => Promise<Response>;
+  cache?: Cache;
+  waitUntil?: (p: Promise<unknown>) => void;
+}
+
+const defaultDeps = (): ContentDeps => ({
+  fetch: (req) => fetch(req),
+  cache: typeof caches !== "undefined" ? (caches as unknown as { default: Cache }).default : undefined,
+});
+
 export default {
-  async fetch(req: Request, env: ContentEnv): Promise<Response> {
+  async fetch(req: Request, env: ContentEnv, ctx?: { waitUntil(p: Promise<unknown>): void }, deps: ContentDeps = defaultDeps()): Promise<Response> {
     try {
-      return await handle(req, env);
+      const res = await handle(req, env, { ...deps, waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined });
+      return req.method === "HEAD" ? new Response(null, res) : res;
     } catch (err) {
       console.error(err instanceof ConfigError ? err.message : err);
-      return plain(500, "This profile couldn't be shown right now.");
+      return plain(500, "This couldn't be shown right now.");
     }
   },
 };
 
-async function handle(req: Request, env: ContentEnv): Promise<Response> {
+async function handle(req: Request, env: ContentEnv, deps: ContentDeps): Promise<Response> {
   if (req.method !== "GET" && req.method !== "HEAD") return plain(405, "Method not allowed");
   const url = new URL(req.url);
-  if (url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { ...BASE_HEADERS, "Content-Type": "text/plain" } });
-  const match = /^\/([a-z0-9_]{3,20})$/.exec(url.pathname);
+  const path = url.pathname;
+  if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { ...BASE_HEADERS, "Content-Type": "text/plain" } });
+
+  const sticker = /^\/s\/([a-z-]{1,32})\.svg$/.exec(path);
+  if (sticker) {
+    const svg = Object.prototype.hasOwnProperty.call(STICKERS, sticker[1]) ? STICKERS[sticker[1]] : null;
+    if (!svg) return plain(404, "Not found");
+    return new Response(svg, { headers: { ...MEDIA_HEADERS, "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
+  }
+  if (path.startsWith("/m/")) return media(req, env, deps);
+
+  const match = /^\/([a-z0-9_]{3,20})$/.exec(path);
   if (!match) return plain(404, "Not found");
-  const username = match[1];
+  return profile(req, env, match[1]);
+}
+
+/* ---------------------------------------------------------------- profiles */
+
+async function profile(req: Request, env: ContentEnv, username: string): Promise<Response> {
+  const url = new URL(req.url);
   const now = nowSeconds();
   const { frame } = await deriveKeys(env.AUTH_SECRET);
   if (!(await verifyFrame(frame, username, url.searchParams.get("e"), url.searchParams.get("s"), now))) {
     return plain(403, "Open this profile from OurSpace.");
   }
   const row = await env.DB.prepare(
-    `SELECT u.username, u.display_name, p.headline, p.mood, p.compiled_json
+    `SELECT u.id, u.username, u.display_name, COALESCE(p.headline, '') AS headline, COALESCE(p.mood, '') AS mood, p.compiled_json
      FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.username = ?`,
   )
     .bind(username)
@@ -74,24 +104,23 @@ async function handle(req: Request, env: ContentEnv): Promise<Response> {
   if (!row) return plain(404, "Not found");
 
   const siteOrigin = new URL(env.SITE_ORIGIN).origin;
-  const mediaOrigin = url.origin; // R2 media gets served from here in stage 2.
-  const body = req.method === "HEAD" ? null : undefined;
+  const mediaOrigin = url.origin;
 
   if (!row.compiled_json) {
-    return new Response(body === null ? null : placeholder(row), {
+    return new Response(placeholder(row), {
       headers: {
         ...BASE_HEADERS,
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors ${siteOrigin}; sandbox`,
-        "Cache-Control": "private, max-age=60",
+        "Cache-Control": "private, no-cache",
       },
     });
   }
   const compiled = JSON.parse(row.compiled_json) as CompiledProfile;
-  const data: ProfileData = { user: { name: row.display_name, headline: row.headline || undefined, mood: row.mood || undefined } };
+  const data = await loadProfileData(env.DB, row, siteOrigin);
   const doc = renderProfileDocument(compiled, data, { mediaOrigin });
-  return new Response(body === null ? null : doc, {
-    headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin), "Content-Type": "text/html; charset=utf-8" },
+  return new Response(doc, {
+    headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },
   });
 }
 
@@ -103,5 +132,72 @@ function placeholder(row: ProfileRow): string {
 .box{max-width:640px;margin:24px auto;background:#fff;border:1px solid #6699cc}
 h1{margin:0;padding:4px 8px;background:#6699cc;color:#fff;font-size:16px}
 p{margin:0;padding:12px}</style></head>
-<body><div class="box"><h1>${name}</h1><p>${name} hasn't decorated this profile yet. Layouts arrive in the next testbed stage.</p></div></body></html>`;
+<body><div class="box"><h1>${name}</h1><p>${name} hasn't decorated this profile yet.</p></div></body></html>`;
+}
+
+/* ---------------------------------------------------------------- media proxy */
+
+async function media(req: Request, env: ContentEnv, deps: ContentDeps): Promise<Response> {
+  const { media: key } = await deriveKeys(env.AUTH_SECRET);
+  const target = await verifyMediaPath(key, new URL(req.url).pathname);
+  if (!target) return plain(404, "Not found");
+  const range = req.headers.get("Range");
+  // Pictures and fonts are cached by Cloudflare. Songs stream from the source, so seeking works.
+  const cacheable = target.kind !== "audio" && !range && deps.cache !== undefined && deps.waitUntil !== undefined;
+  const cacheKey = new Request(new URL(req.url).toString(), { method: "GET" });
+  if (cacheable) {
+    const hit = await deps.cache!.match(cacheKey);
+    if (hit) return hit;
+  }
+  let upstream: Response;
+  try {
+    upstream = await deps.fetch(
+      new Request(target.url, {
+        headers: { "User-Agent": "OurSpace-Media/1.0", Accept: "*/*", ...(range && /^bytes=\d*-\d*$/.test(range) ? { Range: range } : {}) },
+        redirect: "follow",
+        signal: AbortSignal.timeout(15000),
+      }),
+    );
+  } catch {
+    return plain(502, "The original file couldn't be fetched.");
+  }
+  const type = upstream.headers.get("Content-Type");
+  const length = Number(upstream.headers.get("Content-Length") ?? "0");
+  const limit = MEDIA_KINDS[target.kind].maxBytes;
+  if (!(upstream.status === 200 || upstream.status === 206) || !mediaTypeOk(target.kind, type) || length > limit) {
+    await upstream.body?.cancel().catch(() => {});
+    return plain(upstream.ok ? 415 : 502, "The original file isn't available as that kind of file.");
+  }
+  const headers: Record<string, string> = {
+    ...MEDIA_HEADERS,
+    "Content-Type": type!.split(";")[0].trim(),
+    "Cache-Control": "public, max-age=86400",
+    "Accept-Ranges": upstream.headers.get("Accept-Ranges") === "bytes" ? "bytes" : "none",
+  };
+  for (const h of ["Content-Length", "Content-Range", "ETag", "Last-Modified"]) {
+    const v = upstream.headers.get(h);
+    if (v) headers[h] = v;
+  }
+  const res = new Response(capped(upstream.body, limit), { status: upstream.status, headers });
+  if (cacheable && upstream.status === 200 && res.body) {
+    const [a, b] = res.body.tee();
+    deps.waitUntil!(deps.cache!.put(cacheKey, new Response(b, res)).catch(() => {}));
+    return new Response(a, res);
+  }
+  return res;
+}
+
+/** Cuts a stream off at `limit` bytes, for sources that don't send Content-Length. */
+function capped(body: ReadableStream<Uint8Array> | null, limit: number): ReadableStream<Uint8Array> | null {
+  if (!body) return null;
+  let seen = 0;
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > limit) controller.error(new Error("file too large"));
+        else controller.enqueue(chunk);
+      },
+    }),
+  );
 }

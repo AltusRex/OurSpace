@@ -80,6 +80,8 @@ export interface Keys {
   totp: CryptoKey;
   /** HMAC key that signs profile frame URLs, so the content origin only serves members. */
   frame: CryptoKey;
+  /** HMAC key that signs media proxy URLs, so the content origin is never an open proxy. */
+  media: CryptoKey;
 }
 
 export class ConfigError extends Error {}
@@ -101,6 +103,7 @@ export function deriveKeys(secret: string | undefined): Promise<Keys> {
         pepper: await derive("password pepper v1", hmacAlg, ["sign"]),
         totp: await derive("totp secret encryption v1", { name: "AES-GCM", length: 256 }, ["encrypt", "decrypt"]),
         frame: await derive("profile frame signing v1", hmacAlg, ["sign"]),
+        media: await derive("media proxy signing v1", hmacAlg, ["sign"]),
       };
     })();
     keyCache.set(secret, keys);

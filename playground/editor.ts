@@ -30,7 +30,7 @@ const THEME_TOKENS: [string, string, string][] = [
 ];
 
 /** Starting settings for a newly added box, so it shows something right away. */
-const STARTERS: Record<string, { props?: Record<string, unknown>; title?: string; w: number; h: number }> = {
+export const STARTERS: Record<string, { props?: Record<string, unknown>; title?: string; w: number; h: number }> = {
   header: { w: 560, h: 190 },
   contact: { w: 300, h: 110 },
   blurbs: { w: 420, h: 260, props: { aboutMe: "<p>Tell people about yourself.</p>", meet: "<p>Who would you like to meet?</p>" } },
@@ -44,6 +44,12 @@ const STARTERS: Record<string, { props?: Record<string, unknown>; title?: string
   links: { w: 280, h: 160, props: { items: [{ label: "my art blog", url: "https://example.org/art" }] } },
   marquee: { w: 400, h: 40, props: { text: "~*~ thanks for the add ~*~" } },
   group: { w: 600, h: 220, props: { direction: "row", gap: 8 } },
+};
+
+/** What the picture/song picker offers. The live site swaps these for its built-in art. */
+export const MEDIA_PICKER = {
+  labels: UPLOAD_LABELS as Record<string, string>,
+  hint: "On the real site you'd upload a file. Web addresses are copied to our server.",
 };
 
 export interface EditorEls {
@@ -546,7 +552,7 @@ export class Editor {
         if (spec.key === "provider") options = Object.entries(EMBED_PROVIDERS).map(([k, p]) => [k, p.label]);
         if (spec.key === "kind" && box.type === "embed") {
           const prov = EMBED_PROVIDERS[(box.props?.provider as string) ?? "youtube"];
-          if (prov) options = prov.kinds.map((k) => [k, k]);
+          if (prov) options = Object.keys(prov.kinds).map((k) => [k, k]);
         }
         return selectField(spec.label, typeof v === "string" ? v : spec.default, options, set);
       }
@@ -722,7 +728,7 @@ function mediaField(label: string, value: string, set: (v: string) => void) {
   row.className = "field";
   const s = document.createElement("select");
   s.id = fieldId();
-  for (const [k, text] of [...Object.entries(UPLOAD_LABELS), ["url", "From a web address…"]]) {
+  for (const [k, text] of [...Object.entries(MEDIA_PICKER.labels), ["url", "From a web address…"]]) {
     const o = document.createElement("option");
     o.value = k;
     o.textContent = text;
@@ -730,7 +736,7 @@ function mediaField(label: string, value: string, set: (v: string) => void) {
   }
   const url = document.createElement("input");
   url.placeholder = "https://…";
-  const isUpload = value in UPLOAD_LABELS;
+  const isUpload = value in MEDIA_PICKER.labels;
   s.value = isUpload ? value : "url";
   url.value = isUpload ? "" : value;
   url.hidden = isUpload;
@@ -743,7 +749,7 @@ function mediaField(label: string, value: string, set: (v: string) => void) {
   l.htmlFor = s.id;
   l.textContent = label;
   const hint = document.createElement("small");
-  hint.textContent = "On the real site you'd upload a file. Web addresses are copied to our server.";
+  hint.textContent = MEDIA_PICKER.hint;
   row.append(l, s, url, hint);
   return row;
 }

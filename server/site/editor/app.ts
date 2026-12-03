@@ -1,0 +1,386 @@
+/**
+ * The live profile editor at /edit: the playground's editor, wired to the signed-in member's
+ * real profile. The browser compiles for the instant preview; Save sends the layout to the
+ * server, which compiles it again with the real hooks (link checker, media proxy) and stores it.
+ * Built by scripts/build-editor.mjs into server/site/public/static/editor.js.
+ */
+import { compileLayout, type CompileOptions } from "../../../src/compile.js";
+import { renderProfileDocument } from "../../../src/render.js";
+import { EMBED_PROVIDERS } from "../../../src/containers.js";
+import type { Hooks } from "../../../src/hooks.js";
+import type { Diagnostic } from "../../../src/diagnostics.js";
+import type { Layout, ProfileData } from "../../../src/model.js";
+import { readLayoutFile, toLayoutFile } from "../../../src/layoutfile.js";
+import { SPACECSS_VERSION } from "../../../src/version.js";
+import { PRESETS } from "../../../playground/presets.js";
+import { Editor, MEDIA_PICKER, STARTERS } from "../../../playground/editor.js";
+import { Viewport, type ViewMode } from "../../../playground/viewport.js";
+import { Store, type Source } from "../../../playground/store.js";
+import { checkLayout, downloadLayout, type CheckReport } from "../../../playground/storage.js";
+import { UPLOADS } from "../../../playground/samples.js";
+import { DEFAULT_BLOCKED_DOMAINS, hostBlocked } from "../../shared/links.js";
+import { STICKER_LABELS } from "../../shared/stickers.js";
+
+interface ProfileApi {
+  username: string;
+  layout: Layout | null;
+  updatedAt: number | null;
+  data: ProfileData;
+}
+
+const PREVIEW = "https://preview.invalid";
+const BLOCKED = new Set(DEFAULT_BLOCKED_DOMAINS);
+
+// The live site has no uploads yet: the picker offers built-in art plus any web address.
+MEDIA_PICKER.labels = STICKER_LABELS;
+MEDIA_PICKER.hint = "Paste a link to a picture or song file (it must end up at an actual file, like .png or .mp3). OurSpace fetches it and serves it itself, so visitors never contact that site.";
+STARTERS["music-player"] = { ...STARTERS["music-player"], props: { track: "", song: "Song title", artist: "Artist" } };
+STARTERS.image = { ...STARTERS.image, props: { src: "media:stars", alt: "" } };
+
+/** Templates use the playground's pretend song; there's no such file here. */
+function livePreset(layout: Layout): Layout {
+  return JSON.parse(JSON.stringify(layout).replace(/"media:song"/g, '""'));
+}
+
+const hooks: Hooks = {
+  async rehostAsset(url, kind) {
+    if (url.startsWith("media:")) return url in STICKER_LABELS && kind === "image" ? `${PREVIEW}/${kind}/${encodeURIComponent(url)}` : null;
+    if (!/^https?:\/\//i.test(url)) return null;
+    return `${PREVIEW}/${kind}/${encodeURIComponent(url)}`;
+  },
+  // The instant check. Saving runs the full one on the server, which also follows redirects.
+  async checkLink(url) {
+    let host: string;
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      return { ok: false, reason: "isn't a valid web address" };
+    }
+    const hit = hostBlocked(host, BLOCKED);
+    return hit ? { ok: false, reason: `goes to ${hit}, a store or payment page` } : { ok: true, finalUrl: url };
+  },
+};
+const compileOpts: CompileOptions = { hooks, mediaOrigin: PREVIEW, outbound: (u) => u };
+
+/** Preview only: the author's own browser loads the files straight from where they live. */
+const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin).join(" ");
+
+function forPreview(doc: string): string {
+  const attr = (s: string) => s.replace(/"/g, "%22").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  doc = doc.replace("</head>", "<style>.sc-root{min-height:0!important}</style></head>");
+  doc = doc.replace(
+    /<meta http-equiv="Content-Security-Policy" content="[^"]*">/,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; media-src https: data:; font-src https: data:; style-src 'unsafe-inline'; frame-src ${EMBED_ORIGINS}">`,
+  );
+  return doc.replace(/https:\/\/preview\.invalid\/[a-z]+\/([^"')\s]+)/g, (_m, rest: string) => {
+    const original = decodeURIComponent(rest);
+    return attr(UPLOADS[original] ?? original);
+  });
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const cssBox = $<HTMLTextAreaElement>("css");
+const boxesBox = $<HTMLTextAreaElement>("boxes");
+const preview = $<HTMLIFrameElement>("preview");
+const msgList = $<HTMLOListElement>("messages");
+const msgCount = $<HTMLSpanElement>("msg-count");
+const outBox = $<HTMLPreElement>("output");
+const status = $<HTMLParagraphElement>("status");
+const saveState = $<HTMLSpanElement>("save-state");
+const presetSel = $<HTMLSelectElement>("preset");
+const autoplay = $<HTMLInputElement>("autoplay");
+const undoBtn = $<HTMLButtonElement>("undo");
+const redoBtn = $<HTMLButtonElement>("redo");
+const saveBtn = $<HTMLButtonElement>("save");
+const fileInput = $<HTMLInputElement>("load-file");
+const dialog = $<HTMLDialogElement>("check-dialog");
+$("version").textContent = `v${SPACECSS_VERSION}`;
+
+presetSel.append(Object.assign(document.createElement("option"), { value: "", textContent: "Pick a template…" }));
+for (const [key, p] of Object.entries(PRESETS)) presetSel.append(Object.assign(document.createElement("option"), { value: key, textContent: p.label }));
+
+let data: ProfileData = { user: { name: "you" } };
+let username = "";
+let savedJson = "";
+let ready = false;
+
+const store = new Store(livePreset(structuredClone(PRESETS.free.layout)));
+const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
+const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
+const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
+for (const b of viewButtons)
+  b.addEventListener("click", () => {
+    for (const o of viewButtons) o.setAttribute("aria-pressed", String(o === b));
+    viewport.setMode(b.dataset.view as ViewMode);
+    editor.renderPanel();
+  });
+
+const draftKey = () => `ourspace.draft.${username}`;
+const dirty = () => ready && JSON.stringify(store.layout) !== savedJson;
+
+function showSaveState(text?: string) {
+  saveState.textContent = text ?? (dirty() ? "Unsaved changes" : "All changes saved");
+  saveState.classList.toggle("unsaved", dirty());
+}
+
+function boxesJson(l: Layout) {
+  const { css: _css, ...rest } = l;
+  return JSON.stringify(rest, null, 2);
+}
+
+store.on((layout, source: Source) => {
+  if (source !== "css") cssBox.value = layout.css ?? "";
+  if (source !== "boxes") boxesBox.value = boxesJson(layout);
+  if (source !== "inspector") editor.renderPanel();
+  if (editor.selected && !JSON.stringify(layout.containers).includes(`"id":"${editor.selected}"`)) editor.select(null);
+  undoBtn.disabled = !store.canUndo;
+  redoBtn.disabled = !store.canRedo;
+  if (ready) {
+    try {
+      if (dirty()) localStorage.setItem(draftKey(), JSON.stringify(toLayoutFile(layout)));
+      else localStorage.removeItem(draftKey());
+    } catch {}
+  }
+  showSaveState();
+  schedule(source === "css" || source === "boxes" || source === "inspector" ? 200 : 0);
+});
+
+let seq = 0;
+let loaded = false;
+async function run() {
+  const mine = ++seq;
+  const t0 = performance.now();
+  try {
+    const compiled = await compileLayout(store.layout, compileOpts);
+    if (mine !== seq) return;
+    const doc = forPreview(renderProfileDocument(compiled, data, { mediaOrigin: PREVIEW, viewer: { allowAutoplay: autoplay.checked } }));
+    viewport.setDesktopWidth(compiled.canvas.width + 24);
+    paint(doc);
+    outBox.textContent = compiled.css.replace(/}/g, "}\n");
+    showMessages(compiled.diagnostics);
+    const n = compiled.diagnostics.length;
+    status.textContent = `Preview in ${Math.round(performance.now() - t0)} ms · ${n ? `${n} thing${n === 1 ? "" : "s"} removed or changed` : "nothing removed"}`;
+  } catch (e) {
+    status.textContent = `Error: ${(e as Error).message}`;
+  }
+}
+
+function paint(doc: string) {
+  const d = preview.contentDocument;
+  if (!loaded || !d || !d.body) {
+    loaded = true;
+    preview.srcdoc = doc;
+    return;
+  }
+  const next = new DOMParser().parseFromString(doc, "text/html");
+  d.head.innerHTML = next.head.innerHTML;
+  d.body.innerHTML = next.body.innerHTML;
+  viewport.watch();
+}
+preview.addEventListener("load", () => {
+  editor.attachFrame();
+  viewport.watch();
+});
+
+function showMessages(diags: Diagnostic[], heading?: string) {
+  const n = diags.length;
+  msgCount.textContent = String(n);
+  msgCount.hidden = n === 0;
+  const items = n
+    ? diags.map((d) => {
+        const li = document.createElement("li");
+        li.className = d.level;
+        const where = document.createElement("span");
+        where.className = "where";
+        where.textContent = d.source + (d.line ? `, line ${d.line}` : "");
+        const what = document.createElement("span");
+        what.textContent = d.message;
+        li.append(where, what);
+        return li;
+      })
+    : [Object.assign(document.createElement("li"), { className: "ok", textContent: "Nothing was removed. Everything you made is in the preview." })];
+  if (heading) items.unshift(Object.assign(document.createElement("li"), { className: "ok", textContent: heading }));
+  msgList.replaceChildren(...items);
+}
+
+let timer: number | undefined;
+function schedule(ms: number) {
+  clearTimeout(timer);
+  timer = window.setTimeout(run, ms);
+}
+
+cssBox.addEventListener("input", () => store.set({ ...store.layout, css: cssBox.value }, "css", "css-typing"));
+boxesBox.addEventListener("input", () => {
+  try {
+    const parsed = JSON.parse(boxesBox.value);
+    boxesBox.classList.remove("bad");
+    store.set({ ...parsed, css: store.layout.css }, "boxes", "boxes-typing");
+  } catch (e) {
+    boxesBox.classList.add("bad");
+    status.textContent = `Boxes: ${(e as Error).message}`;
+  }
+});
+autoplay.addEventListener("change", () => schedule(0));
+presetSel.addEventListener("change", () => {
+  const key = presetSel.value;
+  presetSel.value = "";
+  if (!key) return;
+  if (!confirm("Replace your layout with this template? You can undo it, and nothing changes on your profile until you save.")) return;
+  editor.select(null);
+  store.set(livePreset(structuredClone(PRESETS[key].layout)), "file");
+});
+undoBtn.addEventListener("click", () => store.undo());
+redoBtn.addEventListener("click", () => store.redo());
+$("download").addEventListener("click", () => downloadLayout(store.layout));
+$("load").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", async () => {
+  const f = fileInput.files?.[0];
+  fileInput.value = "";
+  if (!f) return;
+  showCheck(await checkLayout(await f.text(), compileOpts), "Open it", (layout) => {
+    editor.select(null);
+    store.set(layout, "file");
+  });
+});
+
+async function save() {
+  saveBtn.disabled = true;
+  showSaveState("Saving… (checking links and files)");
+  try {
+    const res = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ layout: store.layout }),
+      credentials: "same-origin",
+    });
+    const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; diagnostics?: Diagnostic[] };
+    if (res.status === 401) {
+      showSaveState("You've been signed out. Sign in again in another tab, then save.");
+      return;
+    }
+    if (!res.ok || !body.ok) {
+      showSaveState(`Not saved: ${body.error ?? `the server said ${res.status}`}`);
+      return;
+    }
+    savedJson = JSON.stringify(store.layout);
+    try {
+      localStorage.removeItem(draftKey());
+    } catch {}
+    const diags = body.diagnostics ?? [];
+    showSaveState(`Saved at ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
+    showMessages(diags, diags.length ? "Saved. When your profile was published, these things were removed or changed:" : "Saved. Your profile is live.");
+    if (diags.length) $<HTMLButtonElement>("tab-msg").click();
+  } catch {
+    showSaveState("Not saved: couldn't reach OurSpace. Check your connection and try again.");
+  } finally {
+    saveBtn.disabled = false;
+  }
+}
+saveBtn.addEventListener("click", save);
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    save();
+  }
+});
+window.addEventListener("beforeunload", (e) => {
+  if (dirty()) e.preventDefault();
+});
+
+for (const ta of [cssBox, boxesBox]) {
+  ta.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || e.shiftKey) return;
+    e.preventDefault();
+    ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end");
+    ta.dispatchEvent(new Event("input"));
+  });
+}
+
+document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
+  tab.addEventListener("click", () => {
+    document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((t) => {
+      const on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      $(t.getAttribute("aria-controls")!).hidden = !on;
+    });
+    editor.setActive(tab.id === "tab-design" && !document.body.classList.contains("live"));
+  }),
+);
+
+const liveBtn = $<HTMLButtonElement>("live");
+function setLive(on: boolean) {
+  document.body.classList.toggle("live", on);
+  liveBtn.setAttribute("aria-pressed", String(on));
+  liveBtn.textContent = on ? "Back to editing" : "Preview";
+  if (on) editor.select(null);
+  editor.setActive(!on && $("tab-design").getAttribute("aria-selected") === "true");
+  if (on && viewport.mode === "actual") {
+    for (const o of viewButtons) o.setAttribute("aria-pressed", String(o.dataset.view === "fit"));
+    viewport.mode = "fit";
+  }
+  viewport.setLive(on);
+  if (on) window.scrollTo({ top: 0 });
+  const fit = viewButtons.find((b) => b.dataset.view === "fit");
+  if (fit) fit.textContent = on ? "Desktop" : "Fit";
+}
+liveBtn.addEventListener("click", () => setLive(!document.body.classList.contains("live")));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.body.classList.contains("live") && !dialog.open) setLive(false);
+});
+
+function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => void) {
+  $("check-headline").textContent = report.headline;
+  $<HTMLUListElement>("check-lines").replaceChildren(
+    ...report.lines.map((l) => Object.assign(document.createElement("li"), { className: l.level, textContent: l.text })),
+  );
+  const openBtn = $<HTMLButtonElement>("check-open");
+  openBtn.hidden = !report.ok;
+  openBtn.textContent = openLabel;
+  openBtn.onclick = () => {
+    dialog.close();
+    if (report.layout) open(report.layout);
+  };
+  $("check-cancel").onclick = () => dialog.close();
+  dialog.showModal();
+}
+
+// Start: load the real profile, then offer any unsaved draft left in this browser.
+(async () => {
+  let api: ProfileApi;
+  try {
+    const res = await fetch("/api/profile", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(String(res.status));
+    api = (await res.json()) as ProfileApi;
+  } catch {
+    status.textContent = "Couldn't load your profile. Reload the page to try again.";
+    return;
+  }
+  username = api.username;
+  data = api.data;
+  const start = api.layout ? (readLayoutFile(api.layout).layout ?? livePreset(PRESETS.free.layout)) : livePreset(structuredClone(PRESETS.free.layout));
+  savedJson = api.layout ? JSON.stringify(start) : "";
+  store.reset(start, "init");
+  ready = true;
+  showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a template or start editing, then Save");
+  editor.setActive(true);
+
+  let draft: string | null = null;
+  try {
+    draft = localStorage.getItem(draftKey());
+  } catch {}
+  if (draft) {
+    const report = await checkLayout(draft, compileOpts);
+    const savedAt = (() => {
+      try {
+        return new Date(JSON.parse(draft!).savedAt).toLocaleString();
+      } catch {
+        return "earlier";
+      }
+    })();
+    if (report.ok && report.layout && JSON.stringify(report.layout) !== savedJson) {
+      showCheck({ ...report, headline: `You have unsaved changes from ${savedAt}. Restore them? (Nothing is published until you save.)` }, "Restore", (layout) => {
+        store.set(layout, "file");
+      });
+    }
+  }
+})();

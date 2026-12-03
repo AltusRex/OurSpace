@@ -8,4 +8,8 @@ export interface SiteEnv {
   CONTENT_ORIGIN: string;
   /** Optional one-time invite that creates the first (admin) account while there are no users. */
   BOOTSTRAP_INVITE?: string;
+  /** Static files built by scripts/build-editor.mjs (the editor bundle). */
+  ASSETS?: { fetch(req: Request): Promise<Response> };
+  /** Tests only: stands in for the network when saving checks links and files. */
+  FETCH?: (url: string, init: RequestInit) => Promise<Response>;
 }

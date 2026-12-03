@@ -281,16 +281,116 @@ ${panel(
   );
 }
 
-export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string): Html {
+export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string, sandbox: string, friend: Html): Html {
+  const mine = user.username === owner.username;
   return page(
     owner.display_name,
     user,
     html`<div class="profile-bar"><h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
-${user.username === owner.username ? html`<a href="/edit">Edit my profile</a>` : ""}</div>
+${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : friend}
+<a href="/friends/of/${owner.username}">Friends</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
-  sandbox="allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+  sandbox="${sandbox}"
+  allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
   referrerpolicy="no-referrer" loading="eager"></iframe>`,
   );
+}
+
+/** The live editor. Same layout and element ids as playground/template.html; the app is server/site/editor/app.ts. */
+export function editorPage(user: SessionUser): Html {
+  return html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit your profile | OurSpace</title>
+<link rel="stylesheet" href="/static/editor.css?v=${ASSET_VERSION}">
+<script src="/static/editor.js?v=${ASSET_VERSION}" defer></script>
+</head>
+<body class="editor-page">
+<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/friends">Friends</a><a href="/settings">Settings</a></nav>
+<header class="band">
+  <div class="head">
+    <div>
+      <h1>Edit your <b>profile</b></h1>
+      <p>Drag boxes anywhere, or write any CSS you like. Nothing changes on your profile until you press Save.</p>
+    </div>
+    <div class="controls">
+      <label for="preset" class="edit-only">Start from <select id="preset"></select></label>
+      <button type="button" id="undo" class="edit-only" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
+      <button type="button" id="save" class="primary" title="Publish (Ctrl+S)">Save profile</button>
+      <span id="save-state" class="save-state" role="status">Loading your profile…</span>
+      <button type="button" id="download" class="edit-only" title="Download a copy of this layout as a file">Download file</button>
+      <button type="button" id="load" class="edit-only">Open file</button>
+      <input type="file" id="load-file" accept=".json,application/json" hidden>
+      <label><input type="checkbox" id="autoplay"> Visitor allows autoplay</label>
+      <span id="version" class="version"></span>
+    </div>
+  </div>
+</header>
+<main class="band">
+  <div class="work">
+    <section class="editor" aria-label="Editor">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
+        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
+        <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
+        <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
+        <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
+      </div>
+      <div id="pane-design" role="tabpanel"><div id="design-panel" class="design-panel"></div></div>
+      <div id="pane-css" role="tabpanel" hidden><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+      <div id="pane-boxes" role="tabpanel" hidden>
+        <p class="panel-note">The boxes on your profile: type, placement, settings and styles.</p>
+        <textarea id="boxes" spellcheck="false" aria-label="Boxes"></textarea>
+      </div>
+      <div id="pane-msg" role="tabpanel" hidden>
+        <p class="panel-note">What was removed or changed, and why.</p>
+        <ol id="messages"></ol>
+      </div>
+      <div id="pane-out" role="tabpanel" hidden>
+        <p class="panel-note">The CSS visitors actually get: scoped to <code>.sc-root</code>, files served by OurSpace itself.</p>
+        <pre id="output"></pre>
+      </div>
+    </section>
+    <section class="stage" aria-label="Preview">
+      <div class="stage-bar">
+        <b>Preview</b>
+        <div class="views" role="group" aria-label="Preview size">
+          <button type="button" data-view="fit" aria-pressed="true" title="Shrink the whole profile to fit">Fit</button>
+          <button type="button" data-view="actual" aria-pressed="false" title="Actual size">100%</button>
+          <button type="button" data-view="phone" aria-pressed="false" title="How it looks on a phone">Phone</button>
+        </div>
+        <p id="status">Loading…</p>
+      </div>
+      <div class="frame-outer" id="frame-outer">
+        <div class="frame-wrap" id="frame-wrap">
+          <iframe id="preview" sandbox="allow-same-origin" scrolling="no" title="Profile preview"></iframe>
+          <div id="overlay" class="overlay" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="notes">
+    <p><b>Shortcuts:</b> <code>glitter</code>, <code>rounded</code>, <code>text-glow</code>, <code>box-glow</code>, <code>blink</code>, <code>rainbow-text</code>, <code>scroll-box</code>. Box types work as selectors (<code>top8</code>, <code>blurbs</code>, <code>music-player</code>) and box ids as <code>#song</code>.</p>
+    <p><b>Songs and pictures</b> come from web addresses for now. Paste a link straight to the file (.mp3, .png, .gif…). OurSpace checks it when you save and serves it itself.</p>
+    <p><b>Video and music embeds</b> (YouTube, Vimeo, Spotify, SoundCloud, Bandcamp) load only when a visitor clicks play.</p>
+    <p><b>Links</b> are checked when you save, after following redirects. Store and donation links are removed; links to your other socials stay.</p>
+  </div>
+</main>
+<dialog id="check-dialog" aria-labelledby="check-title">
+  <h2 id="check-title">Layout check</h2>
+  <p id="check-headline"></p>
+  <ul id="check-lines"></ul>
+  <div class="dialog-actions">
+    <button type="button" id="check-cancel">Close</button>
+    <button type="button" id="check-open" class="primary">Open it</button>
+  </div>
+</dialog>
+</body>
+</html>`;
 }
 
 export function comingSoonPage(user: SessionUser, title: string, what: string): Html {

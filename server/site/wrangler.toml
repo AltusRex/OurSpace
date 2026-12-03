@@ -1,0 +1,18 @@
+# The main OurSpace site. Deployed by .github/workflows/deploy.yml; see docs/DEPLOY.md.
+name = "ourspace"
+main = "index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ourspace"
+# Local development value. The deploy workflow swaps in the real ID from the D1_DATABASE_ID variable.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "../../migrations"
+
+[vars]
+# Local development value. The deploy workflow passes the real one from the CONTENT_ORIGIN variable.
+CONTENT_ORIGIN = "http://localhost:8788"
+
+# Secrets (wrangler secret put, or .dev.vars locally): AUTH_SECRET, optional BOOTSTRAP_INVITE.

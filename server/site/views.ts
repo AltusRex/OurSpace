@@ -1,0 +1,302 @@
+/** Page templates for the main site. Every interpolation is escaped by `html`. */
+import { html, trusted, type Html } from "../shared/html.js";
+import { MIN_PASSWORD_LENGTH } from "../shared/passwords.js";
+import { otpauthUri } from "../shared/totp.js";
+import { qrSvg } from "./qr.js";
+import type { SessionUser } from "./session.js";
+
+export const ASSET_VERSION = "1";
+
+export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean } = {}): Html {
+  return html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>${title} | OurSpace</title>
+<link rel="stylesheet" href="/static/site.css?v=${ASSET_VERSION}">
+${opts.script ? html`<script src="/static/auth.js?v=${ASSET_VERSION}" defer></script>` : ""}
+</head>
+<body>
+<header class="bar"><nav class="bar-inner" aria-label="Main">
+<a class="logo" href="/">Our<span>Space</span></a>
+${
+  user
+    ? html`<a class="nav" href="/u/${user.username}">My profile</a>
+<a class="nav" href="/edit">Edit</a>
+<a class="nav" href="/friends">Friends</a>
+<a class="nav" href="/settings">Settings</a>
+${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
+<form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form>`
+    : html`<a class="nav" href="/login">Sign in</a>`
+}
+</nav></header>
+<main>
+${content}
+</main>
+</body>
+</html>`;
+}
+
+const panel = (title: string, body: Html, cls = "") =>
+  html`<section class="panel ${cls}"><h1>${title}</h1><div class="body">${body}</div></section>`;
+
+const errorLine = (error?: string) => (error ? html`<p class="error" role="alert">${error}</p>` : "");
+
+export function homePage(user: SessionUser | null): Html {
+  if (!user) {
+    return page(
+      "Welcome",
+      null,
+      panel(
+        "Welcome to OurSpace",
+        html`<p>A place for friends, weird profile layouts and comments that say "thanks for the add".
+No ads, no algorithms, no hustle.</p>
+<p>OurSpace is invite-only while we test it. If someone sent you a link, open it to make your account.</p>
+<p><a class="button" href="/login">Sign in</a></p>`,
+      ),
+    );
+  }
+  return page(
+    "Home",
+    user,
+    panel(
+      `Hi, ${user.display_name}!`,
+      html`<p>This is the testbed. Here's what works so far:</p>
+<ul>
+<li><a href="/u/${user.username}">Your profile page</a> (layouts arrive in the next stage)</li>
+<li><a href="/settings">Settings</a>: change your password or authenticator</li>
+${user.is_admin ? html`<li><a href="/admin">Admin</a>: invite people</li>` : ""}
+</ul>`,
+    ),
+  );
+}
+
+export function loginPage(opts: { username?: string; error?: string } = {}): Html {
+  return page(
+    "Sign in",
+    null,
+    panel(
+      "Sign in",
+      html`${errorLine(opts.error)}
+<form method="post" action="/login" data-derive>
+<label for="username">Username</label>
+<input type="text" id="username" name="username" value="${opts.username ?? ""}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="password">Password</label>
+<input type="password" id="password" data-key="key" autocomplete="current-password" required>
+<button type="submit">Sign in</button>
+<p class="form-status" role="status"></p>
+</form>
+<p class="muted">Forgot your password? <a href="/recover">Reset it with your authenticator app</a>.</p>`,
+      "narrow",
+    ),
+    { script: true },
+  );
+}
+
+/** The scan-or-type authenticator block, plus the code field that proves it worked. */
+function authenticatorFields(secretB32: string, account: string): Html {
+  const uri = otpauthUri(secretB32, account);
+  return html`<p>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password, ...).
+It's how you get back in if you forget your password. There's no email reset.</p>
+${trusted(qrSvg(uri, "QR code for your authenticator app"))}
+<details><summary>Can't scan? Type this key instead</summary><code class="secret">${secretB32.replace(/(.{4})/g, "$1 ").trim()}</code></details>
+<input type="hidden" name="totp_secret" value="${secretB32}">
+<label for="totp_code">6-digit code from the app</label>
+<input type="text" id="totp_code" name="totp_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required>`;
+}
+
+export interface JoinValues {
+  display_name?: string;
+  username?: string;
+}
+
+export function joinPage(token: string, secretB32: string, values: JoinValues, error?: string, firstAdmin = false): Html {
+  return page(
+    "Join",
+    null,
+    panel(
+      firstAdmin ? "Create the first (admin) account" : "You're invited!",
+      html`${errorLine(error)}
+<form method="post" action="/join/${token}" data-derive>
+<label for="display_name">Display name <span class="hint">(what people see; change it any time)</span></label>
+<input type="text" id="display_name" name="display_name" value="${values.display_name ?? ""}" maxlength="40" required>
+<label for="username">Username <span class="hint">(3 to 20 letters, numbers or _; this is your address and can't change)</span></label>
+<input type="text" id="username" name="username" value="${values.username ?? ""}" pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="pw-new">Password <span class="hint">(${MIN_PASSWORD_LENGTH}+ characters)</span></label>
+<input type="password" id="pw-new" data-key="key" data-min="${MIN_PASSWORD_LENGTH}" autocomplete="new-password" required>
+<label for="pw-confirm">Password again</label>
+<input type="password" id="pw-confirm" data-confirm="pw-new" autocomplete="new-password" required>
+<h2>Recovery</h2>
+${authenticatorFields(secretB32, "member")}
+<button type="submit">Create my account</button>
+<p class="form-status" role="status"></p>
+</form>`,
+      "narrow",
+    ),
+    { script: true },
+  );
+}
+
+export function recoverPage(opts: { username?: string; error?: string } = {}): Html {
+  return page(
+    "Reset password",
+    null,
+    panel(
+      "Reset your password",
+      html`${errorLine(opts.error)}
+<p>Use the authenticator app you set up when you joined. Resetting signs you out everywhere else.</p>
+<form method="post" action="/recover" data-derive>
+<label for="username">Username</label>
+<input type="text" id="username" name="username" value="${opts.username ?? ""}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="totp_code">6-digit code from your authenticator app</label>
+<input type="text" id="totp_code" name="totp_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required>
+<label for="pw-new">New password <span class="hint">(${MIN_PASSWORD_LENGTH}+ characters)</span></label>
+<input type="password" id="pw-new" data-key="new_key" data-min="${MIN_PASSWORD_LENGTH}" autocomplete="new-password" required>
+<label for="pw-confirm">New password again</label>
+<input type="password" id="pw-confirm" data-confirm="pw-new" autocomplete="new-password" required>
+<button type="submit">Reset password</button>
+<p class="form-status" role="status"></p>
+</form>`,
+      "narrow",
+    ),
+    { script: true },
+  );
+}
+
+export interface SettingsMessages {
+  ok?: string;
+  error?: string;
+}
+
+export function settingsPage(user: SessionUser, newSecretB32: string, msg: SettingsMessages = {}): Html {
+  return page(
+    "Settings",
+    user,
+    html`${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}${errorLine(msg.error)}
+${panel(
+  "Change password",
+  html`<form method="post" action="/settings/password" data-derive data-username="${user.username}">
+<input type="text" name="username_hint" value="${user.username}" autocomplete="username" hidden>
+<label for="pw-current">Current password</label>
+<input type="password" id="pw-current" data-key="current_key" autocomplete="current-password" required>
+<label for="pw-new">New password <span class="hint">(${MIN_PASSWORD_LENGTH}+ characters)</span></label>
+<input type="password" id="pw-new" data-key="new_key" data-min="${MIN_PASSWORD_LENGTH}" autocomplete="new-password" required>
+<label for="pw-confirm">New password again</label>
+<input type="password" id="pw-confirm" data-confirm="pw-new" autocomplete="new-password" required>
+<button type="submit">Change password</button>
+<p class="form-status" role="status"></p>
+</form>`,
+  "narrow",
+)}
+${panel(
+  "Authenticator app",
+  html`<details><summary>Move recovery to a new phone or app</summary>
+<form method="post" action="/settings/authenticator" data-derive data-username="${user.username}">
+${authenticatorFields(newSecretB32, user.username)}
+<label for="pw-current-2">Current password</label>
+<input type="password" id="pw-current-2" data-key="current_key" autocomplete="current-password" required>
+<button type="submit">Switch authenticator</button>
+<p class="form-status" role="status"></p>
+</form></details>`,
+  "narrow",
+)}
+${panel(
+  "Sessions",
+  html`<p>Signed in on a computer you don't use any more? This signs you out on every device, including this one.</p>
+<form method="post" action="/settings/signout-all"><button class="secondary" type="submit">Sign out everywhere</button></form>`,
+  "narrow",
+)}`,
+    { script: true },
+  );
+}
+
+export interface InviteRow {
+  id: number;
+  note: string;
+  created_at: number;
+  expires_at: number;
+  used_at: number | null;
+  used_by_name: string | null;
+}
+export interface UserRow {
+  username: string;
+  display_name: string;
+  is_admin: number;
+  created_at: number;
+}
+
+const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
+
+export function adminPage(user: SessionUser, invites: InviteRow[], users: UserRow[], now: number, newLink?: string, error?: string): Html {
+  return page(
+    "Admin",
+    user,
+    html`${errorLine(error)}
+${
+  newLink
+    ? panel(
+        "New invite link",
+        html`<p>Send this to the person you're inviting. It works once, and it won't be shown again.</p>
+<p class="link-box"><code>${newLink}</code></p>`,
+      )
+    : ""
+}
+${panel(
+  "Invite someone",
+  html`<form method="post" action="/admin/invites">
+<label for="note">Who is it for? <span class="hint">(only admins see this)</span></label>
+<input type="text" id="note" name="note" maxlength="80">
+<label for="days">Expires after (days)</label>
+<input type="number" id="days" name="days" value="7" min="1" max="30">
+<button type="submit">Create invite link</button>
+</form>`,
+  "narrow",
+)}
+${panel(
+  "Invites",
+  invites.length
+    ? html`<table><thead><tr><th>For</th><th>Created</th><th>Status</th><th></th></tr></thead><tbody>${invites.map(
+        (i) => html`<tr><td>${i.note || "(no note)"}</td><td>${day(i.created_at)}</td><td>${
+          i.used_at
+            ? html`Used by <a href="/u/${i.used_by_name ?? ""}">${i.used_by_name ?? "a deleted account"}</a>`
+            : i.expires_at <= now
+              ? "Expired"
+              : html`Open until ${day(i.expires_at)}`
+        }</td><td>${
+          i.used_at
+            ? ""
+            : html`<form method="post" action="/admin/invites/revoke"><input type="hidden" name="id" value="${i.id}"><button class="secondary" type="submit">Delete</button></form>`
+        }</td></tr>`,
+      )}</tbody></table>`
+    : html`<p class="muted">No invites yet.</p>`,
+)}
+${panel(
+  `Members (${users.length})`,
+  html`<table><thead><tr><th>Username</th><th>Name</th><th>Joined</th></tr></thead><tbody>${users.map(
+    (u) => html`<tr><td><a href="/u/${u.username}">${u.username}</a>${u.is_admin ? " (admin)" : ""}</td><td>${u.display_name}</td><td>${day(u.created_at)}</td></tr>`,
+  )}</tbody></table>`,
+)}`,
+  );
+}
+
+export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string): Html {
+  return page(
+    owner.display_name,
+    user,
+    html`<div class="profile-bar"><h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
+${user.username === owner.username ? html`<a href="/edit">Edit my profile</a>` : ""}</div>
+<iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
+  sandbox="allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+  referrerpolicy="no-referrer" loading="eager"></iframe>`,
+  );
+}
+
+export function comingSoonPage(user: SessionUser, title: string, what: string): Html {
+  return page(title, user, panel(title, html`<p>${what}</p><p class="muted">Coming in a later testbed stage.</p>`, "narrow"));
+}
+
+export function messagePage(user: SessionUser | null, title: string, message: string): Html {
+  return page(title, user, panel(title, html`<p>${message}</p><p><a href="/">Back to the front page</a></p>`, "narrow"));
+}

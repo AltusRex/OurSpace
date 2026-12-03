@@ -1,0 +1,17 @@
+# The user-content origin that serves profile documents. Deployed by .github/workflows/deploy.yml.
+name = "ourspace-content"
+main = "index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ourspace"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "../../migrations"
+
+[vars]
+SITE_ORIGIN = "http://localhost:8787"
+
+# Secrets: AUTH_SECRET (the same value as the site Worker's).

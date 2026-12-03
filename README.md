@@ -3,8 +3,9 @@
 A social network in the spirit of 2005-era MySpace: real profile customization, real friends,
 no ads, no data selling, and no hustle.
 
-This repository currently holds **SpaceCSS**, the profile customization engine. It's the
-riskiest and most distinctive piece of the platform, so it's being built and proven first.
+This repository holds **SpaceCSS**, the profile customization engine, and the start of the
+**testbed**: an invite-only site on Cloudflare Workers with sign-in, invites and
+authenticator-app recovery. See [docs/DEPLOY.md](docs/DEPLOY.md) to run it.
 
 ## SpaceCSS in one paragraph
 
@@ -29,7 +30,7 @@ the Fit, 100% and Phone buttons change the preview size.
 
 ```bash
 npm install            # also sets up the git hook that keeps the playground built
-npm run check          # type check, 97 tests (incl. CSS and HTML attack corpora), playground build
+npm run check          # type checks, tests (incl. CSS/HTML attack corpora and sign-in), playground build
 ```
 
 The built playground is committed on purpose and must be rebuilt before every commit. See
@@ -47,7 +48,12 @@ The built playground is committed on purpose and must be rebuilt before every co
 | `src/render.ts` | Per-view rendering, CSP and response headers |
 | `src/hooks.ts` | Where the platform plugs in media re-hosting and link checking |
 | `playground/` | A live editor to try layouts and attacks (`index.html` and `playground.js` are built; edit `template.html` and the `.ts` files) |
+| `server/site/` | The main site Worker: pages, sign-in, invites, admin |
+| `server/content/` | The user-content Worker: serves profiles on a separate origin |
+| `server/shared/` | Passwords, sessions, authenticator codes, signed frame URLs |
+| `migrations/` | The D1 database schema |
 | `docs/DESIGN.md` | How it works, the security model, and what comes next |
+| `docs/DEPLOY.md` | Setting up Cloudflare, deploying, and running the testbed locally |
 
 ## Usage
 

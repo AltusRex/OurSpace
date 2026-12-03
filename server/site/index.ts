@@ -1,0 +1,387 @@
+/**
+ * The main OurSpace site Worker: pages, sign-in, invites and the admin page.
+ * Profiles themselves are served by the content Worker (server/content) on another origin.
+ *
+ * Sitemap: /  /login  /recover  /join/:invite  /u/:name  /edit  /friends  /settings  /admin
+ */
+import { ConfigError, decrypt, deriveKeys, encrypt, randomBytes, sha256Hex, timingSafeEqual, toB64url, utf8, type Keys } from "../shared/crypto.js";
+import { nowSeconds, type D1Database } from "../shared/d1.js";
+import { signFrame } from "../shared/frame.js";
+import type { Html } from "../shared/html.js";
+import { clearSessionCookie, clientIp, htmlResponse, isSameOrigin, readForm, redirect, siteSecurityHeaders } from "../shared/http.js";
+import { DUMMY_RECORD, hashForStorage, normalizeUsername, parseClientKey, PASSWORD_SCHEME, USERNAME_RE, verifyPassword } from "../shared/passwords.js";
+import { clearFailures, isLocked, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
+import { base32Decode, base32Encode, newTotpSecret, totpContext, verifyTotp } from "../shared/totp.js";
+import { CLIENT_JS, SITE_CSS } from "./client.js";
+import type { SiteEnv } from "./env.js";
+import { loadSession, newSession, type SessionUser } from "./session.js";
+import * as views from "./views.js";
+
+export type { SiteEnv } from "./env.js";
+
+interface Ctx {
+  req: Request;
+  env: SiteEnv;
+  db: D1Database;
+  url: URL;
+  now: number;
+  user: SessionUser | null;
+  keys: () => Promise<Keys>;
+}
+
+const NO_JS = "Your browser needs JavaScript turned on to sign in here (it protects your password before sending it).";
+const INVITE_INVALID = "This invite link doesn't work. It may have been used already or expired. Ask the person who sent it for a new one.";
+
+export default {
+  async fetch(req: Request, env: SiteEnv): Promise<Response> {
+    let res: Response;
+    try {
+      res = await route(req, env);
+    } catch (err) {
+      if (err instanceof ConfigError) {
+        console.error(err.message);
+        res = new Response("OurSpace isn't configured yet: the AUTH_SECRET secret is missing. See docs/DEPLOY.md.", { status: 500 });
+      } else {
+        console.error(err);
+        res = new Response("Something went wrong on our end. Try again in a minute.", { status: 500 });
+      }
+    }
+    const headers = new Headers(res.headers);
+    for (const [k, v] of Object.entries(siteSecurityHeaders(env.CONTENT_ORIGIN))) headers.set(k, v);
+    return new Response(req.method === "HEAD" ? null : res.body, { status: res.status, headers });
+  },
+};
+
+async function route(req: Request, env: SiteEnv): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const method = req.method === "HEAD" ? "GET" : req.method;
+
+  if (method === "GET" && path === "/static/site.css") return asset(SITE_CSS, "text/css; charset=utf-8");
+  if (method === "GET" && path === "/static/auth.js") return asset(CLIENT_JS, "text/javascript; charset=utf-8");
+  if (method === "GET" && path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8");
+
+  if (method !== "GET" && method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD, POST" } });
+  if (method === "POST" && !isSameOrigin(req)) return new Response("Cross-site form posts are not allowed.", { status: 403 });
+
+  const now = nowSeconds();
+  const db = env.DB;
+  let keys: Promise<Keys> | undefined;
+  const ctx: Ctx = { req, env, db, url, now, user: await loadSession(db, req, now), keys: () => (keys ??= deriveKeys(env.AUTH_SECRET)) };
+
+  const join = /^\/join\/([A-Za-z0-9_-]{16,128})$/.exec(path);
+  const profile = /^\/u\/([A-Za-z0-9_]{3,20})$/.exec(path);
+
+  if (method === "GET") {
+    if (path === "/") return page(views.homePage(ctx.user));
+    if (path === "/login") return ctx.user ? redirect("/") : page(views.loginPage());
+    if (path === "/recover") return page(views.recoverPage());
+    if (join) return joinGet(ctx, join[1]);
+    if (path === "/settings") return requireUser(ctx, (u) => page(views.settingsPage(u, base32Encode(newTotpSecret()))));
+    if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
+    if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
+    if (path === "/edit") return requireUser(ctx, (u) => page(views.comingSoonPage(u, "Edit your profile", "The layout editor from the playground, wired to your real profile.")));
+    if (path === "/friends") return requireUser(ctx, (u) => page(views.comingSoonPage(u, "Friends", "Friend requests and your Top 8.")));
+  } else {
+    if (path === "/login") return loginPost(ctx);
+    if (path === "/logout") return logoutPost(ctx);
+    if (path === "/recover") return recoverPost(ctx);
+    if (join) return joinPost(ctx, join[1]);
+    if (path === "/settings/password") return requireUser(ctx, (u) => changePassword(ctx, u));
+    if (path === "/settings/authenticator") return requireUser(ctx, (u) => changeAuthenticator(ctx, u));
+    if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
+    if (path === "/admin/invites") return requireAdmin(ctx, (u) => createInvite(ctx, u));
+    if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
+  }
+  return page(views.messagePage(ctx.user, "Not found", "There's nothing at this address."), 404);
+}
+
+const page = (body: Html, status = 200, headers: Record<string, string> = {}) => htmlResponse(body, status, headers);
+
+function asset(body: string, type: string): Response {
+  return new Response(body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=3600" } });
+}
+
+async function requireUser(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
+  if (!ctx.user) return redirect("/login");
+  return fn(ctx.user);
+}
+
+async function requireAdmin(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
+  if (!ctx.user) return redirect("/login");
+  if (!ctx.user.is_admin) return page(views.messagePage(ctx.user, "Not found", "There's nothing at this address."), 404);
+  return fn(ctx.user);
+}
+
+const formError = (body: Html, status = 400) => page(body, status);
+
+/* ---------------------------------------------------------------- sign in */
+
+async function loginPost(ctx: Ctx): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return formError(views.loginPage({ error: "That form didn't come through. Try again." }));
+  const username = normalizeUsername(form.get("username") ?? "");
+  const key = parseClientKey(form.get("key"));
+  if (!key) return formError(views.loginPage({ username, error: NO_JS }));
+
+  const userKey = `login:${username}`;
+  const ipKey = `ip:${clientIp(ctx.req)}`;
+  if (await isLocked(ctx.db, [userKey, ipKey], ctx.now)) {
+    return formError(views.loginPage({ username, error: "Too many wrong tries. Wait 15 minutes and try again." }), 429);
+  }
+  const row = USERNAME_RE.test(username)
+    ? await ctx.db.prepare("SELECT id, pw_salt, pw_hash FROM users WHERE username = ?").bind(username).first<{ id: number; pw_salt: string; pw_hash: string }>()
+    : null;
+  const { pepper } = await ctx.keys();
+  const ok = await verifyPassword(pepper, key, (row ?? DUMMY_RECORD).pw_salt, (row ?? DUMMY_RECORD).pw_hash);
+  if (!row || !ok) {
+    await recordFailure(ctx.db, userKey, LOGIN_PER_USER, ctx.now);
+    await recordFailure(ctx.db, ipKey, LOGIN_PER_IP, ctx.now);
+    return formError(views.loginPage({ username, error: "Wrong username or password." }), 401);
+  }
+  await clearFailures(ctx.db, userKey);
+  const session = await newSession(ctx.db, row.id, ctx.now);
+  await ctx.db.batch(session.statements);
+  return redirect("/", { "Set-Cookie": session.cookie });
+}
+
+async function logoutPost(ctx: Ctx): Promise<Response> {
+  if (ctx.user) await ctx.db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(ctx.user.token_hash).run();
+  return redirect("/", { "Set-Cookie": clearSessionCookie() });
+}
+
+/* ---------------------------------------------------------------- invites and joining */
+
+type InviteGrant = { kind: "bootstrap" } | { kind: "invite"; id: number };
+
+async function findInvite(ctx: Ctx, token: string): Promise<InviteGrant | null> {
+  const boot = ctx.env.BOOTSTRAP_INVITE;
+  if (boot && boot.length >= 24 && timingSafeEqual(utf8(token), utf8(boot))) {
+    const any = await ctx.db.prepare("SELECT 1 AS x FROM users LIMIT 1").first();
+    return any ? null : { kind: "bootstrap" };
+  }
+  const row = await ctx.db
+    .prepare("SELECT id FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?")
+    .bind(await sha256Hex(token), ctx.now)
+    .first<{ id: number }>();
+  return row ? { kind: "invite", id: row.id } : null;
+}
+
+async function joinGet(ctx: Ctx, token: string): Promise<Response> {
+  const grant = await findInvite(ctx, token);
+  if (!grant) return page(views.messagePage(ctx.user, "Invite not valid", INVITE_INVALID), 404);
+  return page(views.joinPage(token, base32Encode(newTotpSecret()), {}, undefined, grant.kind === "bootstrap"));
+}
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+export function cleanDisplayName(raw: string): string | null {
+  const name = raw.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim();
+  return name.length >= 1 && [...name].length <= 40 ? name : null;
+}
+
+async function joinPost(ctx: Ctx, token: string): Promise<Response> {
+  const grant = await findInvite(ctx, token);
+  if (!grant) return page(views.messagePage(ctx.user, "Invite not valid", INVITE_INVALID), 404);
+  const form = await readForm(ctx.req);
+  if (!form) return page(views.messagePage(null, "Try again", "That form didn't come through."), 400);
+
+  const secretB32 = (form.get("totp_secret") ?? "").replace(/\s/g, "").toUpperCase();
+  const secret = base32Decode(secretB32);
+  const values = { display_name: form.get("display_name") ?? "", username: form.get("username") ?? "" };
+  const firstAdmin = grant.kind === "bootstrap";
+  const fail = (error: string) =>
+    formError(views.joinPage(token, secret && secret.length === 20 ? secretB32 : base32Encode(newTotpSecret()), values, error, firstAdmin));
+
+  const displayName = cleanDisplayName(values.display_name);
+  const username = normalizeUsername(values.username);
+  const key = parseClientKey(form.get("key"));
+  if (!displayName) return fail("Pick a display name of 1 to 40 characters.");
+  if (!USERNAME_RE.test(username)) return fail("Usernames are 3 to 20 characters: letters, numbers and _.");
+  if (!key) return fail(NO_JS);
+  if (!secret || secret.length !== 20) return fail("The authenticator key got lost. Scan the new code below.");
+  const step = await verifyTotp(secret, form.get("totp_code") ?? "", ctx.now);
+  if (step === null) return fail("That code didn't match. Check the app shows OurSpace, and that your phone's clock is right.");
+  const taken = await ctx.db.prepare("SELECT 1 AS x FROM users WHERE username = ?").bind(username).first();
+  if (taken) return fail("That username is taken. Try another.");
+
+  const keys = await ctx.keys();
+  const { salt, hash } = await hashForStorage(keys.pepper, key);
+  const sealed = await encrypt(keys.totp, secret, totpContext(username));
+  const cols = "username, display_name, pw_scheme, pw_salt, pw_hash, totp_secret, totp_last_step, is_admin, invited_by, created_at";
+  const vals = [username, displayName, PASSWORD_SCHEME, salt, hash, sealed, step];
+  const db = ctx.db;
+  const insertUser =
+    grant.kind === "bootstrap"
+      ? db.prepare(`INSERT INTO users (${cols}) SELECT ?, ?, ?, ?, ?, ?, ?, 1, NULL, ? WHERE NOT EXISTS (SELECT 1 FROM users)`).bind(...vals, ctx.now)
+      : db
+          .prepare(`INSERT INTO users (${cols}) SELECT ?, ?, ?, ?, ?, ?, ?, 0, created_by, ? FROM invites WHERE id = ? AND used_at IS NULL AND expires_at > ?`)
+          .bind(...vals, ctx.now, grant.id, ctx.now);
+  const statements = [insertUser];
+  if (grant.kind === "invite") {
+    statements.push(
+      db
+        .prepare("UPDATE invites SET used_at = ?, used_by = (SELECT id FROM users WHERE username = ?) WHERE id = ? AND used_at IS NULL AND expires_at > ?")
+        .bind(ctx.now, username, grant.id, ctx.now),
+    );
+  }
+  statements.push(
+    db
+      .prepare("INSERT INTO profiles (user_id, updated_at) SELECT id, ? FROM users WHERE username = ? AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = users.id)")
+      .bind(ctx.now, username),
+  );
+  let results;
+  try {
+    results = await db.batch(statements);
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) return fail("That username is taken. Try another.");
+    throw err;
+  }
+  if (results[0].meta.changes !== 1) return page(views.messagePage(null, "Invite not valid", INVITE_INVALID), 409);
+
+  const user = await db.prepare("SELECT id FROM users WHERE username = ?").bind(username).first<{ id: number }>();
+  const session = await newSession(db, user!.id, ctx.now);
+  await db.batch(session.statements);
+  return redirect(`/u/${username}`, { "Set-Cookie": session.cookie });
+}
+
+/* ---------------------------------------------------------------- recovery */
+
+async function recoverPost(ctx: Ctx): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return formError(views.recoverPage({ error: "That form didn't come through. Try again." }));
+  const username = normalizeUsername(form.get("username") ?? "");
+  const newKey = parseClientKey(form.get("new_key"));
+  if (!newKey) return formError(views.recoverPage({ username, error: NO_JS }));
+
+  const userKey = `recover:${username}`;
+  const ipKey = `ip:${clientIp(ctx.req)}`;
+  if (await isLocked(ctx.db, [userKey, ipKey], ctx.now)) {
+    return formError(views.recoverPage({ username, error: "Too many wrong codes. Wait an hour and try again." }), 429);
+  }
+  const keys = await ctx.keys();
+  const row = USERNAME_RE.test(username)
+    ? await ctx.db
+        .prepare("SELECT id, totp_secret, totp_last_step FROM users WHERE username = ?")
+        .bind(username)
+        .first<{ id: number; totp_secret: string | null; totp_last_step: number }>()
+    : null;
+  const secret = row?.totp_secret ? await decrypt(keys.totp, row.totp_secret, totpContext(username)) : null;
+  const step = secret ? await verifyTotp(secret, form.get("totp_code") ?? "", ctx.now, row!.totp_last_step) : null;
+  if (!row || step === null) {
+    await recordFailure(ctx.db, userKey, RECOVER_PER_USER, ctx.now);
+    await recordFailure(ctx.db, ipKey, LOGIN_PER_IP, ctx.now);
+    return formError(views.recoverPage({ username, error: "That username and code don't match. Codes change every 30 seconds, and each works once." }), 401);
+  }
+  const { salt, hash } = await hashForStorage(keys.pepper, newKey);
+  const session = await newSession(ctx.db, row.id, ctx.now);
+  const results = await ctx.db.batch([
+    // The step guard makes this a no-op if the same code was just used by a parallel request.
+    ctx.db.prepare("UPDATE users SET pw_salt = ?, pw_hash = ?, pw_scheme = ?, totp_last_step = ? WHERE id = ? AND totp_last_step < ?").bind(salt, hash, PASSWORD_SCHEME, step, row.id, step),
+    ctx.db
+      .prepare("DELETE FROM sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND pw_hash = ? AND totp_last_step = ?)")
+      .bind(row.id, row.id, hash, step),
+  ]);
+  if (results[0].meta.changes !== 1) return formError(views.recoverPage({ username, error: "That code was already used. Wait for the next one." }), 409);
+  await ctx.db.batch(session.statements);
+  await clearFailures(ctx.db, userKey);
+  await clearFailures(ctx.db, `login:${username}`);
+  return redirect("/", { "Set-Cookie": session.cookie });
+}
+
+/* ---------------------------------------------------------------- settings */
+
+async function checkCurrentPassword(ctx: Ctx, u: SessionUser, form: URLSearchParams): Promise<string | null> {
+  const key = parseClientKey(form.get("current_key"));
+  if (!key) return NO_JS;
+  const userKey = `login:${u.username}`;
+  if (await isLocked(ctx.db, [userKey], ctx.now)) return "Too many wrong tries. Wait 15 minutes and try again.";
+  const row = await ctx.db.prepare("SELECT pw_salt, pw_hash FROM users WHERE id = ?").bind(u.id).first<{ pw_salt: string; pw_hash: string }>();
+  if (row && (await verifyPassword((await ctx.keys()).pepper, key, row.pw_salt, row.pw_hash))) return null;
+  await recordFailure(ctx.db, userKey, LOGIN_PER_USER, ctx.now);
+  return "Your current password wasn't right.";
+}
+
+async function changePassword(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  const newSecret = base32Encode(newTotpSecret());
+  if (!form) return formError(views.settingsPage(u, newSecret, { error: "That form didn't come through. Try again." }));
+  const problem = await checkCurrentPassword(ctx, u, form);
+  if (problem) return formError(views.settingsPage(u, newSecret, { error: problem }));
+  const newKey = parseClientKey(form.get("new_key"));
+  if (!newKey) return formError(views.settingsPage(u, newSecret, { error: NO_JS }));
+  const { salt, hash } = await hashForStorage((await ctx.keys()).pepper, newKey);
+  await ctx.db.batch([
+    ctx.db.prepare("UPDATE users SET pw_salt = ?, pw_hash = ?, pw_scheme = ? WHERE id = ?").bind(salt, hash, PASSWORD_SCHEME, u.id),
+    ctx.db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").bind(u.id, u.token_hash),
+  ]);
+  return page(views.settingsPage(u, newSecret, { ok: "Password changed. Other devices were signed out." }));
+}
+
+async function changeAuthenticator(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return formError(views.settingsPage(u, base32Encode(newTotpSecret()), { error: "That form didn't come through. Try again." }));
+  const secretB32 = (form.get("totp_secret") ?? "").replace(/\s/g, "").toUpperCase();
+  const secret = base32Decode(secretB32);
+  const retry = secret && secret.length === 20 ? secretB32 : base32Encode(newTotpSecret());
+  const problem = await checkCurrentPassword(ctx, u, form);
+  if (problem) return formError(views.settingsPage(u, retry, { error: problem }));
+  if (!secret || secret.length !== 20) return formError(views.settingsPage(u, retry, { error: "The authenticator key got lost. Scan the new code." }));
+  const step = await verifyTotp(secret, form.get("totp_code") ?? "", ctx.now);
+  if (step === null) return formError(views.settingsPage(u, retry, { error: "That code didn't match the new key. Scan it again and use the newest code." }));
+  const sealed = await encrypt((await ctx.keys()).totp, secret, totpContext(u.username));
+  await ctx.db.prepare("UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?").bind(sealed, step, u.id).run();
+  return page(views.settingsPage(u, base32Encode(newTotpSecret()), { ok: "Authenticator switched. Codes from the old one no longer work." }));
+}
+
+async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
+  await ctx.db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(u.id).run();
+  return redirect("/login", { "Set-Cookie": clearSessionCookie() });
+}
+
+/* ---------------------------------------------------------------- admin */
+
+async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
+  const [invites, users] = await Promise.all([
+    ctx.db
+      .prepare(
+        `SELECT i.id, i.note, i.created_at, i.expires_at, i.used_at, u.username AS used_by_name
+         FROM invites i LEFT JOIN users u ON u.id = i.used_by ORDER BY i.created_at DESC LIMIT 200`,
+      )
+      .all<views.InviteRow>(),
+    ctx.db.prepare("SELECT username, display_name, is_admin, created_at FROM users ORDER BY created_at LIMIT 500").all<views.UserRow>(),
+  ]);
+  return page(views.adminPage(u, invites.results, users.results, ctx.now, newLink, error), status);
+}
+
+async function createInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return adminView(ctx, u, undefined, "That form didn't come through.", 400);
+  const days = Math.min(30, Math.max(1, Math.floor(Number(form.get("days") ?? "7")) || 7));
+  const note = (form.get("note") ?? "").replace(CONTROL_CHARS, "").trim().slice(0, 80);
+  const token = toB64url(randomBytes(24));
+  await ctx.db
+    .prepare("INSERT INTO invites (token_hash, created_by, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(await sha256Hex(token), u.id, note, ctx.now, ctx.now + days * 86400)
+    .run();
+  return adminView(ctx, u, `${ctx.url.origin}/join/${token}`);
+}
+
+async function revokeInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  const id = Number(form?.get("id"));
+  if (Number.isInteger(id)) await ctx.db.prepare("DELETE FROM invites WHERE id = ? AND used_at IS NULL").bind(id).run();
+  return redirect("/admin");
+}
+
+/* ---------------------------------------------------------------- profiles */
+
+async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<Response> {
+  const name = rawName.toLowerCase();
+  if (name !== rawName) return redirect(`/u/${name}`);
+  const owner = await ctx.db.prepare("SELECT username, display_name FROM users WHERE username = ?").bind(name).first<{ username: string; display_name: string }>();
+  if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
+  const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}`;
+  return page(views.profilePage(u, owner, src));
+}

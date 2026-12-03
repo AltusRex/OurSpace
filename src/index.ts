@@ -9,3 +9,7 @@ export type { ContainerType, PropSpec, EmbedProvider } from "./containers.js";
 export { compileLayout } from "./compile.js";
 export type { CompileOptions, CompiledProfile, CompiledContainer } from "./compile.js";
 export { renderProfileDocument, renderBody, contentSecurityPolicy, profileHeaders, BASE_CSS } from "./render.js";
+export { SPACECSS_VERSION } from "./version.js";
+export { toLayoutFile, readLayoutFile, compareVersions, LAYOUT_FILE_FORMAT } from "./layoutfile.js";
+export type { LayoutFile, ReadResult } from "./layoutfile.js";
+export type { CompiledCanvas } from "./compile.js";

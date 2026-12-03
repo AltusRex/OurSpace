@@ -38,6 +38,32 @@ const classicBoxes = (extra: Partial<Layout> = {}): Layout => ({
 });
 
 export const PRESETS: Record<string, { label: string; layout: Layout }> = {
+  free: {
+    label: "Free placement (drag anything)",
+    layout: {
+      version: 1,
+      canvas: { mode: "free", width: 960 },
+      theme: { bg: "#1b0b2e", text: "#f3e8ff", link: "#ff9de2", accent: "#ffd166", "box-bg": "#2a1145", "box-border": "#ff9de2", "title-bg": "#ff4fb3", "title-text": "#ffffff", "label-bg": "#3b1960" },
+      containers: [
+        { id: "me", type: "header", placement: { x: 0, y: 0, w: 600, h: 200 }, style: { "border-radius": "14px" } },
+        { id: "song", type: "music-player", placement: { x: 624, y: 0, w: 336, h: 132, rotate: 2 }, props: { track: "media:song", song: "Helena", artist: "My Chemical Romance" }, style: { "background-image": "url(media:glitter)" } },
+        { id: "ticker", type: "marquee", placement: { x: 624, y: 152, w: 336, h: 48 }, props: { text: "~*~ thanks 4 the add!! ~*~ pc4pc ~*~", speed: 5 } },
+        { id: "about", type: "blurbs", placement: { x: 0, y: 224, w: 440, h: 300 }, props: {
+          aboutMe: "<p>hi!! drag me around, resize me, rotate me. <blink>rawr</blink></p><p>everything you do here is saved as a layout and checked like hand-written CSS.</p>",
+          meet: "<p>people who still know their friends' top 8 by heart</p>",
+        } },
+        { id: "sticky", type: "box", title: "note to self", placement: { x: 464, y: 248, w: 220, h: 180, z: 2, rotate: -5 }, props: { html: "<p>buy more sharpies<br>finish the zine<br>call jess back</p>" }, style: { "background-color": "#fff3a8", color: "#3b2f00", "font-family": "Comic Sans MS, cursive", "box-shadow": "0 0 14px #ffd166" } },
+        { id: "pic", type: "image", title: "me + the band", placement: { x: 712, y: 224, w: 248, h: 248, rotate: 3 }, props: { src: "media:me", alt: "me" } },
+        { id: "friends", type: "top8", placement: { x: 0, y: 548, w: 600, h: 330 } },
+        { id: "wall", type: "comments", placement: { x: 624, y: 496, w: 336, h: 382 }, props: { count: 3 } },
+      ],
+      css: `/* Free placement: every box above has an exact position.
+   Drag boxes in the Design tab, or style them here. */
+.box { rounded: 10px; }
+.box > .title { text-glow: #ff4fb3; }
+`,
+    },
+  },
   emo: {
     label: "Scene kid, 2006",
     layout: classicBoxes({

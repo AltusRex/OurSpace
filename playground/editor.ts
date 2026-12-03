@@ -1,0 +1,795 @@
+/**
+ * Design mode: a drag-and-drop editor drawn OVER the rendered profile.
+ *
+ * The profile itself stays a script-free sandboxed document. This editor lives in the parent
+ * page: it reads where each box was drawn, puts outlines and handles on top, and turns every
+ * gesture into an edit of the Layout (placement, style, props). The compiler then re-checks it
+ * like any other edit, so the visual editor can never produce something raw CSS couldn't.
+ */
+import { CONTAINER_TYPES, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
+import type { ContainerInstance, FreePlacement, Layout } from "../src/model.js";
+import { allIds, findBox, uniqueId, type Store } from "./store.js";
+import { UPLOAD_LABELS } from "./samples.js";
+
+const GRID = 8;
+const EDGE_SNAP = 6;
+const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
+type Handle = (typeof HANDLES)[number] | "move";
+
+const STYLE_FONTS = ["", "Verdana, sans-serif", "Arial, sans-serif", "Tahoma, sans-serif", "Trebuchet MS, sans-serif", "Georgia, serif", "Times New Roman, serif", "Courier New, monospace", "Comic Sans MS, cursive", "Impact, sans-serif"];
+const THEME_TOKENS: [string, string, string][] = [
+  ["bg", "Page background", "#e5e5e5"],
+  ["text", "Text", "#000000"],
+  ["link", "Links", "#003399"],
+  ["accent", "Headings", "#ff6600"],
+  ["box-bg", "Box background", "#ffffff"],
+  ["box-border", "Box border", "#6699cc"],
+  ["title-bg", "Title bar", "#6699cc"],
+  ["title-text", "Title text", "#ffffff"],
+  ["label-bg", "Labels", "#b1d0f0"],
+];
+
+/** Starting settings for a newly added box, so it shows something right away. */
+const STARTERS: Record<string, { props?: Record<string, unknown>; title?: string; w: number; h: number }> = {
+  header: { w: 560, h: 190 },
+  contact: { w: 300, h: 110 },
+  blurbs: { w: 420, h: 260, props: { aboutMe: "<p>Tell people about yourself.</p>", meet: "<p>Who would you like to meet?</p>" } },
+  interests: { w: 360, h: 220, props: { general: "drawing, music, staying up late", music: "your favorite bands" } },
+  top8: { w: 460, h: 300 },
+  comments: { w: 460, h: 320, props: { count: 3 } },
+  "music-player": { w: 320, h: 130, props: { track: "media:song", song: "Song title", artist: "Artist" } },
+  embed: { w: 420, h: 120, props: { provider: "youtube", id: "dQw4w9WgXcQ" } },
+  image: { w: 220, h: 220, props: { src: "media:me", alt: "" } },
+  box: { w: 300, h: 160, title: "My box", props: { html: "<p>Write anything here. <b>HTML</b> works.</p>" } },
+  links: { w: 280, h: 160, props: { items: [{ label: "my art blog", url: "https://example.org/art" }] } },
+  marquee: { w: 400, h: 40, props: { text: "~*~ thanks for the add ~*~" } },
+  group: { w: 600, h: 220, props: { direction: "row", gap: 8 } },
+};
+
+export interface EditorEls {
+  frame: HTMLIFrameElement;
+  overlay: HTMLDivElement;
+  panel: HTMLDivElement;
+}
+
+export class Editor {
+  active = false;
+  selected: string | null = null;
+  snap = true;
+  private drag: null | {
+    id: string;
+    handle: Handle;
+    startX: number;
+    startY: number;
+    start: Required<Pick<FreePlacement, "x" | "y" | "w" | "h">>;
+    now: Required<Pick<FreePlacement, "x" | "y" | "w" | "h">>;
+    moved: boolean;
+  } = null;
+
+  constructor(private store: Store, private els: EditorEls) {
+    const ov = els.overlay;
+    ov.addEventListener("pointerdown", (e) => this.onDown(e));
+    ov.addEventListener("pointermove", (e) => this.onMove(e));
+    ov.addEventListener("pointerup", (e) => this.onUp(e));
+    ov.addEventListener("pointercancel", (e) => this.onUp(e));
+    ov.addEventListener("wheel", (e) => this.doc?.defaultView?.scrollBy(e.deltaX, e.deltaY), { passive: true });
+    window.addEventListener("keydown", (e) => this.onKey(e));
+    window.addEventListener("resize", () => this.refresh());
+  }
+
+  get doc(): Document | null {
+    try {
+      return this.els.frame.contentDocument;
+    } catch {
+      return null;
+    }
+  }
+  /** At phone width the profile falls back to one column, so positions there aren't the real ones. */
+  private get stacked(): boolean {
+    return this.els.frame.clientWidth <= 640;
+  }
+  private get free(): boolean {
+    return this.store.layout.canvas?.mode === "free";
+  }
+
+  setActive(on: boolean) {
+    this.active = on;
+    this.els.overlay.classList.toggle("on", on);
+    this.refresh();
+    this.renderPanel();
+  }
+
+  /** Called after every render of the profile. */
+  attachFrame() {
+    this.doc?.defaultView?.addEventListener("scroll", () => this.refresh(), { passive: true });
+    this.refresh();
+  }
+
+  select(id: string | null) {
+    this.selected = id;
+    this.refresh();
+    this.renderPanel();
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Overlay: outlines, handles, guides
+
+  refresh() {
+    const ov = this.els.overlay;
+    ov.replaceChildren();
+    if (!this.active) return;
+    const doc = this.doc;
+    if (!doc) return;
+    for (const el of Array.from(doc.querySelectorAll<HTMLElement>("section.sc-box"))) {
+      const id = el.id.replace(/^u-/, "");
+      const r = el.getBoundingClientRect();
+      const o = document.createElement("div");
+      o.className = "ov-box" + (id === this.selected ? " sel" : "");
+      Object.assign(o.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      if (id === this.selected) {
+        const tag = document.createElement("span");
+        tag.className = "ov-tag";
+        tag.textContent = `#${id}`;
+        o.append(tag);
+        if (this.free && this.isTopLevel(id) && !this.stacked) {
+          for (const h of HANDLES) {
+            const hd = document.createElement("span");
+            hd.className = `ov-h ov-${h}`;
+            hd.dataset.handle = h;
+            o.append(hd);
+          }
+        }
+      }
+      ov.append(o);
+    }
+  }
+
+  private guides(xs: number[], ys: number[]) {
+    const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
+    if (!canvas) return;
+    for (const x of xs) {
+      const g = document.createElement("div");
+      g.className = "ov-guide v";
+      Object.assign(g.style, { left: `${canvas.left + x}px`, top: "0", height: "100%" });
+      this.els.overlay.append(g);
+    }
+    for (const y of ys) {
+      const g = document.createElement("div");
+      g.className = "ov-guide h";
+      Object.assign(g.style, { top: `${canvas.top + y}px`, left: "0", width: "100%" });
+      this.els.overlay.append(g);
+    }
+  }
+
+  private isTopLevel(id: string) {
+    return this.store.layout.containers.some((c) => c.id === id);
+  }
+
+  private boxAt(clientX: number, clientY: number): string | null {
+    // Pointer events give page coordinates; elementFromPoint inside the frame needs frame ones.
+    const r = this.els.frame.getBoundingClientRect();
+    const el = this.doc?.elementFromPoint(clientX - r.left, clientY - r.top)?.closest("section.sc-box");
+    return el ? el.id.replace(/^u-/, "") : null;
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Pointer gestures
+
+  private onDown(e: PointerEvent) {
+    if (!this.active || e.button !== 0) return;
+    const handle = (e.target as HTMLElement).dataset?.handle as Handle | undefined;
+    const id = handle && this.selected ? this.selected : this.boxAt(e.clientX, e.clientY);
+    if (id !== this.selected) this.select(id);
+    if (!id || !this.free || !this.isTopLevel(id) || this.stacked) return;
+    const p = this.placementOf(id);
+    this.drag = { id, handle: handle ?? "move", startX: e.clientX, startY: e.clientY, start: p, now: { ...p }, moved: false };
+    this.els.overlay.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  }
+
+  private onMove(e: PointerEvent) {
+    const d = this.drag;
+    if (!d) {
+      this.els.overlay.style.cursor = this.active && this.boxAt(e.clientX, e.clientY) ? (this.free ? "move" : "pointer") : "default";
+      return;
+    }
+    const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    d.moved = true;
+    const s = d.start;
+    let { x, y, w, h } = s;
+    const hd = d.handle;
+    if (hd === "move") {
+      x = s.x + dx;
+      y = s.y + dy;
+    } else {
+      if (hd.includes("e")) w = s.w + dx;
+      if (hd.includes("s")) h = s.h + dy;
+      if (hd.includes("w")) (x = s.x + dx), (w = s.w - dx);
+      if (hd.includes("n")) (y = s.y + dy), (h = s.h - dy);
+    }
+    const snapOn = this.snap && !e.altKey;
+    const gx: number[] = [], gy: number[] = [];
+    if (snapOn) {
+      const others = this.store.layout.containers.filter((c) => c.id !== d.id).map((c) => this.placementOf(c.id));
+      const width = this.canvasWidth();
+      const xTargets = [0, width / 2, width, ...others.flatMap((o) => [o.x, o.x + o.w, o.x + o.w / 2])];
+      const yTargets = [0, ...others.flatMap((o) => [o.y, o.y + o.h, o.y + o.h / 2])];
+      const snapAxis = (pos: number, size: number, edges: "both" | "start" | "end", targets: number[], out: number[]) => {
+        const cands = edges === "both" ? [0, size / 2, size] : edges === "start" ? [0] : [size];
+        let best: { delta: number; at: number } | null = null;
+        for (const c of cands)
+          for (const t of targets) {
+            const delta = t - (pos + c);
+            if (Math.abs(delta) <= EDGE_SNAP && (!best || Math.abs(delta) < Math.abs(best.delta))) best = { delta, at: t };
+          }
+        if (best) out.push(best.at);
+        return best ? best.delta : null;
+      };
+      if (hd === "move") {
+        const sx = snapAxis(x, w, "both", xTargets, gx);
+        x = sx !== null ? x + sx : Math.round(x / GRID) * GRID;
+        const sy = snapAxis(y, h, "both", yTargets, gy);
+        y = sy !== null ? y + sy : Math.round(y / GRID) * GRID;
+      } else {
+        if (hd.includes("e")) { const sx = snapAxis(x, w, "end", xTargets, gx); w = sx !== null ? w + sx : Math.round((x + w) / GRID) * GRID - x; }
+        if (hd.includes("w")) { const sx = snapAxis(x, w, "start", xTargets, gx); const nx = sx !== null ? x + sx : Math.round(x / GRID) * GRID; w += x - nx; x = nx; }
+        if (hd.includes("s")) { const sy = snapAxis(y, h, "end", yTargets, gy); h = sy !== null ? h + sy : Math.round((y + h) / GRID) * GRID - y; }
+        if (hd.includes("n")) { const sy = snapAxis(y, h, "start", yTargets, gy); const ny = sy !== null ? y + sy : Math.round(y / GRID) * GRID; h += y - ny; y = ny; }
+      }
+    }
+    w = Math.max(24, Math.round(w));
+    h = Math.max(24, Math.round(h));
+    x = Math.round(Math.min(Math.max(0, x), this.canvasWidth() - w));
+    y = Math.round(Math.max(0, y));
+    d.now = { x, y, w, h };
+    // Live preview: move the drawn box directly; the real edit is committed on release.
+    const el = this.doc?.getElementById(`u-${d.id}`);
+    if (el) Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+    this.refresh();
+    this.guides(gx, gy);
+    this.showPlacement(d.now);
+  }
+
+  private onUp(e: PointerEvent) {
+    const d = this.drag;
+    this.drag = null;
+    if (this.els.overlay.hasPointerCapture(e.pointerId)) this.els.overlay.releasePointerCapture(e.pointerId);
+    if (!d || !d.moved) return;
+    this.setPlacement(d.id, d.now);
+  }
+
+  private onKey(e: KeyboardEvent) {
+    const t = e.target as HTMLElement;
+    const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !typing && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      e.shiftKey ? this.store.redo() : this.store.undo();
+      return;
+    }
+    if (mod && !typing && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      this.store.redo();
+      return;
+    }
+    if (!this.active || typing || !this.selected) return;
+    if (e.key === "Escape") return this.select(null);
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      return this.remove(this.selected);
+    }
+    if (mod && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      return this.duplicate(this.selected);
+    }
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (arrows[e.key] && this.free && this.isTopLevel(this.selected)) {
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : 1;
+      const p = this.placementOf(this.selected);
+      this.setPlacement(this.selected, { ...p, x: Math.max(0, p.x + arrows[e.key][0] * step), y: Math.max(0, p.y + arrows[e.key][1] * step) }, "nudge");
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Layout edits
+
+  private canvasWidth() {
+    return this.store.layout.canvas?.width ?? 960;
+  }
+
+  placementOf(id: string): Required<Pick<FreePlacement, "x" | "y" | "w" | "h">> & FreePlacement {
+    const hit = findBox(this.store.layout.containers, id);
+    const p = hit?.box.placement as FreePlacement | undefined;
+    if (p && "x" in p) return { ...p, x: p.x, y: p.y, w: p.w, h: p.h };
+    // No stored placement yet: use where it is drawn now.
+    const el = this.doc?.getElementById(`u-${id}`);
+    const canvas = this.doc?.querySelector(".sc-layout");
+    if (el && canvas) {
+      const r = el.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+      return { x: Math.round(r.left - c.left), y: Math.round(r.top - c.top), w: Math.round(r.width), h: Math.round(r.height) };
+    }
+    return { x: 0, y: 0, w: 300, h: 200 };
+  }
+
+  setPlacement(id: string, p: FreePlacement, key?: string) {
+    this.store.update((l) => {
+      const hit = findBox(l.containers, id);
+      if (!hit) return;
+      const old = (hit.box.placement ?? {}) as FreePlacement;
+      hit.box.placement = { x: p.x, y: p.y, w: p.w, h: p.h, ...(old.z || p.z ? { z: p.z ?? old.z } : {}), ...(old.rotate || p.rotate ? { rotate: p.rotate ?? old.rotate } : {}) };
+    }, "design", key ? `${key}:${id}` : undefined);
+  }
+
+  /** Measure where every top-level box is drawn now and switch the layout to free placement. */
+  convertToFree() {
+    const doc = this.doc;
+    const canvas = doc?.querySelector(".sc-layout");
+    if (!doc || !canvas) return;
+    const c = canvas.getBoundingClientRect();
+    const scrollY = doc.defaultView?.scrollY ?? 0;
+    const measured = new Map<string, FreePlacement>();
+    for (const box of this.store.layout.containers) {
+      const el = doc.getElementById(`u-${box.id}`);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      measured.set(box.id, { x: Math.round(r.left - c.left), y: Math.round(r.top - c.top), w: Math.round(r.width), h: Math.round(r.height) });
+    }
+    void scrollY;
+    this.store.update((l) => {
+      l.canvas = { mode: "free", width: Math.round(c.width) };
+      for (const box of l.containers) {
+        const m = measured.get(box.id);
+        if (m) box.placement = m;
+      }
+    }, "design");
+  }
+
+  add(type: string) {
+    const start = STARTERS[type] ?? { w: 300, h: 160 };
+    const spec = CONTAINER_TYPES[type];
+    const id = uniqueId(type === "music-player" ? "music" : type, allIds(this.store.layout.containers));
+    const box: ContainerInstance = { id, type, ...(start.title ? { title: start.title } : {}), ...(start.props ? { props: structuredClone(start.props) } : {}) };
+    if (this.free) {
+      const scrollY = this.doc?.defaultView?.scrollY ?? 0;
+      const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
+      const top = Math.max(0, Math.round(scrollY + 40 - (canvas ? canvas.top + scrollY : 0)));
+      box.placement = { x: 24, y: Math.round(top / GRID) * GRID, w: Math.min(start.w, this.canvasWidth()), h: start.h, z: this.topZ() + 1 };
+    }
+    void spec;
+    this.store.update((l) => l.containers.push(box), "design");
+    this.select(id);
+  }
+
+  private topZ() {
+    return Math.max(0, ...this.store.layout.containers.map((c) => ((c.placement as FreePlacement)?.z ?? 0)));
+  }
+
+  remove(id: string) {
+    this.store.update((l) => {
+      const hit = findBox(l.containers, id);
+      if (hit) hit.list.splice(hit.list.indexOf(hit.box), 1);
+    }, "design");
+    this.select(null);
+  }
+
+  duplicate(id: string) {
+    const hit = findBox(this.store.layout.containers, id);
+    if (!hit) return;
+    const taken = allIds(this.store.layout.containers);
+    const copy = structuredClone(hit.box);
+    const rename = (b: ContainerInstance) => {
+      b.id = uniqueId(b.id, taken);
+      taken.add(b.id);
+      b.children?.forEach(rename);
+    };
+    rename(copy);
+    const p = copy.placement as FreePlacement | undefined;
+    if (p && "x" in p) copy.placement = { ...p, x: p.x + 24, y: p.y + 24, z: this.topZ() + 1 };
+    this.store.update((l) => {
+      const h = findBox(l.containers, id)!;
+      h.list.splice(h.list.indexOf(h.box) + 1, 0, copy);
+    }, "design");
+    this.select(copy.id);
+  }
+
+  layer(id: string, dir: 1 | -1) {
+    const p = this.placementOf(id);
+    this.setPlacement(id, { ...p, z: Math.max(0, Math.min(100, (p.z ?? 0) + dir)) });
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Side panel: page settings, add-a-box palette, and the selected box's inspector
+
+  renderPanel() {
+    const panel = this.els.panel;
+    const layout = this.store.layout;
+    const parts: HTMLElement[] = [];
+
+    if (!this.free) {
+      const n = note(
+        "Boxes are in the classic two-column flow. Switch to free placement to drag them anywhere and resize them. Phones still get a single column.",
+      );
+      const b = button("Switch to free placement", () => this.convertToFree(), "primary");
+      parts.push(section("Placement", n, b));
+    }
+
+    const hit = this.selected ? findBox(layout.containers, this.selected) : null;
+    if (hit) parts.push(this.inspector(hit.box, hit.depth));
+    else {
+      parts.push(this.pageSettings(layout));
+      const grid = document.createElement("div");
+      grid.className = "palette";
+      for (const t of Object.values(CONTAINER_TYPES)) {
+        const b = button(t.label, () => this.add(t.name));
+        b.title = t.description;
+        grid.append(b);
+      }
+      parts.push(section("Add a box", grid));
+      parts.push(note("Click a box in the preview to edit it. Drag to move, pull the handles to resize. Hold Alt to turn off snapping. Arrow keys nudge, Delete removes, Ctrl+D duplicates, Ctrl+Z undoes."));
+      if (this.free && this.stacked) parts.push(note("The preview is phone-width, where free layouts stack in one column. Use a wider screen to drag and resize; you can still edit a box's settings here."));
+    }
+    panel.replaceChildren(...parts);
+  }
+
+  private pageSettings(layout: Layout): HTMLElement {
+    const rows: HTMLElement[] = [];
+    for (const [token, label, dflt] of THEME_TOKENS) {
+      const cur = layout.theme?.[token];
+      rows.push(
+        colorField(label, cur, dflt, (v) =>
+          this.store.update((l) => {
+            l.theme ??= {};
+            if (v === null) delete l.theme[token];
+            else l.theme[token] = v;
+          }, "inspector", `theme:${token}`),
+        ),
+      );
+    }
+    if (this.free) {
+      rows.push(
+        numberField("Canvas width (px)", layout.canvas?.width ?? 960, 320, 2400, (v) =>
+          this.store.update((l) => (l.canvas = { ...(l.canvas ?? { mode: "free" }), width: v }), "inspector", "canvas-width"),
+        ),
+      );
+      rows.push(checkField("Snap to grid and other boxes", this.snap, (v) => (this.snap = v)));
+    }
+    return section("Page", ...rows);
+  }
+
+  private inspector(box: ContainerInstance, depth: number): HTMLElement {
+    const type = CONTAINER_TYPES[box.type];
+    const id = box.id;
+    const edit = (fn: (b: ContainerInstance) => void, key: string) =>
+      this.store.update((l) => {
+        const h = findBox(l.containers, id);
+        if (h) fn(h.box);
+      }, "inspector", `${id}:${key}`);
+
+    const head = document.createElement("div");
+    head.className = "insp-head";
+    const h = document.createElement("h3");
+    h.textContent = type ? type.label : box.type;
+    const idTag = document.createElement("code");
+    idTag.textContent = `#${id}`;
+    head.append(h, idTag);
+
+    const actions = document.createElement("div");
+    actions.className = "insp-actions";
+    actions.append(button("Done", () => this.select(null)), button("Duplicate", () => this.duplicate(id)));
+    if (this.free && depth === 0) actions.append(button("Bring forward", () => this.layer(id, 1)), button("Send back", () => this.layer(id, -1)));
+    actions.append(button("Delete", () => this.remove(id), "danger"));
+
+    const out: HTMLElement[] = [head, actions];
+
+    // Title
+    const titleRows: HTMLElement[] = [];
+    const defaultTitle = type?.defaultTitle ?? "";
+    titleRows.push(
+      textField("Title", box.title ?? defaultTitle, 120, (v) => edit((b) => (b.title = v), "title"), "Shown in the box's title bar. {name} is your name."),
+    );
+    out.push(section("Box", ...titleRows));
+
+    // Position
+    if (this.free && depth === 0) {
+      const p = this.placementOf(id);
+      const pos = document.createElement("div");
+      pos.className = "pos-grid";
+      pos.id = "pos-fields";
+      const set = (k: keyof FreePlacement, v: number) => this.setPlacement(id, { ...this.placementOf(id), [k]: v }, `pos-${k}`);
+      pos.append(
+        numberField("X", p.x, 0, 2400, (v) => set("x", v)),
+        numberField("Y", p.y, 0, 20000, (v) => set("y", v)),
+        numberField("Width", p.w, 24, 2400, (v) => set("w", v)),
+        numberField("Height", p.h, 24, 4000, (v) => set("h", v)),
+        numberField("Rotate (°)", p.rotate ?? 0, -180, 180, (v) => set("rotate", v)),
+        numberField("Layer", p.z ?? 0, 0, 100, (v) => set("z", v)),
+      );
+      out.push(section("Position", pos));
+    }
+
+    // Settings from the type's schema
+    if (type && type.props.length) {
+      const rows = type.props.map((spec) => this.propField(spec, box, (v) => edit((b) => ((b.props ??= {})[spec.key] = v), `prop:${spec.key}`)));
+      out.push(section("Settings", ...rows));
+    }
+
+    // Style
+    out.push(section("Style", ...this.styleFields(box, (prop, v) => edit((b) => {
+      b.style ??= {};
+      if (v === null || v === "") delete b.style[prop];
+      else b.style[prop] = v;
+      if (!Object.keys(b.style).length) delete b.style;
+    }, `style:${prop}`))));
+    return wrap(out);
+  }
+
+  private propField(spec: PropSpec, box: ContainerInstance, set: (v: unknown) => void): HTMLElement {
+    const v = box.props?.[spec.key];
+    switch (spec.kind) {
+      case "text":
+        return textField(spec.label, typeof v === "string" ? v : spec.default ?? "", spec.maxLength, set);
+      case "html":
+        return areaField(spec.label, typeof v === "string" ? v : spec.default ?? "", set, "HTML works: <b>, <i>, <font>, <marquee>, <img>, links.");
+      case "number":
+        return numberField(spec.label, typeof v === "number" ? v : spec.default, spec.min, spec.max, set);
+      case "boolean":
+        return checkField(spec.label, typeof v === "boolean" ? v : spec.default, set);
+      case "select": {
+        let options = spec.options.map((o) => [o, o] as [string, string]);
+        if (spec.key === "provider") options = Object.entries(EMBED_PROVIDERS).map(([k, p]) => [k, p.label]);
+        if (spec.key === "kind" && box.type === "embed") {
+          const prov = EMBED_PROVIDERS[(box.props?.provider as string) ?? "youtube"];
+          if (prov) options = prov.kinds.map((k) => [k, k]);
+        }
+        return selectField(spec.label, typeof v === "string" ? v : spec.default, options, set);
+      }
+      case "media":
+        return mediaField(spec.label, typeof v === "string" ? v : "", set);
+      case "link":
+        return textField(spec.label, typeof v === "string" ? v : "", 2000, (s) => set(s || undefined), "Must start with https://. Store and donation links are removed.");
+      case "links":
+        return linksField(spec.label, Array.isArray(v) ? (v as { label: string; url: string }[]) : [], spec.max, set);
+    }
+  }
+
+  private styleFields(box: ContainerInstance, set: (prop: string, v: string | null) => void): HTMLElement[] {
+    const s = box.style ?? {};
+    const px = (v: string | undefined) => (v && /^-?\d+(\.\d+)?px$/.test(v) ? parseFloat(v) : null);
+    return [
+      colorField("Background", s["background-color"] ?? s.background, null, (v) => (set("background", null), set("background-color", v))),
+      colorField("Text color", s.color, null, (v) => set("color", v)),
+      colorField("Border color", s["border-color"], null, (v) => {
+        set("border-color", v);
+        if (v && !s["border-style"]) set("border-style", "solid");
+      }),
+      numberField("Border width (px)", px(s["border-width"]) ?? 1, 0, 40, (v) => set("border-width", `${v}px`)),
+      numberField("Corner rounding (px)", px(s["border-radius"]) ?? 0, 0, 400, (v) => set("border-radius", v ? `${v}px` : null)),
+      numberField("Opacity (%)", s.opacity ? Math.round(parseFloat(s.opacity) * 100) : 100, 0, 100, (v) => set("opacity", v >= 100 ? null : String(v / 100))),
+      selectField("Font", s["font-family"] ?? "", STYLE_FONTS.map((f) => [f, f ? f.split(",")[0] : "Default"] as [string, string]), (v) => set("font-family", v || null)),
+      numberField("Text size (px)", px(s["font-size"]) ?? 12, 8, 96, (v) => set("font-size", v === 12 ? null : `${v}px`)),
+      colorField("Glow", glowColor(s["box-shadow"]), null, (v) => set("box-shadow", v ? `0 0 14px ${v}` : null)),
+    ];
+  }
+
+  /** Keep the position fields in step while dragging, without rebuilding the panel. */
+  private showPlacement(p: { x: number; y: number; w: number; h: number }) {
+    const box = document.getElementById("pos-fields");
+    if (!box) return;
+    const inputs = box.querySelectorAll<HTMLInputElement>("input");
+    [p.x, p.y, p.w, p.h].forEach((v, i) => inputs[i] && (inputs[i].value = String(v)));
+  }
+}
+
+// -----------------------------------------------------------------------------------------
+// Small form builders (text goes in via textContent/value only)
+
+let fieldSeq = 0;
+function fieldId() {
+  return `f${++fieldSeq}`;
+}
+function section(title: string, ...children: HTMLElement[]): HTMLElement {
+  const s = document.createElement("section");
+  s.className = "insp-section";
+  const h = document.createElement("h4");
+  h.textContent = title;
+  s.append(h, ...children);
+  return s;
+}
+function wrap(children: HTMLElement[]): HTMLElement {
+  const d = document.createElement("div");
+  d.append(...children);
+  return d;
+}
+function note(text: string): HTMLElement {
+  const p = document.createElement("p");
+  p.className = "insp-note";
+  p.textContent = text;
+  return p;
+}
+function button(label: string, onClick: () => void, kind = ""): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  if (kind) b.className = kind;
+  b.addEventListener("click", onClick);
+  return b;
+}
+function labelled(label: string, input: HTMLElement, hint?: string): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "field";
+  const l = document.createElement("label");
+  l.htmlFor = input.id;
+  l.textContent = label;
+  row.append(l, input);
+  if (hint) {
+    const h = document.createElement("small");
+    h.textContent = hint;
+    row.append(h);
+  }
+  return row;
+}
+function textField(label: string, value: string, max: number, set: (v: string) => void, hint?: string) {
+  const i = document.createElement("input");
+  i.id = fieldId();
+  i.value = value;
+  i.maxLength = max;
+  i.addEventListener("input", () => set(i.value));
+  return labelled(label, i, hint);
+}
+function areaField(label: string, value: string, set: (v: string) => void, hint?: string) {
+  const t = document.createElement("textarea");
+  t.id = fieldId();
+  t.value = value;
+  t.rows = 5;
+  t.spellcheck = false;
+  t.addEventListener("input", () => set(t.value));
+  return labelled(label, t, hint);
+}
+function numberField(label: string, value: number, min: number, max: number, set: (v: number) => void) {
+  const i = document.createElement("input");
+  i.id = fieldId();
+  i.type = "number";
+  i.min = String(min);
+  i.max = String(max);
+  i.value = String(value);
+  i.addEventListener("input", () => {
+    const n = Number(i.value);
+    if (i.value !== "" && Number.isFinite(n)) set(Math.min(max, Math.max(min, Math.round(n))));
+  });
+  return labelled(label, i);
+}
+function checkField(label: string, value: boolean, set: (v: boolean) => void) {
+  const row = document.createElement("div");
+  row.className = "field check";
+  const i = document.createElement("input");
+  i.id = fieldId();
+  i.type = "checkbox";
+  i.checked = value;
+  i.addEventListener("change", () => set(i.checked));
+  const l = document.createElement("label");
+  l.htmlFor = i.id;
+  l.textContent = label;
+  row.append(i, l);
+  return row;
+}
+function selectField(label: string, value: string, options: [string, string][], set: (v: string) => void) {
+  const s = document.createElement("select");
+  s.id = fieldId();
+  for (const [v, text] of options) {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = text;
+    s.append(o);
+  }
+  s.value = value;
+  s.addEventListener("change", () => set(s.value));
+  return labelled(label, s);
+}
+function colorField(label: string, value: string | undefined, dflt: string | null, set: (v: string | null) => void) {
+  const row = document.createElement("div");
+  row.className = "field color";
+  const i = document.createElement("input");
+  i.id = fieldId();
+  i.type = "color";
+  const hex = toHex(value) ?? dflt ?? "#ffffff";
+  i.value = hex;
+  const l = document.createElement("label");
+  l.htmlFor = i.id;
+  l.textContent = label;
+  const state = document.createElement("small");
+  state.textContent = value ? value : dflt ? "default" : "not set";
+  const clear = button("Clear", () => {
+    set(null);
+    state.textContent = dflt ? "default" : "not set";
+  });
+  clear.className = "link";
+  i.addEventListener("input", () => {
+    set(i.value);
+    state.textContent = i.value;
+  });
+  row.append(l, i, state, clear);
+  return row;
+}
+function mediaField(label: string, value: string, set: (v: string) => void) {
+  const row = document.createElement("div");
+  row.className = "field";
+  const s = document.createElement("select");
+  s.id = fieldId();
+  for (const [k, text] of [...Object.entries(UPLOAD_LABELS), ["url", "From a web address…"]]) {
+    const o = document.createElement("option");
+    o.value = k;
+    o.textContent = text;
+    s.append(o);
+  }
+  const url = document.createElement("input");
+  url.placeholder = "https://…";
+  const isUpload = value in UPLOAD_LABELS;
+  s.value = isUpload ? value : "url";
+  url.value = isUpload ? "" : value;
+  url.hidden = isUpload;
+  s.addEventListener("change", () => {
+    url.hidden = s.value !== "url";
+    set(s.value === "url" ? url.value : s.value);
+  });
+  url.addEventListener("input", () => set(url.value));
+  const l = document.createElement("label");
+  l.htmlFor = s.id;
+  l.textContent = label;
+  const hint = document.createElement("small");
+  hint.textContent = "On the real site you'd upload a file. Web addresses are copied to our server.";
+  row.append(l, s, url, hint);
+  return row;
+}
+function linksField(label: string, value: { label: string; url: string }[], max: number, set: (v: unknown) => void) {
+  const row = document.createElement("div");
+  row.className = "field links";
+  const l = document.createElement("span");
+  l.className = "label";
+  l.textContent = label;
+  const list = document.createElement("div");
+  let items = value.map((x) => ({ label: x.label ?? "", url: x.url ?? "" }));
+  const draw = () => {
+    list.replaceChildren(
+      ...items.map((it, i) => {
+        const r = document.createElement("div");
+        r.className = "link-row";
+        const a = document.createElement("input");
+        a.placeholder = "Label";
+        a.value = it.label;
+        a.addEventListener("input", () => ((items[i].label = a.value), set(structuredClone(items))));
+        const b = document.createElement("input");
+        b.placeholder = "https://…";
+        b.value = it.url;
+        b.addEventListener("input", () => ((items[i].url = b.value), set(structuredClone(items))));
+        const x = button("Remove", () => ((items = items.filter((_, j) => j !== i)), set(structuredClone(items)), draw()), "link");
+        r.append(a, b, x);
+        return r;
+      }),
+    );
+  };
+  draw();
+  const add = button("Add link", () => {
+    if (items.length >= max) return;
+    items.push({ label: "", url: "" });
+    draw();
+  });
+  const hint = document.createElement("small");
+  hint.textContent = "Links to your other socials are fine. Store and donation links are removed.";
+  row.append(l, list, add, hint);
+  return row;
+}
+
+function toHex(v: string | undefined): string | null {
+  if (!v) return null;
+  const s = v.trim();
+  if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(s)) return "#" + s.slice(1).split("").map((c) => c + c).join("").toLowerCase();
+  const m = s.match(/#[0-9a-f]{6}/i);
+  return m ? m[0].toLowerCase() : null;
+}
+function glowColor(v: string | undefined): string | undefined {
+  const m = v?.match(/0 0 14px (#[0-9a-f]{3,8})/i);
+  return m ? m[1] : undefined;
+}

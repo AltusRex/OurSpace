@@ -10,7 +10,8 @@ riskiest and most distinctive piece of the platform, so it's being built and pro
 
 People customize their profile with normal CSS (plus a few friendly shortcuts like
 `glitter: url(...)` and `text-glow: hotpink`), custom HTML, and boxes such as a Top 8, a music
-player and video embeds. A future drag-and-drop editor writes to the same layout document.
+player and video embeds. A drag-and-drop editor lets people place boxes anywhere at any size,
+and writes to the same layout document as the CSS editor.
 Everything is compiled at save time into CSS and HTML that are safe to serve, then rendered
 inside a sandboxed, cookieless frame on a separate domain. Visitors' browsers only ever load
 from OurSpace's own servers.
@@ -18,13 +19,16 @@ from OurSpace's own servers.
 ## Try it
 
 **No install needed:** download the repo (Code, then Download ZIP on GitHub), unzip it and
-double-click `playground/index.html`. It opens in any browser.
+double-click `playground/index.html`. It opens in any browser. The Design tab is the
+drag-and-drop editor: click a box to edit it, drag to move, pull the handles to resize. Save
+layout downloads your layout as a file; Open layout checks it against the current version
+before loading it.
 
 **For development** (Node.js 22+):
 
 ```bash
 npm install            # also sets up the git hook that keeps the playground built
-npm run check          # type check, 87 tests (incl. CSS and HTML attack corpora), playground build
+npm run check          # type check, 97 tests (incl. CSS and HTML attack corpora), playground build
 ```
 
 The built playground is committed on purpose and must be rebuilt before every commit. See

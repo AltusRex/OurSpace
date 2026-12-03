@@ -15,7 +15,7 @@
 ```
 Layout
 ├── theme        tokens → CSS custom properties (--bg, --text, --link, --box-bg, ...)
-├── canvas       "classic" two-column flow, or a 12-column "grid" for free placement
+├── canvas       "classic" two-column flow, a column "grid", or "free" (any position, any size)
 ├── containers[] each: id, type, props, placement, style, title, children
 └── css          hand-written SpaceCSS
 ```
@@ -79,16 +79,58 @@ Each layer assumes the others failed.
 Compilation happens at **save time**, so all network work (copying images, resolving links)
 happens once, and page views are cheap.
 
+## Free placement
+
+`canvas.mode: "free"` lets a box sit anywhere at any size. Each top-level box gets a
+`FreePlacement` of `{ x, y, w, h, z?, rotate? }` in pixels from the canvas's top-left corner.
+The compiler clamps every value (width 24px up to the canvas width, height up to 4000px, `y` up
+to 20000px, layer 0 to 100, rotation -180 to 180 degrees) and emits one rule per box,
+`#u-<id>{left;top;width;height;z-index;transform}`, which goes through the same output checks
+as everything else. Boxes without a placement are stacked down the left edge. The canvas
+height is computed from the lowest box.
+
+Content that doesn't fit scrolls inside its box. On screens 640px wide or less, free and grid
+layouts fall back to one column in reading order (top to bottom, then left to right), so
+profiles stay readable on phones without a separate mobile layout.
+
+## The drag-and-drop editor (`playground/editor.ts`)
+
+The editor draws an overlay above the real rendered profile, so what you drag is exactly what
+visitors see. The preview frame has no scripts; the overlay lives in the parent page and reads
+box positions from the frame. Every gesture becomes an edit to the Layout document through a
+small store with undo/redo (`playground/store.ts`), and every edit is compiled again by
+`compileLayout`. The editor can't produce anything raw CSS couldn't.
+
+- Click to select, drag to move, eight handles to resize. Moves snap to an 8px grid and to
+  other boxes' edges and centers, with guides. Alt turns snapping off.
+- Arrow keys nudge (Shift for 10px), Delete removes, Ctrl+D duplicates, Ctrl+Z / Ctrl+Y undo.
+- The side panel is generated from each type's `PropSpec`: title, position, settings and a
+  style section that writes the box's `style` map. With nothing selected it shows page colors
+  (theme tokens), canvas width and the box palette.
+- Classic and grid layouts can be converted to free placement in one click; the editor
+  measures where each box currently renders and keeps it there.
+- At phone width the preview stacks, so the editor only selects there; dragging needs a wider
+  screen.
+
+## Layout files and version checks (`src/layoutfile.ts`)
+
+Saved layouts are JSON: `{ format: "ourspace-layout", savedWith, savedAt, layout }`.
+`readLayoutFile` accepts that wrapper, a bare Layout or a JSON string (up to 2 MB), runs any
+migrations needed for the current version, and reports whether the file came from an older,
+the same or a newer version, with plain-language notes. The playground then compiles the
+layout and shows a "Layout check" before opening it: what was upgraded, what the compiler
+removed and why. A file that can't be read is refused with a reason. The playground also
+autosaves to the browser and runs the same check when it restores.
+
 ## Known gaps and next steps
 
 - **Nested CSS** (`.box { .title { } }`) is parsed as invalid by css-tree today and skipped
   with a message. Next: flatten nesting before scoping.
 - **Parse messages** are sometimes technical ("Unexpected input"). Next: friendlier wording
   with a pointer to the exact spot.
-- **Drag-and-drop editor.** The model, schemas and compiler support it; the UI isn't built.
-  Plan: a canvas showing the real rendered profile, a palette of container types, a settings
-  panel generated from `PropSpec`, a style panel that writes the `style` map, and a "view as
-  CSS" toggle that shows the equivalent CSS.
+- **Drag-and-drop editor, next steps.** The first version is in the playground (see below).
+  Still to do: drag boxes into and out of groups, multi-select, a "view as CSS" toggle, and
+  touch-friendly handles.
 - **Layout sharing.** A gallery of layouts people can copy ("steal") onto their profile.
 - **Fuzzing.** Run a CSS/HTML fuzzer against `compileLayout` and assert the output invariants
   (no external URLs, no `<`, only allowed at-rules) on every input.

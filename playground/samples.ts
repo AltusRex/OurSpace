@@ -52,3 +52,12 @@ export const UPLOADS: Record<string, string> = {
   "media:me": me,
   "media:song": "",
 };
+
+/** Names shown in the editor's file picker for the stand-in uploads. */
+export const UPLOAD_LABELS: Record<string, string> = {
+  "media:me": "My photo",
+  "media:stars": "Starry night",
+  "media:glitter": "Pink glitter",
+  "media:glitter-blue": "Blue glitter",
+  "media:song": "My song",
+};

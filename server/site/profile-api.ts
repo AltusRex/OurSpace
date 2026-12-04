@@ -13,7 +13,7 @@ import { checkLink, DEFAULT_BLOCKED_DOMAINS, hostBlocked } from "../shared/links
 import { isProxyableUrl, mediaTypeOk, signMediaUrl } from "../shared/media.js";
 import { STICKERS, stickerUrl } from "../shared/stickers.js";
 import { photoUrl } from "../shared/r2.js";
-import { audioUrl } from "../shared/audio.js";
+import { AUDIO_PATH, audioUrl } from "../shared/audio.js";
 
 export const MAX_LAYOUT_BYTES = 256 * 1024;
 /** Workers allow 50 subrequests per request; keep a few spare. */
@@ -56,6 +56,17 @@ export function makeHooks(deps: SaveDeps, blocked: Set<string>, stats: Map<strin
         return kind === "image" && Object.prototype.hasOwnProperty.call(STICKERS, key) ? stickerUrl(deps.contentOrigin, key) : null;
       }
       if (!isProxyableUrl(url)) return null;
+      // A URL copied from My audio is already hosted here. Resolve it exactly as an
+      // uploaded reference, rather than fetching the content Worker from the site Worker
+      // and wrapping it in a second signed media proxy. Ownership still applies.
+      const parsed = new URL(url);
+      if (parsed.origin === new URL(deps.contentOrigin).origin && parsed.pathname.startsWith("/a/")) {
+        const name = AUDIO_PATH.exec(parsed.pathname)?.[1];
+        if (!name || kind !== "audio" || userId === undefined) return null;
+        const row = await deps.db.prepare("SELECT object_key FROM audio_tracks WHERE object_key = ? AND user_id = ? AND ready = 1")
+          .bind(`audio/${name}`, userId).first<{ object_key: string }>();
+        return row ? audioUrl(deps.contentOrigin, row.object_key) : null;
+      }
       if (budget.left <= 0) return null;
       budget.left--;
       try {

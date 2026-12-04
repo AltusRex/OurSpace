@@ -93,6 +93,38 @@ describe("audio library", () => {
     expect((await call(env,"POST","/audio/1/delete",{cookie:other.cookie})).status).toBe(404);
     expect((await call(env,"POST","/audio/1/delete",{cookie})).status).toBe(303); expect((await fetchContent(env,tracks[0].url)).status).toBe(404);
   });
+  it("publishes a pasted owned library URL directly, without a second Worker fetch", async () => {
+    expect((await upload(mp3())).status).toBe(303);
+    const [track] = await (await call(env,"GET","/api/audio",{cookie})).json() as {ref:string,url:string,title:string}[];
+    let externalFetches=0;
+    // A browser can play the content URL, even if a Worker-to-Worker HTTP fetch is unavailable.
+    env.siteEnv.FETCH=async()=>{externalFetches++;return new Response("unavailable",{status:403});};
+    const audioLayout=(url:string)=>({version:1,containers:[{id:"music",type:"music-player",props:{track:url,song:"My track"}}]});
+    for(const url of [track.ref,track.url,track.url+"?download=1"]) {
+      const saved=await saveLayout(env,cookie,audioLayout(url));
+      expect(saved.status).toBe(200);
+      expect(saved.body.diagnostics).toEqual([]);
+      const compiled=JSON.parse((env.DB.raw.prepare("SELECT compiled_json FROM profiles WHERE user_id=1").get() as {compiled_json:string}).compiled_json);
+      expect(compiled.containers[0].props.track).toBe(track.url);
+      const profile=await (await call(env,"GET","/u/owner",{cookie})).text();
+      const frame=/<iframe class="profile-frame" src="([^"]+)"/.exec(profile)![1].replace(/&#38;/g,"&");
+      const rendered=await fetchContent(env,frame);
+      expect(rendered.status).toBe(200);
+      expect(await rendered.text()).toContain('src="'+track.url+'"');
+      const audio=await fetchContent(env,track.url,{headers:{Range:"bytes=0-416"}});
+      expect(audio.status).toBe(206);
+      expect(audio.headers.get("Content-Type")).toBe("audio/mpeg");
+      expect(new Uint8Array(await audio.arrayBuffer())).toEqual(mp3().slice(0,417));
+    }
+    const other=await join(env,await inviteLink(env,cookie),"other","password for testing");
+    const rejected=await saveLayout(env,other.cookie,audioLayout(track.url));
+    expect(rejected.body.diagnostics?.some(d=>d.message.includes("couldn't be copied"))).toBe(true);
+    expect((env.DB.raw.prepare("SELECT compiled_json FROM profiles WHERE user_id=2").get() as {compiled_json:string}).compiled_json).not.toContain(track.url);
+    await call(env,"POST","/audio/1/delete",{cookie});
+    const gone=await saveLayout(env,cookie,audioLayout(track.url));
+    expect(gone.body.diagnostics?.some(d=>d.message.includes("couldn't be copied"))).toBe(true);
+    expect(externalFetches).toBe(0);
+  });
   it("atomically limits members to five tracks", async () => {
     for(let n=0;n<5;n++) expect((await upload(mp3())).status).toBe(303);
     expect((await upload(mp3())).status).toBe(409);

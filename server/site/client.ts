@@ -180,4 +180,18 @@ details.inline-menu{display:inline-block}
 details.inline-menu summary{cursor:pointer;color:var(--brand-2);font-size:13px}
 details.inline-menu[open]{display:block;max-width:420px;padding:8px;border:1px solid var(--line);background:var(--panel)}
 details.inline-menu p{margin:6px 0;font-size:13px}
+img.avatar{width:40px;height:40px;object-fit:cover;border:1px solid var(--line);vertical-align:middle;margin-right:6px}
+.comment .who img.avatar{display:block;width:64px;height:64px;margin:0 0 4px}
+.profile-bar img.avatar{width:48px;height:48px}
+.photo-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.photo-grid li{position:relative}
+.photo-grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border:1px solid var(--line);background:var(--bg)}
+.badge-pic{position:absolute;left:4px;bottom:4px;padding:0 6px;background:var(--accent);color:#fff;font-size:11px;font-weight:bold}
+.albums{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 16px}
+.albums [aria-current]{font-weight:bold;color:var(--ink)}
+img.album-cover{width:28px;height:28px}
+figure.photo{margin:0;text-align:center}
+figure.photo img{max-width:100%;max-height:75vh;border:1px solid var(--line)}
+figure.photo figcaption{margin-top:6px;font-style:italic}
+input[type=file],select{font:inherit;color:var(--ink)}
 `.trim();

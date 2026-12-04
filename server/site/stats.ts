@@ -24,7 +24,8 @@ export type StatEvent =
   | "bulletin-hustle"
   | "block"
   | "comment-approved"
-  | "account-deleted";
+  | "account-deleted"
+  | "photo-upload";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
@@ -35,6 +36,11 @@ const ROUTES: [RegExp, string][] = [
   [/^\/u\/[^/]+\/comments(\/delete|\/approve)?$/, "/u/:name/comments"],
   [/^\/u\/[^/]+\/(block|unblock)$/, "/u/:name/$1"],
   [/^\/u\/[^/]+\/scores$/, "/u/:name/scores"],
+  [/^\/u\/[^/]+\/photos$/, "/u/:name/photos"],
+  [/^\/photos\/upload$/, ""],
+  [/^\/photos\/\d+(\/[a-z/]+)?$/, "/photos/:id$1"],
+  [/^\/albums$/, ""],
+  [/^\/albums\/\d+\/(rename|delete)$/, "/albums/:id/$1"],
   [/^\/friends\/(add|of)\/[^/]+$/, "/friends/$1/:name"],
   [/^\/friends\/(respond|remove|top8)$/, ""],
   [/^\/messages\/[^/]+$/, "/messages/:name"],

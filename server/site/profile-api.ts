@@ -12,6 +12,7 @@ import type { D1Database } from "../shared/d1.js";
 import { checkLink, DEFAULT_BLOCKED_DOMAINS, hostBlocked } from "../shared/links.js";
 import { isProxyableUrl, mediaTypeOk, signMediaUrl } from "../shared/media.js";
 import { STICKERS, stickerUrl } from "../shared/stickers.js";
+import { photoUrl } from "../shared/r2.js";
 
 export const MAX_LAYOUT_BYTES = 256 * 1024;
 /** Workers allow 50 subrequests per request; keep a few spare. */
@@ -30,13 +31,21 @@ export async function loadBlocklist(db: D1Database): Promise<Set<string>> {
   return new Set([...DEFAULT_BLOCKED_DOMAINS, ...rows.results.map((r) => r.domain.toLowerCase())]);
 }
 
-export function makeHooks(deps: SaveDeps, blocked: Set<string>, stats: Map<string, "posted" | "blocked">): Hooks {
+/** `userId` is whose layout this is: `media:photo-<id>` only resolves to their own photos. */
+export function makeHooks(deps: SaveDeps, blocked: Set<string>, stats: Map<string, "posted" | "blocked">, userId?: number): Hooks {
   const budget = { left: SUBREQUEST_BUDGET };
   return {
     async rehostAsset(url, kind) {
       if (url.startsWith("media:")) {
-        // Built-in art only. The user's own uploads arrive with R2.
         const key = url.slice("media:".length);
+        // The member's own uploaded photos, by id.
+        const photo = /^photo-(\d{1,12})$/.exec(key);
+        if (photo) {
+          if (kind !== "image" || userId === undefined) return null;
+          const row = await deps.db.prepare("SELECT object_key FROM photos WHERE id = ? AND user_id = ?").bind(Number(photo[1]), userId).first<{ object_key: string }>();
+          return row ? photoUrl(deps.contentOrigin, row.object_key) : null;
+        }
+        // Built-in art.
         return kind === "image" && Object.prototype.hasOwnProperty.call(STICKERS, key) ? stickerUrl(deps.contentOrigin, key) : null;
       }
       if (!isProxyableUrl(url)) return null;
@@ -74,7 +83,7 @@ export async function saveProfile(deps: SaveDeps, userId: number, body: unknown,
   if (layoutJson.length > MAX_LAYOUT_BYTES) return { ok: false, status: 413, error: "This layout is bigger than 256 KB. Trim some CSS or boxes." };
 
   const stats = new Map<string, "posted" | "blocked">();
-  const compiled = await compileLayout(layout, { hooks: makeHooks(deps, await loadBlocklist(deps.db), stats), mediaOrigin: new URL(deps.contentOrigin).origin, outbound: (u) => u, maxScriptBytes: opts.maxScriptBytes });
+  const compiled = await compileLayout(layout, { hooks: makeHooks(deps, await loadBlocklist(deps.db), stats, userId), mediaOrigin: new URL(deps.contentOrigin).origin, outbound: (u) => u, maxScriptBytes: opts.maxScriptBytes });
 
   const day = new Date(deps.now * 1000).toISOString().slice(0, 10);
   const statements = [

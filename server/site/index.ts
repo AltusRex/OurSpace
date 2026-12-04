@@ -28,6 +28,7 @@ import { canScript, loadSettings, saveSettings, SETTINGS } from "../shared/setti
 import * as scores from "./scores.js";
 import * as safety from "./safety.js";
 import * as bulletins from "./bulletins.js";
+import * as photos from "./photos.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
@@ -97,6 +98,9 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   const friendsOf = /^\/friends\/of\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const convo = /^\/messages\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete|\/approve)?$/.exec(path);
+  const userPhotos = /^\/u\/([A-Za-z0-9_]{3,20})\/photos$/.exec(path);
+  const photoPath = /^\/photos\/(\d{1,12})(\/edit|\/delete|\/picture|\/comments|\/comments\/delete)?$/.exec(path);
+  const albumPath = /^\/albums\/(\d{1,12})\/(rename|delete)$/.exec(path);
   const blockPath = /^\/u\/([A-Za-z0-9_]{3,20})\/(block|unblock)$/.exec(path);
   const scorePost = /^\/u\/([a-z0-9_]{3,20})\/scores$/.exec(path);
 
@@ -107,6 +111,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (join) return joinGet(ctx, join[1]);
     if (path === "/settings") return requireUser(ctx, async (u) => page(await settingsHtml(ctx, u, base32Encode(newTotpSecret()))));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.boardPage(ctx, u));
+    if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
+    if (photoPath && !photoPath[2]) return requireUser(ctx, (u) => photos.photoPage(ctx, u, Number(photoPath[1])));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
@@ -139,6 +145,20 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/settings/comments") return requireUser(ctx, (u) => safety.commentSettingsPost(ctx, u));
     if (path === "/settings/delete") return requireUser(ctx, (u) => deleteAccount(ctx, u));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.postBulletin(ctx, u));
+    if (path === "/photos/upload") return requireUser(ctx, (u) => photos.uploadPost(ctx, u));
+    if (path === "/albums") return requireUser(ctx, (u) => photos.albumCreatePost(ctx, u));
+    if (albumPath) return requireUser(ctx, (u) => (albumPath[2] === "rename" ? photos.albumRenamePost : photos.albumDeletePost)(ctx, u, Number(albumPath[1])));
+    if (photoPath && photoPath[2]) {
+      const id = Number(photoPath[1]);
+      const action = {
+        "/edit": photos.editPost,
+        "/delete": photos.deletePost,
+        "/picture": photos.picturePost,
+        "/comments": photos.commentPost,
+        "/comments/delete": photos.commentDeletePost,
+      }[photoPath[2]]!;
+      return requireUser(ctx, (u) => action(ctx, u, id));
+    }
     if (path === "/bulletins/delete") return requireUser(ctx, (u) => bulletins.deleteBulletin(ctx, u));
     if (path === "/friends/respond") return requireUser(ctx, (u) => friends.respond(ctx, u));
     if (path === "/friends/remove") return requireUser(ctx, (u) => friends.cancelOrRemove(ctx, u));
@@ -436,8 +456,8 @@ async function deleteAccount(ctx: Ctx, u: SessionUser): Promise<Response> {
     const admins = await ctx.db.prepare("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1").first<{ n: number }>();
     if ((admins?.n ?? 0) <= 1) return fail("You're the only admin, so the testbed would have nobody to run it. Make someone else an admin first. Nothing was deleted.", 409);
   }
-  // Uploaded files will live in R2; there are none yet (the media table only lists them). When
-  // uploads arrive, delete the R2 objects listed in `media` for this user before this row goes.
+  // Photo files live in R2, outside the database's cascade: remove them first.
+  await photos.deleteAllPhotoFiles(ctx.db, ctx.env.PHOTOS, u.id);
   await ctx.db.prepare("DELETE FROM users WHERE id = ?").bind(u.id).run();
   ctx.track("account-deleted");
   return page(views.messagePage(null, "Account deleted", "Your account and everything in it are gone. Thanks for being part of OurSpace."), 200, { "Set-Cookie": clearSessionCookie() });
@@ -522,7 +542,8 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   const scripted = hasScript && (await loadSettings(ctx.db)).scriptingEnabled;
   const rel = await friends.relation(ctx.db, u.id, owner.id);
   const bar = blocked === "i-blocked" ? safety.blockButton(blocked, owner) : html`${friends.friendButton(rel, owner)} ${rel === "self" ? "" : safety.blockButton(blocked, owner)}`;
-  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }, scripted), bar, scripted));
+  const picture = photos.pictureUrl(ctx, await photos.pictureKey(ctx.db, owner.id));
+  return page(views.profilePage(u, { ...owner, picture }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted));
 }
 
 async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError?: { error: string; draft: string }): Promise<Response> {
@@ -531,7 +552,7 @@ async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError
   if ((await safety.blockState(ctx.db, u.id, owner.id)) === "blocked-me") return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
   const list = await social.loadComments(ctx.db, owner.id, u.id);
   if (owner.id === u.id && !commentError) await social.markCommentsSeen(ctx, u);
-  return page(views.commentsPage(u, owner, social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft)), commentError ? 400 : 200);
+  return page(views.commentsPage(u, owner, social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft, (k) => photos.pictureUrl(ctx, k))), commentError ? 400 : 200);
 }
 
 async function commentPost(ctx: Ctx, u: SessionUser, name: string): Promise<Response> {
@@ -550,8 +571,13 @@ async function profileGet(ctx: Ctx, u: SessionUser): Promise<Response> {
     .bind(u.id)
     .first<ProfileOwner & { layout_json: string | null; updated_at: number | null }>();
   if (!row) return json({ error: "Not found" }, 404);
-  const data = await loadProfileData(ctx.db, row, ctx.url.origin);
-  return json({ username: row.username, layout: row.layout_json ? JSON.parse(row.layout_json) : null, updatedAt: row.updated_at, data });
+  const [data, own] = await Promise.all([
+    loadProfileData(ctx.db, row, ctx.url.origin, ctx.env.CONTENT_ORIGIN),
+    ctx.db.prepare("SELECT id, object_key, caption FROM photos WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 300").bind(u.id).all<{ id: number; object_key: string; caption: string }>(),
+  ]);
+  // The member's own photos, for the editor's picture picker (`media:photo-<id>`).
+  const photoList = own.results.map((p) => ({ ref: `media:photo-${p.id}`, url: photos.pictureUrl(ctx, p.object_key), caption: p.caption }));
+  return json({ username: row.username, layout: row.layout_json ? JSON.parse(row.layout_json) : null, updatedAt: row.updated_at, data, photos: photoList });
 }
 
 async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {

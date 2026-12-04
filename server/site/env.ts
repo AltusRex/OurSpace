@@ -1,4 +1,5 @@
 import type { D1Database } from "../shared/d1.js";
+import type { R2Bucket } from "../shared/r2.js";
 
 export interface SiteEnv {
   DB: D1Database;
@@ -10,6 +11,8 @@ export interface SiteEnv {
   BOOTSTRAP_INVITE?: string;
   /** Static files built by scripts/build-editor.mjs (the editor bundle). */
   ASSETS?: { fetch(req: Request): Promise<Response> };
+  /** The ourspace-photos R2 bucket. Missing until R2 is on for the account; photo uploads say so. */
+  PHOTOS?: R2Bucket;
   /** Tests only: stands in for the network when saving checks links and files. */
   FETCH?: (url: string, init: RequestInit) => Promise<Response>;
 }

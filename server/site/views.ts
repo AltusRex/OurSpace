@@ -36,6 +36,7 @@ ${
     ? html`<a class="nav" href="/u/${user.username}">My profile</a>
 <a class="nav" href="/edit">Edit</a>
 <a class="nav" href="/bulletins">Bulletins</a>
+<a class="nav" href="/u/${user.username}/photos">Photos</a>
 <a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
 <a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
 ${user.can_invite || user.is_admin ? html`<a class="nav" href="/invites">Invite</a>` : ""}
@@ -300,7 +301,7 @@ ${panel(
 
 export function profilePage(
   user: SessionUser,
-  owner: { username: string; display_name: string },
+  owner: { username: string; display_name: string; picture?: string | null },
   frameSrc: string,
   sandbox: string,
   friend: Html,
@@ -310,9 +311,9 @@ export function profilePage(
   return page(
     owner.display_name,
     user,
-    html`<div class="profile-bar"><h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
+    html`<div class="profile-bar">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
 ${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
-<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/comments">Comments</a></div>
+<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/photos">Photos</a> <a href="/u/${owner.username}/comments">Comments</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"

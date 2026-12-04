@@ -4,6 +4,7 @@ import content, { type ContentDeps, type ContentEnv } from "../../server/content
 import { deriveClientKey } from "../../server/shared/passwords.js";
 import { base32Decode, stepAt, totpAt } from "../../server/shared/totp.js";
 import { createTestD1 } from "./d1.js";
+import { createTestR2 } from "./r2.js";
 
 export const SITE = "https://site.test";
 export const CONTENT = "https://content.test";
@@ -11,9 +12,10 @@ export const BOOT = "bootstrap-invite-for-tests-0123456789";
 
 export function makeEnv() {
   const DB = createTestD1();
-  const siteEnv: SiteEnv = { DB, AUTH_SECRET: "test-secret-".padEnd(48, "x"), CONTENT_ORIGIN: CONTENT, BOOTSTRAP_INVITE: BOOT };
-  const contentEnv: ContentEnv = { DB, AUTH_SECRET: siteEnv.AUTH_SECRET, SITE_ORIGIN: SITE };
-  return { DB, siteEnv, contentEnv };
+  const PHOTOS = createTestR2();
+  const siteEnv: SiteEnv = { DB, AUTH_SECRET: "test-secret-".padEnd(48, "x"), CONTENT_ORIGIN: CONTENT, BOOTSTRAP_INVITE: BOOT, PHOTOS };
+  const contentEnv: ContentEnv = { DB, AUTH_SECRET: siteEnv.AUTH_SECRET, SITE_ORIGIN: SITE, PHOTOS };
+  return { DB, PHOTOS, siteEnv, contentEnv };
 }
 
 export type Env = ReturnType<typeof makeEnv>;

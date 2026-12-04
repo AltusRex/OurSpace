@@ -7,6 +7,7 @@ The testbed is two Cloudflare Workers and one D1 database, all on the free plan:
 | Site Worker | `ourspace` | Pages, sign-in, invites, admin (`server/site`) |
 | Content Worker | `ourspace-content` | Serves profile documents on a separate origin (`server/content`) |
 | D1 database | `ourspace` | Everything else (`migrations/`) |
+| R2 bucket | `ourspace-photos` | Members' uploaded photos (created by the deploy) |
 
 Every push to `main` runs `.github/workflows/deploy.yml`, which applies new migrations and
 deploys both Workers. It skips itself until the setup below is done.
@@ -42,6 +43,22 @@ You need a free Cloudflare account. All of this is clicks in two dashboards.
    works while there are no accounts, so it's dead as soon as you've used it. You can delete
    the `BOOTSTRAP_INVITE` secret afterwards.
 8. **Invite people** from `/admin`. Each link works once and expires after the days you pick.
+
+## Turning on photos (R2)
+
+Photo uploads need Cloudflare R2. The free allowance is 10 GB of storage, which is plenty for
+the testbed, but Cloudflare asks for a payment method before it turns R2 on. Until then the site
+works and the photo pages say photos aren't switched on yet.
+
+1. In the Cloudflare dashboard, open *Storage & Databases > R2 Object Storage* and follow the
+   prompts to enable R2 (the free plan is enough).
+2. Edit the API token from step 3 above (*My Profile > API Tokens*) and add the permission
+   *Account > Workers R2 Storage > Edit*.
+3. Re-run *Actions > Deploy*. The "Photo bucket" step creates `ourspace-photos` and both Workers
+   get it. If that step shows a warning, the message says what's missing.
+
+Uploaded pictures have their location and camera details removed before they're stored
+(`server/shared/images.ts`). Deleting an account deletes its photo files from R2 too.
 
 ## Running it on your own computer
 

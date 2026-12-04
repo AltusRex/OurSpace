@@ -1,6 +1,10 @@
 /** Builds the platform-supplied ProfileData (friends, comments, actions) for one profile. */
 import type { ProfileData } from "../../src/model.js";
 import type { D1Database } from "./d1.js";
+import { photoUrl } from "./r2.js";
+
+/** SQL for a member's profile-picture object key, given their users row alias. */
+const PICTURE = (u: string) => `(SELECT p.object_key FROM photos p WHERE p.id = ${u}.picture_photo_id AND p.user_id = ${u}.id)`;
 
 export interface ProfileOwner {
   id: number;
@@ -10,23 +14,26 @@ export interface ProfileOwner {
   mood: string;
 }
 
-export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteOrigin: string): Promise<ProfileData> {
+/** `mediaOrigin` is the content origin, where profile pictures are served. */
+export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteOrigin: string, mediaOrigin?: string): Promise<ProfileData> {
   const site = new URL(siteOrigin).origin;
+  const pic = (key: string | null) => (key && mediaOrigin ? photoUrl(mediaOrigin, key) : undefined);
+  const me = await db.prepare(`SELECT ${PICTURE("u")} AS picture FROM users u WHERE u.id = ?`).bind(owner.id).first<{ picture: string | null }>();
   const friends = await db
     .prepare(
-      `SELECT u.username, u.display_name FROM friends f JOIN users u ON u.id = f.friend_id
+      `SELECT u.username, u.display_name, ${PICTURE("u")} AS picture FROM friends f JOIN users u ON u.id = f.friend_id
        WHERE f.user_id = ? AND f.status = 'accepted'
        ORDER BY f.top_rank IS NULL, f.top_rank, f.created_at LIMIT 40`,
     )
     .bind(owner.id)
-    .all<{ username: string; display_name: string }>();
+    .all<{ username: string; display_name: string; picture: string | null }>();
   const comments = await db
     .prepare(
-      `SELECT u.username, u.display_name, c.body, c.created_at FROM comments c JOIN users u ON u.id = c.author_id
+      `SELECT u.username, u.display_name, ${PICTURE("u")} AS picture, c.body, c.created_at FROM comments c JOIN users u ON u.id = c.author_id
        WHERE c.profile_id = ? AND c.pending = 0 ORDER BY c.created_at DESC, c.id DESC LIMIT 50`,
     )
     .bind(owner.id)
-    .all<{ username: string; display_name: string; body: string; created_at: number }>();
+    .all<{ username: string; display_name: string; picture: string | null; body: string; created_at: number }>();
   const scores = await db
     .prepare(
       `SELECT u.username, u.display_name, s.score FROM scores s JOIN users u ON u.id = s.user_id
@@ -36,11 +43,12 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
     .all<{ username: string; display_name: string; score: number }>()
     .catch(() => ({ results: [] as { username: string; display_name: string; score: number }[] }));
   return {
-    user: { name: owner.display_name, headline: owner.headline || undefined, mood: owner.mood || undefined },
-    friends: friends.results.map((f) => ({ name: f.display_name, url: `${site}/u/${f.username}` })),
+    user: { name: owner.display_name, picture: pic(me?.picture ?? null), headline: owner.headline || undefined, mood: owner.mood || undefined },
+    friends: friends.results.map((f) => ({ name: f.display_name, url: `${site}/u/${f.username}`, picture: pic(f.picture) })),
     comments: comments.results.map((c) => ({
       author: c.display_name,
       authorUrl: `${site}/u/${c.username}`,
+      picture: pic(c.picture),
       date: new Date(c.created_at * 1000).toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }),
       text: c.body,
     })),

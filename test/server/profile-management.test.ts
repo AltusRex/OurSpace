@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import site from "../../server/site/index.js";
 import { cleanMp3, audioRange } from "../../server/shared/audio.js";
 import { TOTAL_AUDIO_BUDGET } from "../../server/site/audio.js";
+import { loadSettings } from "../../server/shared/settings.js";
 import { BOOT, call, fetchContent, inviteLink, join, makeEnv, saveLayout, SITE, type Env } from "./harness.js";
 
 let env: Env, cookie: string;
@@ -36,6 +37,40 @@ async function upload(bytes: Uint8Array<ArrayBuffer>, session = cookie, rights =
   return site.fetch(new Request(SITE + "/audio/upload", { method: "POST", headers: { Cookie: session, Origin: SITE }, body: f }), env.siteEnv);
 }
 describe("audio library", () => {
+  const changeLimits = (form: Record<string, string>, session = cookie, origin = SITE) => call(env, "POST", "/admin/media-settings", { cookie: session, origin, form });
+  it("restricts media settings to admins, clamps ranges, and keeps script settings separate", async () => {
+    const other = await join(env,await inviteLink(env,cookie),"other","password for testing");
+    expect((await changeLimits({audio_max_tracks:"2"},other.cookie)).status).toBe(404);
+    expect((await changeLimits({audio_max_tracks:"2"},cookie,"https://evil.test")).status).toBe(403);
+    await call(env,"POST","/admin/settings",{cookie,form:{scripting_enabled:"1",script_max_kb:"32"}});
+    expect((await changeLimits({audio_uploads_enabled:"1",audio_max_tracks:"999",audio_max_mib:"999",audio_budget_mib:"99999"})).status).toBe(303);
+    expect((await loadSettings(env.DB)).audio).toMatchObject({enabled:true,maxTracks:20,maxMiB:16,budgetMiB:2048});
+    expect((await loadSettings(env.DB)).raw.script_max_kb).toBe(32);
+    await call(env,"POST","/admin/settings",{cookie,form:{scripting_enabled:"1"}});
+    expect((await loadSettings(env.DB)).audio.maxTracks).toBe(20);
+    const page=await (await call(env,"GET","/admin",{cookie})).text();
+    expect(page).toContain("Media limits"); expect(page).toContain("Audio storage:"); expect(page).toContain("pending reservations");
+  });
+  it("applies adjusted limits without deleting existing audio, even when uploads are disabled", async () => {
+    expect((await upload(mp3())).status).toBe(303);
+    expect((await upload(mp3())).status).toBe(303);
+    const urls = await (await call(env,"GET","/api/audio",{cookie})).json() as {url:string}[];
+    await changeLimits({audio_uploads_enabled:"1",audio_max_tracks:"1",audio_max_mib:"1",audio_budget_mib:"1"});
+    expect((await upload(mp3())).status).toBe(409);
+    expect((await upload(new Uint8Array(1024*1024+1))).status).toBe(413);
+    const page=await (await call(env,"GET","/audio",{cookie})).text(); expect(page).toContain("2/1"); expect(page).toContain("1 MiB each");
+    await changeLimits({audio_max_tracks:"1",audio_max_mib:"1",audio_budget_mib:"1"});
+    expect((await upload(mp3())).status).toBe(503);
+    expect((await fetchContent(env,urls[0].url)).status).toBe(200);
+    expect((await call(env,"POST","/audio/1/delete",{cookie})).status).toBe(303);
+    expect((await call(env,"GET","/audio",{cookie})).status).toBe(200);
+  });
+  it("enforces reduced shared budget, including pending reservations", async () => {
+    await changeLimits({audio_uploads_enabled:"1",audio_max_tracks:"5",audio_max_mib:"8",audio_budget_mib:"1"});
+    env.DB.raw.prepare("INSERT INTO audio_tracks(user_id,object_key,title,bytes,created_at) VALUES(1,?,?,?,0)").run("audio/reservation.mp3","Reserved",1024*1024);
+    expect((await upload(mp3())).status).toBe(409);
+    const page=await (await call(env,"GET","/admin",{cookie})).text(); expect(page).toContain("100.0%"); expect(page).toContain("1 pending reservations");
+  });
   it("strips tags and rejects non-MP3 or malformed files", () => {
     const raw = new Uint8Array(10 + 5 + 834 + 128); raw.set([73,68,51,3,0,0,0,0,0,5]); raw.set(mp3(),15); raw.set([84,65,71],849);
     expect(cleanMp3(raw)).toEqual(mp3()); expect(cleanMp3(mp3().slice(0,-1))).toBeNull(); expect(cleanMp3(new TextEncoder().encode("<html>bad</html>"))).toBeNull();

@@ -5,7 +5,8 @@ import { otpauthUri } from "../shared/totp.js";
 import { qrSvg } from "./qr.js";
 import type { SessionUser } from "./session.js";
 import { inviteTable, newLinkPanel } from "./invites.js";
-import { SETTINGS } from "../shared/settings.js";
+import { SCRIPT_SETTINGS, MEDIA_SETTINGS } from "../shared/settings.js";
+import type { AudioUsage } from "./audio.js";
 import { CLIENT_JS, SITE_CSS } from "./client.js";
 
 /** Changes whenever the site's own CSS or script changes, so browsers never keep an old copy. */
@@ -279,9 +280,13 @@ export function adminPage(
   stats: { name: string; count: number }[],
   settings: Record<string, number>,
   now: number,
+  audio: AudioUsage,
+  audioStorageAvailable: boolean,
   newLink?: string,
   error?: string,
 ): Html {
+  const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
+  const audioPct = audio.bytes / (settings.audio_budget_mib * 1024 * 1024) * 100;
   return page(
     "Admin",
     user,
@@ -311,11 +316,19 @@ ${panel("Invites", inviteTable(invites, now, "/admin/invites/revoke", true))}
 )}</tbody></table></div></section>
 <section class="panel" id="settings"><h1>Profile scripts</h1><div class="body">
 <p class="muted">Limits for Lua profile scripts and games. Changes apply to the next page view; every value is kept within a safe range.</p>
-<form method="post" action="/admin/settings" class="settings-form">${SETTINGS.map((s) =>
+<form method="post" action="/admin/settings" class="settings-form">${SCRIPT_SETTINGS.map((s) =>
   s.kind === "boolean"
     ? html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`
     : html`<label for="set-${s.key}">${s.label}</label><input type="number" id="set-${s.key}" name="${s.key}" value="${settings[s.key]}" min="${s.min}" max="${s.max}"><p class="hint">${s.hint}</p>`,
 )}<button type="submit">Save settings</button></form></div></section>
+<section class="panel" id="media-settings"><h1>Media limits</h1><div class="body">
+<p><b>Audio storage:</b> ${mib(audio.bytes)} / ${settings.audio_budget_mib} MiB reserved (${audioPct.toFixed(1)}%). ${audio.tracks - audio.pending} ready tracks (${mib(audio.readyBytes)} MiB); ${audio.pending} pending reservations.</p>
+<progress aria-label="Audio budget reserved" value="${Math.min(100, Math.max(0, audioPct))}" max="100"></progress>
+${audioPct >= 100 ? html`<p class="error" role="status">The configured audio budget is full or exceeded. New uploads will be blocked; existing tracks are not deleted.</p>` : ""}
+<p class="hint">${audioStorageAvailable ? "R2 is available." : "R2 is not available; uploads are unavailable regardless of the settings below."} Counts reflect D1 reservations, not measured total R2 storage or photo usage. MP3 only. Lower limits never remove existing tracks.</p>
+<form method="post" action="/admin/media-settings" class="settings-form">${MEDIA_SETTINGS.map(s => s.kind === "boolean"
+  ? html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`
+  : html`<label for="set-${s.key}">${s.label}</label><input type="number" id="set-${s.key}" name="${s.key}" value="${settings[s.key]}" min="${s.min}" max="${s.max}" required><p class="hint">${s.hint}</p>`)}<button type="submit">Save media settings</button></form></div></section>
 ${panel(
   "Last 7 days",
   stats.length

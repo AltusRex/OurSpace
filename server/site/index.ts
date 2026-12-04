@@ -26,7 +26,7 @@ import * as invites from "./invites.js";
 import * as feedback from "./feedback.js";
 import { collectEditorDiagnostic, editorDiagnosticsPage, recordServerDiagnostic } from "./editor-diagnostics.js";
 import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
-import { canScript, loadSettings, saveSettings, SETTINGS } from "../shared/settings.js";
+import { canScript, loadSettings, saveSettings, SCRIPT_SETTINGS, MEDIA_SETTINGS } from "../shared/settings.js";
 import * as scores from "./scores.js";
 import * as safety from "./safety.js";
 import * as bulletins from "./bulletins.js";
@@ -197,6 +197,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
     if (path === "/admin/inviter") return requireAdmin(ctx, () => invites.setInviter(ctx));
     if (path === "/admin/settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u));
+    if (path === "/admin/media-settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u, true));
     if (scorePost) return ctx.user ? scores.submit(ctx, ctx.user, scorePost[1]) : json({ error: "Sign in first." }, 401);
     if (path === "/scores/clear") return requireUser(ctx, (u) => scores.clear(ctx, u));
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
@@ -540,7 +541,7 @@ async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
 /* ---------------------------------------------------------------- admin */
 
 async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
-  const [inviteRows, users, stats, settings] = await Promise.all([
+  const [inviteRows, users, stats, settings, audioUsage] = await Promise.all([
     ctx.db
       .prepare(
         `SELECT i.id, i.note, i.created_at, i.expires_at, i.used_at, u.username AS used_by_name, c.username AS created_by_name
@@ -558,17 +559,18 @@ async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: str
       .bind(statDay(ctx.now - 6 * 86400))
       .all<{ name: string; count: number }>(),
     loadSettings(ctx.db),
+    audio.audioUsage(ctx.db),
   ]);
-  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, newLink, error), status);
+  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, audioUsage, !!ctx.env.PHOTOS, newLink, error), status);
 }
 
-async function saveAdminSettings(ctx: Ctx, u: SessionUser): Promise<Response> {
+async function saveAdminSettings(ctx: Ctx, u: SessionUser, media = false): Promise<Response> {
   const form = await readForm(ctx.req);
   if (!form) return adminView(ctx, u, undefined, "That form didn't come through.", 400);
   const values: Record<string, unknown> = {};
-  for (const spec of SETTINGS) values[spec.key] = spec.kind === "boolean" ? (form.get(spec.key) === "1" ? 1 : 0) : form.get(spec.key) ?? spec.default;
+  for (const spec of media ? MEDIA_SETTINGS : SCRIPT_SETTINGS) values[spec.key] = spec.kind === "boolean" ? (form.get(spec.key) === "1" ? 1 : 0) : form.get(spec.key) ?? spec.default;
   await saveSettings(ctx.db, values, ctx.now);
-  return redirect("/admin#settings");
+  return redirect(media ? "/admin#media-settings" : "/admin#settings");
 }
 
 async function createInvite(ctx: Ctx, u: SessionUser): Promise<Response> {

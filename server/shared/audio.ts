@@ -1,5 +1,5 @@
 /** Testbed accepts MPEG Layer III only. Strip ID3v2/ID3v1 tags, check complete frame boundaries. */
-export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 16 * 1024 * 1024; // absolute parser ceiling, regardless of admin settings
 export const AUDIO_PATH = /^\/a\/([A-Za-z0-9_-]{22}\.mp3)$/;
 export function cleanMp3(bytes: Uint8Array): Uint8Array | null {
   let start = 0, end = bytes.length;

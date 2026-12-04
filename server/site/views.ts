@@ -17,7 +17,7 @@ function contentHash(text: string): string {
   return (h >>> 0).toString(36);
 }
 
-export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean } = {}): Html {
+export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string } = {}): Html {
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -28,7 +28,7 @@ export function page(title: string, user: SessionUser | null, content: Html, opt
 <link rel="stylesheet" href="/static/site.css?v=${ASSET_VERSION}">
 ${opts.script ? html`<script src="/static/auth.js?v=${ASSET_VERSION}" defer></script>` : ""}
 </head>
-<body>
+<body${opts.bodyClass ? html` class="${opts.bodyClass}"` : ""}>
 <header class="bar"><nav class="bar-inner" aria-label="Main">
 <a class="logo" href="/">Our<span>Space</span></a>
 ${
@@ -293,7 +293,6 @@ export function profilePage(
   frameSrc: string,
   sandbox: string,
   friend: Html,
-  below: Html,
   scripted = false,
 ): Html {
   const mine = user.username === owner.username;
@@ -302,13 +301,22 @@ export function profilePage(
     user,
     html`<div class="profile-bar"><h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
 ${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
-<a href="/friends/of/${owner.username}">Friends</a> <a href="#comments">Comments</a></div>
+<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/comments">Comments</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
-  referrerpolicy="no-referrer" loading="eager"></iframe>
-${below}`,
-    { script: scripted },
+  referrerpolicy="no-referrer" loading="eager"></iframe>`,
+    { script: scripted, bodyClass: "profile-view" },
+  );
+}
+
+/** Comments live on their own page: the profile frame can't hold a form. */
+export function commentsPage(user: SessionUser, owner: { username: string; display_name: string }, panel: Html): Html {
+  return page(
+    `${owner.display_name}'s comments`,
+    user,
+    html`<p><a href="/u/${owner.username}">&larr; Back to ${owner.display_name}'s profile</a></p>
+${panel}`,
   );
 }
 

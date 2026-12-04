@@ -48,7 +48,7 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
     actions: [
       { label: "Add to Friends", url: `${site}/friends/add/${owner.username}` },
       { label: "Send Message", url: `${site}/messages/${owner.username}` },
-      { label: "Leave a Comment", url: `${site}/u/${owner.username}#comments` },
+      { label: "Leave a Comment", url: `${site}/u/${owner.username}/comments` },
       { label: "View Friends", url: `${site}/friends/of/${owner.username}` },
     ],
   };

@@ -53,6 +53,14 @@ describe("editor diagnostic collection", () => {
     expect(html).toContain("TypeError");
     expect(html).toContain("3:400");
   });
+  it("accepts finite HTML UX events but no source or identity payload",async()=>{
+    const ux={...report,stage:"ux-html-edit-applied",kind:"unknown",line:0,col:0,duration:0};
+    expect((await submit(ux)).status).toBe(204);
+    expect((await submit({...ux,source:"<p>private</p>"})).status).toBe(400);
+    expect((await submit({...ux,stage:"ux-html-private-element"})).status).toBe(400);
+    const response=await call(env,"GET","/admin/diagnostics",{cookie});
+    expect(await response.text()).toContain("HTML visual edit completion");
+  });
   it("extracts only same-origin editor bundle positions", () => {
     expect(editorPosition(`TypeError: secrets\n at x (${SITE}/static/editor.js?v=1:3:400)`, SITE)).toEqual({ line: 3, col: 400 });
     expect(editorPosition("at https://evil.test/static/editor.js:1:2", SITE)).toEqual({ line: 0, col: 0 });

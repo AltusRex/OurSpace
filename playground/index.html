@@ -32,12 +32,12 @@ body.live .stage{border-radius:0;border-inline:0}
 .controls label{display:flex;gap:6px;align-items:center;white-space:nowrap}
 main.band{padding-block:20px 32px}
 .work{max-width:1800px;margin:0 auto;display:grid;grid-template-columns:minmax(330px,420px) minmax(0,1fr);gap:20px;align-items:start}
-:root{--pane-h:max(320px,calc(100vh - 92px))}
+:root{--pane-h:max(260px,calc(100dvh - 142px))}
 .editor{border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--code-bg);display:flex;flex-direction:column;position:sticky;top:12px}
-.tabs{display:flex;background:var(--soft);border-bottom:1px solid var(--rule);overflow-x:auto}
-.tabs button{font:inherit;font-size:14px;border:0;background:none;color:var(--muted);padding:10px 14px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap;display:flex;gap:6px;align-items:center}
-.tabs button[aria-selected=true]{color:var(--ink);font-weight:bold;border-bottom-color:var(--accent)}
-.tabs button:focus-visible,.controls :focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tabs{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;padding:4px;background:var(--soft);border-bottom:1px solid var(--rule)}
+.tabs button{grid-column:span 3;font:inherit;font-size:13px;border:1px solid transparent;border-radius:4px;background:none;color:var(--muted);padding:8px 4px;cursor:pointer;display:flex;justify-content:center;align-items:center;gap:4px;flex-wrap:wrap;min-height:40px;overflow-wrap:anywhere}.tabs button:nth-child(n+5){grid-column:span 4}
+.tabs button[aria-selected=true]{color:var(--ink);font-weight:bold;background:var(--bg);border-color:var(--rule);box-shadow:inset 0 -3px var(--accent)}
+.tabs button:focus-visible,.controls :focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .badge{background:var(--accent);color:#fff;border-radius:999px;font-size:12px;padding:0 7px;line-height:20px}
 textarea{display:block;width:100%;height:var(--pane-h);resize:vertical;border:0;margin:0;padding:14px 16px;background:var(--code-bg);color:var(--ink);font:13.5px/1.55 ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;tab-size:2;white-space:pre;overflow:auto}
 textarea.bad{box-shadow:inset 3px 0 0 var(--err)}
@@ -98,7 +98,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
 .field label,.field .label{font-size:13px;font-weight:bold}
 .field small{color:var(--muted);font-size:12px}
 .field input,.field select,.field textarea{font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);width:100%}
-.field textarea{font:13px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+.field textarea{height:auto;min-height:100px;white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
 .field.check{display:flex;align-items:center;gap:8px}.field.check input{width:auto}
 .field.color{grid-template-columns:1fr auto auto auto;align-items:center;gap:8px}
 .field.color input{width:44px;height:32px;padding:2px}
@@ -113,13 +113,54 @@ dialog h2{margin:0 0 8px;font-size:20px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .dialog-actions button{font:inherit;font-size:14px;padding:8px 14px;border-radius:4px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
 .dialog-actions button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:bold}
-@media(max-width:900px){.work{grid-template-columns:1fr}.editor{position:static}.stage{order:-1}textarea,#messages,#output,.design-panel{height:60vh}}
+@media(max-width:900px){:root{--pane-h:60dvh}.work{grid-template-columns:1fr}.editor{position:static}.stage{order:-1}body:not(.live) .frame-outer{max-height:45dvh;overflow-y:auto}}
 .my-box{display:flex;gap:4px;margin:4px 0}.my-box button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .script-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px 0}
 #script{height:calc(var(--pane-h) - 60px)}
 .panel-note.bad{color:#b00020;font-weight:bold}
 .script-help summary{cursor:pointer;font-weight:bold}
 .script-help code{white-space:nowrap}
+
+.editor [role=tabpanel]:not([hidden]){display:flex;flex-direction:column;height:var(--pane-h);overflow:auto}
+.editor [role=tabpanel]>textarea{flex:1;height:auto!important;min-height:180px;resize:none}
+#messages,#output{flex:1;height:auto;min-height:100px}
+.design-panel{height:100%}
+.palette{grid-template-columns:repeat(2,minmax(0,1fr))}
+.palette button[draggable=true]{cursor:grab}
+.palette button[draggable=true]:active{cursor:grabbing}
+.design-toolbox{background:var(--soft);border:1px solid var(--rule);border-radius:5px;padding:10px;margin:10px 0}
+.design-toolbox summary{cursor:pointer;font-weight:bold}
+.design-toolbox .palette{margin-top:8px}
+.design-toolbox .insp-note{margin:6px 0}
+.design-picker{display:grid;gap:4px;margin:12px 0;font-weight:bold}
+.design-picker select{font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:4px;padding:8px;width:100%}
+#edit-design{font:inherit;min-height:32px;cursor:pointer;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);padding:4px 10px}
+#edit-design[aria-pressed=true]{border-color:var(--accent);font-weight:bold}
+#design-mode-hint{flex:1;min-width:140px}
+.overlay.palette-drop{outline:3px dashed var(--accent);outline-offset:-3px}
+@media(max-width:380px){.tabs button{grid-column:span 6}.tabs button:nth-child(n+5){grid-column:span 4}}
+.layout-tools{position:relative}.layout-tools summary{cursor:pointer;padding:6px 10px;border:1px solid #8fb0e8;border-radius:4px;min-height:36px}.layout-tools-inner{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;align-items:center}.stage-bar label{display:flex;gap:4px;align-items:center}.head nav{display:flex;flex-wrap:wrap;gap:6px 12px}
+
+.mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px;background:var(--soft);border-bottom:1px solid var(--rule)}
+.mode-switch button{font:inherit;font-weight:bold;color:var(--muted);background:transparent;border:1px solid transparent;border-radius:4px;padding:8px;cursor:pointer}
+.mode-switch button[aria-pressed=true]{background:var(--bg);color:var(--ink);border-color:var(--accent)}
+#code-tools .tabs{grid-template-columns:repeat(3,minmax(0,1fr))}#code-tools .tabs button{grid-column:auto}
+.code-picker{margin:8px 12px}.editor #pane-design{height:var(--pane-h);overflow:auto}.editor [role=tabpanel]:not([hidden]){height:max(220px,calc(var(--pane-h) - 114px))}
+
+.html-composer h3{font-size:16px;margin:0}.html-composer h4{margin:12px 0 6px}.html-tree{display:grid;gap:2px;max-height:220px;overflow:auto;border:1px solid var(--rule);border-radius:4px;padding:4px;background:var(--bg);margin:8px 0}
+.html-tree button{text-align:left;overflow-wrap:anywhere;border-color:transparent}.html-tree button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);font-weight:bold}
+.ov-inner{position:absolute;pointer-events:none;outline:calc(2px*var(--inv,1)) solid #00b7db;outline-offset:calc(1px*var(--inv,1));z-index:20}
+.stage-bar button#open-checks{font:inherit;min-height:32px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);padding:4px 10px;cursor:pointer}
+.stage-bar #status{flex-basis:100%;font-size:12px}.stage-bar #design-mode-hint{font-size:12px;flex-basis:100%}
+#pane-html>label{font-size:12px;font-weight:bold;padding:5px 12px 0}#pane-html>select{margin:2px 12px 6px;width:calc(100% - 24px);font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:6px}
+.editor button:focus-visible,.editor select:focus-visible,.editor input:focus-visible,.editor summary:focus-visible,.stage-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.design-panel{height:100%;overflow:auto}.design-panel .insp-section:last-child{border-bottom:0}
+.design-panel .field{overflow-wrap:anywhere}.html-composer .field textarea{min-height:72px}
+@media(max-width:500px){.work{gap:12px}.stage-bar{padding:8px;gap:6px}.stage-bar .views{margin-left:auto}.design-panel{padding-inline:10px}.controls{gap:6px}.controls button{padding:6px 8px}}
+
+.inspector-nav{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}.inspector-nav button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);font-weight:bold}
+
+.rich-tools{gap:4px;margin-top:-4px}.rich-tools button{font-size:12px;padding:4px 8px}.html-tree button[draggable=true]{cursor:grab}#css-breakpoint{max-width:100%;font:inherit}
 </style>
 
 <header class="band">
@@ -129,15 +170,17 @@ dialog h2{margin:0 0 8px;font-size:20px}
       <p>Drag boxes anywhere, or write any CSS you like. Everything is checked and made safe before anyone sees it.</p>
     </div>
     <div class="controls">
-      <label for="preset" class="edit-only">Start from <select id="preset"></select></label>
+
       <button type="button" id="undo" class="edit-only" disabled title="Undo (Ctrl+Z)">Undo</button>
       <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
       <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
       <button type="button" id="save" class="primary">Save layout</button>
-      <button type="button" id="load" class="edit-only">Open layout</button>
-      <input type="file" id="load-file" accept=".json,application/json" hidden>
-      <label><input type="checkbox" id="autoplay"> Visitor allows autoplay</label>
-      <span id="version" class="version"></span>
+
+
+
+      <details class="layout-tools edit-only"><summary>Layout tools</summary><div class="layout-tools-inner">
+      <label for="preset" class="edit-only">Start from <select id="preset"></select></label>   <button type="button" id="load" class="edit-only">Open layout</button> <input type="file" id="load-file" accept=".json,application/json" hidden>
+      <span id="version" class="version"></span></div></details>
     </div>
   </div>
 </header>
@@ -145,31 +188,37 @@ dialog h2{margin:0 0 8px;font-size:20px}
 <main class="band">
   <div class="work">
     <section class="editor" aria-label="Editor">
-      <div class="tabs" role="tablist">
-        <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
-        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
-        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">Your HTML</button>
+      <div class="mode-switch" role="group" aria-label="Editing mode">
+        <button type="button" id="tab-design" aria-pressed="true" aria-controls="pane-design">Design</button>
+        <button type="button" id="mode-code" aria-pressed="false">Code</button>
+      </div>
+      <div id="code-tools" hidden>
+        <label class="design-picker code-picker">Inspect source for <select id="code-target"><option value="">Whole profile</option></select></label>
+        <div class="tabs" role="tablist" aria-label="Code tools">
+        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="true">CSS</button>
+        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">HTML</button>
         <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
-        <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
-        <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
+        <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Checks <span class="badge" id="msg-count" hidden>0</span></button>
+        <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Output</button>
+        </div>
       </div>
-      <div id="pane-design" role="tabpanel">
-        <div id="design-panel" class="design-panel"></div>
+      <div id="pane-design" role="region" aria-labelledby="tab-design">
+        <div id="design-panel" class="design-panel"><p class="insp-note">Loading visual editor…</p></div>
       </div>
-      <div id="pane-css" role="tabpanel" hidden>
+      <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden>
         <p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p>
-        <textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
+        <div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button><label for="css-breakpoint">Breakpoint</label><select id="css-breakpoint"><option value="640">Phone (640px)</option><option value="900">Tablet (900px)</option><option value="1200">Laptop (1200px)</option></select><button type="button" id="css-responsive">Add responsive rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
       </div>
-        <div id="pane-html" role="tabpanel" hidden>
+        <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
           <p class="panel-note">Edit the HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
-          <label for="html-field">HTML field</label><select id="html-field"></select>
+          <label for="html-field">HTML field</label><select id="html-field"></select><label for="html-node">Element</label><select id="html-node"><option value="">Whole field</option></select>
           <div class="script-bar" id="html-tools"></div>
           <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
           <p id="html-hint" class="panel-note" role="status"></p>
-          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the same safe CSS rules. See Messages for removed or changed content.</p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the same safe CSS rules. See Checks for removed or changed content.</p>
         </div>
-      <div id="pane-script" role="tabpanel" hidden>
+      <div id="pane-script" role="tabpanel" aria-labelledby="tab-script" hidden>
         <div class="script-bar">
           <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>
         </div>
@@ -177,15 +226,15 @@ dialog h2{margin:0 0 8px;font-size:20px}
         <p id="script-status" class="panel-note" role="status"></p>
         <p class="panel-note">Scripts run on the OurSpace site, inside your profile only. They can move, change and listen to your own boxes, by name. Any box can have its own script (pick it under "Script for"); in it, <code>self</code> is that box. This playground saves scripts but doesn't run them.</p>
       </div>
-      <div id="pane-boxes" role="tabpanel" hidden>
+      <div id="pane-boxes" role="tabpanel" aria-labelledby="tab-boxes" hidden>
         <p class="panel-note">The boxes on your profile, as a drag-and-drop editor would save them: type, placement, settings and styles.</p>
         <textarea id="boxes" spellcheck="false" aria-label="Boxes"></textarea>
       </div>
-      <div id="pane-msg" role="tabpanel" hidden>
+      <div id="pane-msg" role="tabpanel" aria-labelledby="tab-msg" hidden>
         <p class="panel-note">What was removed or changed, and why.</p>
         <ol id="messages"></ol>
       </div>
-      <div id="pane-out" role="tabpanel" hidden>
+      <div id="pane-out" role="tabpanel" aria-labelledby="tab-out" hidden>
         <p class="panel-note">The CSS visitors actually get: scoped to <code>.sc-root</code>, images moved to our own server.</p>
         <pre id="output"></pre>
       </div>
@@ -194,11 +243,15 @@ dialog h2{margin:0 0 8px;font-size:20px}
     <section class="stage" aria-label="Preview">
       <div class="stage-bar">
         <b>Preview</b>
+        <button type="button" id="edit-design" class="edit-only">Design tools</button>
+        <button type="button" id="open-checks" class="edit-only">Checks <span id="stage-check-count" class="badge" hidden></span></button>
+        <span id="design-mode-hint" class="edit-only" aria-live="polite">Click a box to edit.</span>
         <div class="views" role="group" aria-label="Preview size">
           <button type="button" data-view="fit" aria-pressed="true" title="Shrink the whole profile to fit">Fit</button>
           <button type="button" data-view="actual" aria-pressed="false" title="Actual size">100%</button>
           <button type="button" data-view="phone" aria-pressed="false" title="How it looks on a phone">Phone</button>
         </div>
+        <label><input type="checkbox" id="autoplay"> Visitor allows autoplay</label>
         <p id="status">Compiling…</p>
       </div>
       <div class="frame-outer" id="frame-outer">

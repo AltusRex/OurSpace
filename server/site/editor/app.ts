@@ -24,6 +24,8 @@ import { STICKER_LABELS } from "../../shared/stickers.js";
 import { checkSyntax } from "../../../src/script/engine.js";
 import { DEFAULT_SCRIPT_LIMITS } from "../../../src/script/limits.js";
 import { setupScriptTab } from "../../../playground/script-tab.js";
+import { setupEditorModes } from "../../../playground/editor-modes.js";
+import { setupHtmlComposer } from "../../../playground/html-composer.js";
 import { setupHtmlTab } from "../../../playground/html-tab.js";
 import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
 
@@ -144,7 +146,8 @@ $("refresh-audio").addEventListener("click", async () => {
   } catch (e) { reportDiagnostic("load", e); status.textContent = "Could not refresh your audio library. Try again."; }
 });
 setupScriptTab(store, editor, { checkSyntax });
-setupHtmlTab(store);
+const htmlTab = setupHtmlTab(store,(id,inner)=>editor.select(id,inner));
+setupHtmlComposer(store,editor,{storageKey:()=>username?"ourspace.html-components."+username:null,event:e=>reportUX(("ux-html-"+e) as Extract<import("../../shared/editor-diagnostics.js").DiagnosticStage,`ux-${string}`>)});
 setupMyBoxes(store, editor, apiLibrary());
 const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
@@ -169,6 +172,7 @@ function boxesJson(l: Layout) {
 }
 
 store.on((layout, source: Source) => {
+  if (source === "html" || source === "boxes" || source === "history" || source === "file" || source === "init") { editor.selectedHtml=null; editor.refresh(); }
   if (source !== "css") cssBox.value = layout.css ?? "";
   if (source !== "boxes") boxesBox.value = boxesJson(layout);
   if (source !== "inspector" && (source !== "css" || editor.active)) editor.renderPanel();
@@ -203,7 +207,7 @@ function stopScript() {
   frameWrap.hidden = false;
   $("frame-outer").classList.remove("running");
   runBtn.textContent = "\u25B6 Run in preview";
-  editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
+  modes.syncActive();
 }
 
 async function runScript() {
@@ -242,11 +246,13 @@ async function run() {
   const mine = ++seq;
   const t0 = performance.now();
   try {
-    const compiled = await compileLayout(store.layout, compileOpts);
+    const snapshot=store.layout;
+    const compiled = await compileLayout(snapshot, compileOpts);
     if (mine !== seq) return;
     const doc = forPreview(renderProfileDocument(compiled, data, { mediaOrigin: PREVIEW, viewer: { allowAutoplay: autoplay.checked } }));
     viewport.setDesktopWidth(compiled.canvas.width + 24);
     paint(doc);
+    editor.setPreviewLayout(snapshot);
     outBox.textContent = compiled.css.replace(/}/g, "}\n");
     showMessages(compiled.diagnostics);
     const n = compiled.diagnostics.length;
@@ -278,6 +284,7 @@ function showMessages(diags: Diagnostic[], heading?: string) {
   const n = diags.length;
   msgCount.textContent = String(n);
   msgCount.hidden = n === 0;
+  const checkCount=$("stage-check-count"); checkCount.textContent=String(n); checkCount.hidden=n===0;
   const items = n
     ? diags.map((d) => {
         const li = document.createElement("li");
@@ -411,24 +418,20 @@ for (const ta of [cssBox, boxesBox]) {
   });
 }
 
-document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
-  tab.addEventListener("click", () => {
-    document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((t) => {
-      const on = t === tab;
-      t.setAttribute("aria-selected", String(on));
-      $(t.getAttribute("aria-controls")!).hidden = !on;
-    });
-    editor.setActive(tab.id === "tab-design" && !document.body.classList.contains("live"));
-  }),
-);
+const modes = setupEditorModes(store, editor, htmlTab, () => ready, (design,tab) => { if (runningScript && (design || tab!=="tab-script")) stopScript(); }, design=>reportUX(design?"ux-mode-design":"ux-mode-code"));
+$("open-checks").addEventListener("click",()=>$("tab-msg").click());
+$("edit-design").addEventListener("click", () => {
+  if (document.body.classList.contains("live")) setLive(false);
+  $("tab-design").click();
+  $("tab-design").focus();
+});
 
 const liveBtn = $<HTMLButtonElement>("live");
 function setLive(on: boolean) {
   document.body.classList.toggle("live", on);
   liveBtn.setAttribute("aria-pressed", String(on));
   liveBtn.textContent = on ? "Back to editing" : "Preview";
-  if (on) editor.select(null);
-  editor.setActive(!on && $("tab-design").getAttribute("aria-selected") === "true");
+  modes.syncActive();
   if (on && viewport.mode === "actual") {
     for (const o of viewButtons) o.setAttribute("aria-pressed", String(o.dataset.view === "fit"));
     viewport.mode = "fit";
@@ -470,6 +473,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
     reportDiagnostic("load", e);
     reportUX("ux-editor-failed", performance.now() - editorStarted);
     status.textContent = "Couldn't load your profile. Reload the page to try again.";
+    $("design-panel").textContent = status.textContent;
     return;
   }
   username = api.username;
@@ -486,7 +490,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   ready = true;
   reportUX("ux-editor-ready", performance.now() - editorStarted);
   showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a template or start editing, then Save");
-  editor.setActive(true);
+  modes.syncActive();
 
   let draft: string | null = null;
   try {

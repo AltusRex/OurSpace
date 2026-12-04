@@ -3,7 +3,7 @@ import * as css from "css-tree";
 import type { ContainerInstance, Layout, StyleMap } from "../src/model.js";
 import { eachBox, findBox } from "./store.js";
 
-export const VISUAL_PROPERTIES = ["background", "background-color", "background-image", "background-repeat", "background-size", "color", "border", "border-color", "border-width", "border-style", "border-radius", "opacity", "font", "font-family", "font-size", "font-weight", "font-style", "text-align", "text-decoration", "line-height", "letter-spacing", "padding", "margin", "box-shadow", "text-shadow", "filter"] as const;
+export const VISUAL_PROPERTIES = ["background", "background-color", "background-image", "background-repeat", "background-size", "color", "border", "border-color", "border-width", "border-style", "border-radius", "opacity", "font", "font-family", "font-size", "font-weight", "font-style", "text-align", "text-decoration", "line-height", "letter-spacing", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "box-shadow", "text-shadow", "filter"] as const;
 export type VisualProperty = typeof VISUAL_PROPERTIES[number];
 export type VisualTarget = { box: string } | { page: true };
 const ROOTS = new Set(["body", "html", "profile"]);
@@ -159,4 +159,10 @@ export function snapshotBoxStyles(layout: Layout, box: ContainerInstance): Conta
     }
   });
   return ok ? copy : null;
+}
+
+/** Exact top-level direct-rule range; navigation never rewrites authored CSS. */
+export function directCssRange(source: string, target: VisualTarget): { start: number; end: number } | null {
+  const rule = indexSource(source, target)?.rules.at(-1);
+  return rule?.loc ? { start: rule.loc.start.offset, end: rule.loc.end.offset } : null;
 }

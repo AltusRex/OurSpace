@@ -9,6 +9,8 @@
 import { CONTAINER_TYPES, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
 import type { ClassicPlacement, ContainerInstance, FreePlacement, GridPlacement, Layout } from "../src/model.js";
 import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store } from "./store.js";
+import { htmlFields } from "./html-tab.js";
+import { htmlTree, previewNodePath, previewElement } from "./html-tree.js";
 import { UPLOAD_LABELS } from "./samples.js";
 import { readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, type VisualTarget } from "./css-bridge.js";
 
@@ -19,6 +21,15 @@ type Handle = (typeof HANDLES)[number] | "move" | "rotate";
 /** Angles a turning box sticks to (unless snapping is off), and how close it has to come. */
 const ANGLE_STOPS = [-180, -90, -45, 0, 45, 90, 180];
 const ANGLE_SNAP = 4;
+
+export const STYLE_MODIFIERS = [
+  { label: "Rounded corners", property: "border-radius", value: "12px" },
+  { label: "Soft shadow", property: "box-shadow", value: "0 4px 12px rgba(0,0,0,.2)" },
+  { label: "Outline", property: "border", value: "2px solid currentColor" },
+  { label: "Center text", property: "text-align", value: "center" },
+  { label: "Extra padding", property: "padding", value: "16px" },
+  { label: "Translucent", property: "opacity", value: "0.75" },
+] as const;
 
 const STYLE_FONTS = ["", "Verdana, sans-serif", "Arial, sans-serif", "Tahoma, sans-serif", "Trebuchet MS, sans-serif", "Georgia, serif", "Times New Roman, serif", "Courier New, monospace", "Comic Sans MS, cursive", "Impact, sans-serif"];
 const THEME_TOKENS: [string, string, string][] = [
@@ -66,12 +77,24 @@ export interface EditorEls {
 
 export class Editor {
   active = false;
+  designMode = true;
+  selectedHtml: {field:string;path:string} | null = null;
+  private contentMode = false;
+  onHtmlContentOpen?:()=>void;
+  private previewLayout: Layout | null = null;
+  selectionListeners: ((id: string | null, inner: {field:string;path:string} | null) => void)[] = [];
+  contentInspector?: (box: ContainerInstance) => HTMLElement | null;
   /** Extra sections for the "Add a box" panel (e.g. My boxes). */
   paletteExtras: (() => HTMLElement | null)[] = [];
   /** Extra sections for a selected box's inspector (e.g. its script, Save to My boxes). */
   inspectorExtras: ((box: ContainerInstance) => HTMLElement | null)[] = [];
   selected: string | null = null;
   snap = true;
+  private paletteDrag: string | null = null;
+  private modifierDrag: number | null = null;
+  private toolboxOpen = true;
+  private themeOpen = false;
+  private modifiersOpen = false;
   private drag: null | {
     id: string;
     handle: Handle;
@@ -92,6 +115,32 @@ export class Editor {
     ov.addEventListener("pointermove", (e) => this.onMove(e));
     ov.addEventListener("pointerup", (e) => this.onUp(e));
     ov.addEventListener("pointercancel", (e) => this.onUp(e));
+    ov.addEventListener("dragover", (e) => {
+      if (!this.active || !this.designMode || (this.modifierDrag === null && (!this.paletteDrag || !this.free || this.stacked))) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      ov.classList.add("palette-drop");
+    });
+    ov.addEventListener("dragleave", () => ov.classList.remove("palette-drop"));
+    ov.addEventListener("drop", (e) => {
+      const type = this.paletteDrag;
+      const modifier = this.modifierDrag;
+      this.paletteDrag = null;
+      this.modifierDrag = null;
+      ov.classList.remove("palette-drop");
+      if (modifier !== null && this.active && this.designMode) {
+        e.preventDefault();
+        const id = this.boxAt(e.clientX, e.clientY);
+        if (id) this.applyModifier(id, modifier);
+        return;
+      }
+      if (!type || !this.active || !this.designMode || !this.free || this.stacked) return;
+      e.preventDefault();
+      const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
+      if (!canvas) return;
+      const frame = this.els.frame.getBoundingClientRect();
+      this.add(type, { x: (e.clientX - frame.left) / this.scale - canvas.left, y: (e.clientY - frame.top) / this.scale - canvas.top });
+    });
     window.addEventListener("keydown", (e) => this.onKey(e));
     window.addEventListener("resize", () => this.refresh());
   }
@@ -116,9 +165,13 @@ export class Editor {
     return this.store.layout.canvas?.mode === "free";
   }
 
-  setActive(on: boolean) {
+  setActive(on: boolean, design = this.designMode) {
+    this.designMode = design;
     this.active = on;
     this.els.overlay.classList.toggle("on", on);
+    const hint = document.getElementById("design-mode-hint");
+    if (hint) hint.textContent = on ? (design ? "Click content to select an element; Alt-click selects its box. Drag box titles or handles to move." : "Click a box or HTML element to inspect its source.") : "Preview only.";
+    document.getElementById("edit-design")?.setAttribute("aria-pressed", String(on && design));
     this.refresh();
     this.renderPanel();
   }
@@ -128,10 +181,17 @@ export class Editor {
     this.refresh();
   }
 
-  select(id: string | null) {
+  setPreviewLayout(layout: Layout) { this.previewLayout = layout; this.refresh(); }
+
+  select(id: string | null, inner: {field:string;path:string} | null = null, stayContent=false) {
+    if (id !== this.selected) this.toolboxOpen = id === null;
+    if(id && (inner || stayContent) && (!this.contentMode || id!==this.selected))this.onHtmlContentOpen?.();
     this.selected = id;
+    this.selectedHtml = inner;
+    this.contentMode=!!inner || stayContent;
     this.refresh();
     this.renderPanel();
+    for (const listener of this.selectionListeners) listener(id, inner);
   }
 
   // ---------------------------------------------------------------------------------------
@@ -159,7 +219,7 @@ export class Editor {
         tag.className = top < 24 && !rot ? "ov-tag inside" : "ov-tag";
         tag.textContent = this.drag?.turn ? `${rot}°` : `#${id}`;
         o.append(tag);
-        if (this.free && this.isTopLevel(id) && !this.stacked) {
+        if (this.designMode && !this.selectedHtml && this.free && this.isTopLevel(id) && !this.stacked) {
           for (const h of HANDLES) {
             const hd = document.createElement("span");
             hd.className = `ov-h ov-${h}`;
@@ -167,7 +227,7 @@ export class Editor {
             o.append(hd);
           }
         }
-        if (!this.stacked) {
+        if (this.designMode && !this.selectedHtml && !this.stacked) {
           const turn = document.createElement("span");
           // Near the top of the preview there's no room above the box, so it goes below.
           turn.className = top < 36 ? "ov-rot below" : "ov-rot";
@@ -177,6 +237,10 @@ export class Editor {
         }
       }
       ov.append(o);
+    }
+    if (this.selected && this.selectedHtml) {
+      const el = this.innerPreview(this.selected,this.selectedHtml);
+      if(el) { const r=el.getBoundingClientRect(); const mark=document.createElement("div"); mark.className="ov-inner"; Object.assign(mark.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"}); ov.append(mark); }
     }
   }
 
@@ -201,6 +265,39 @@ export class Editor {
     return this.store.layout.containers.some((c) => c.id === id);
   }
 
+  private fieldRoot(id:string,key:string): Element | null {
+    const box=Array.from(this.doc?.querySelectorAll("section.sc-box") ?? []).find(el=>el.id==="u-"+id);
+    const content=box?.querySelector(":scope > .content");
+    const type=findBox(this.store.layout.containers,id)?.box.type;
+    if(type==="box" && key==="html") return content ?? null;
+    if(type==="blurbs") return content?.querySelector(key==="aboutMe"?":scope > .about-me":":scope > .meet") ?? null;
+    return null;
+  }
+  private fieldTree(id:string,key:string) {
+    const field=htmlFields(this.store.layout,id).find(f=>f.key===key);
+    const painted=this.previewLayout && htmlFields(this.previewLayout,id).find(f=>f.key===key);
+    return field && painted && field.value===painted.value ? htmlTree(field.value) : null;
+  }
+  computedHtmlStyle():Record<string,string>|null {
+    if(!this.selected || !this.selectedHtml)return null;const el=this.innerPreview(this.selected,this.selectedHtml);if(!el)return null;
+    const computed=this.doc?.defaultView?.getComputedStyle(el);if(!computed)return null;
+    return Object.fromEntries(["color","background-color","font-size","font-family","font-weight","line-height","padding","margin","border-radius","opacity"].map(k=>[k,computed.getPropertyValue(k)]));
+  }
+  private innerPreview(id:string,inner:{field:string;path:string}) {
+    const root=this.fieldRoot(id,inner.field), tree=this.fieldTree(id,inner.field);
+    return root && tree ? previewElement(tree,root,inner.path) : null;
+  }
+  private innerAt(id:string,x:number,y:number) {
+    const r=this.els.frame.getBoundingClientRect(), s=this.scale;
+    const el=this.doc?.elementFromPoint((x-r.left)/s,(y-r.top)/s);
+    if(!el)return null;
+    for(const f of htmlFields(this.store.layout,id)) {
+      const root=this.fieldRoot(id,f.key), tree=this.fieldTree(id,f.key);
+      if(root && tree && root!==el && root.contains(el)) { const path=previewNodePath(tree,root,el); if(path!==null)return {field:f.key,path}; }
+    }
+    return null;
+  }
+
   private boxAt(clientX: number, clientY: number): string | null {
     // Pointer events give page coordinates; elementFromPoint inside the frame needs frame ones.
     const r = this.els.frame.getBoundingClientRect();
@@ -216,7 +313,10 @@ export class Editor {
     if (!this.active || e.button !== 0) return;
     const handle = (e.target as HTMLElement).dataset?.handle as Handle | undefined;
     const id = handle && this.selected ? this.selected : this.boxAt(e.clientX, e.clientY);
-    if (id !== this.selected) this.select(id);
+    const inner = id && !handle && !e.altKey ? this.innerAt(id,e.clientX,e.clientY) : null;
+    if (inner) { this.select(id,inner); return; }
+    if (id !== this.selected || this.selectedHtml || !this.designMode) this.select(id);
+    if (!this.designMode) return;
     if (id && handle === "rotate") {
       // Turning works in every layout mode, on any box, nested ones too.
       const el = this.doc?.getElementById(`u-${id}`);
@@ -249,7 +349,7 @@ export class Editor {
     const d = this.drag;
     if (!d) {
       const over = this.active ? this.boxAt(e.clientX, e.clientY) : null;
-      this.els.overlay.style.cursor = over ? (this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
+      this.els.overlay.style.cursor = over ? (this.designMode && this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
       return;
     }
     const sc = this.scale;
@@ -362,6 +462,7 @@ export class Editor {
     }
     if (!this.active || typing || !this.selected) return;
     if (e.key === "Escape") return this.select(null);
+    if (!this.designMode || this.selectedHtml) return;
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       return this.remove(this.selected);
@@ -530,9 +631,9 @@ export class Editor {
     }, "design");
   }
 
-  add(type: string) {
+  add(type: string, drop?: { x: number; y: number }) {
+    if (!Object.hasOwn(CONTAINER_TYPES, type)) return;
     const start = STARTERS[type] ?? { w: 300, h: 160 };
-    const spec = CONTAINER_TYPES[type];
     const id = uniqueId(type === "music-player" ? "music" : type, allIds(this.store.layout.containers));
     const box: ContainerInstance = { id, type, ...(start.title ? { title: start.title } : {}), ...(start.props ? { props: structuredClone(start.props) } : {}) };
     if (this.free) {
@@ -541,9 +642,10 @@ export class Editor {
       const visibleTop = Math.max(0, -frameTop) / this.scale;
       const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
       const top = Math.max(0, Math.round(visibleTop + 40 - (canvas ? canvas.top : 0)));
-      box.placement = { x: 24, y: Math.round(top / GRID) * GRID, w: Math.min(start.w, this.canvasWidth()), h: start.h, z: this.topZ() + 1 };
+      const w = Math.min(start.w, this.canvasWidth());
+      const snap = (n: number) => this.snap ? Math.round(n / GRID) * GRID : Math.round(n);
+      box.placement = { x: drop ? Math.max(0, Math.min(this.canvasWidth() - w, snap(drop.x))) : Math.min(24, this.canvasWidth() - w), y: Math.max(0, snap(drop?.y ?? top)), w, h: start.h, z: this.topZ() + 1 };
     }
-    void spec;
     this.store.update((l) => l.containers.push(box), "design");
     this.select(id);
   }
@@ -605,38 +707,111 @@ export class Editor {
   // Side panel: page settings, add-a-box palette, and the selected box's inspector
 
   renderPanel() {
+    if (!this.designMode) return;
     const panel = this.els.panel;
     const layout = this.store.layout;
     const parts: HTMLElement[] = [];
 
-    if (!this.free) {
-      const n = note(
-        layout.canvas?.mode === "grid"
-          ? "Boxes sit on a grid. Drag a box to move it to other cells. Switch to free placement to put boxes anywhere and resize them. Phones still get a single column."
-          : "Boxes are in the classic two-column flow. Drag a box to move it to another column or spot. Switch to free placement to put boxes anywhere and resize them. Phones still get a single column.",
-      );
-      const b = button("Switch to free placement", () => this.convertToFree(), "primary");
-      parts.push(section("Placement", n, b));
+    const picker = document.createElement("label");
+    picker.className = "design-picker";
+    picker.textContent = "Edit a box";
+    const select = document.createElement("select");
+    select.add(new Option("Page / no box selected", ""));
+    eachBox(layout.containers, (box) => select.add(new Option(
+      (box.title || CONTAINER_TYPES[box.type]?.label || box.type) + " (#" + box.id + ")", box.id)));
+    select.value = this.selected ?? "";
+    select.addEventListener("change", () => this.select(select.value || null));
+    picker.append(select);
+    parts.push(picker);
+
+    const toolbox = document.createElement("details");
+    toolbox.className = "design-toolbox";
+    toolbox.open = this.toolboxOpen;
+    const heading = document.createElement("summary");
+    heading.textContent = "Add a box • Toolbox";
+    const grid = document.createElement("div");
+    grid.className = "palette";
+    for (const t of Object.values(CONTAINER_TYPES)) {
+      const b = button(t.label, () => this.add(t.name));
+      b.title = t.description;
+      // Only desktop free placement supports dropping at precise coordinates.
+      b.draggable = this.free && !this.stacked;
+      b.addEventListener("dragstart", (e) => {
+        if (!this.active || !this.designMode || !this.free || this.stacked || !e.dataTransfer) { e.preventDefault(); return; }
+        this.paletteDrag = t.name;
+        e.dataTransfer.effectAllowed = "copy";
+        e.dataTransfer.setData("application/x-ourspace-box", t.name);
+      });
+      b.addEventListener("dragend", () => {
+        this.paletteDrag = null;
+        this.els.overlay.classList.remove("palette-drop");
+      });
+      grid.append(b);
     }
+    toolbox.append(heading, note(this.free && !this.stacked
+      ? "Click to add, or drag a box onto the preview."
+      : "Click to add. Drag existing boxes to rearrange them on wider screens."), grid);
+    for (const extra of this.paletteExtras) {
+      const el = extra();
+      if (el) toolbox.append(el);
+    }
+    toolbox.addEventListener("toggle", () => { if (toolbox.isConnected) this.toolboxOpen = toolbox.open; });
+    parts.push(toolbox);
+
+    const modifiers = document.createElement("details");
+    modifiers.className = "design-toolbox";
+    modifiers.open = this.modifiersOpen;
+    modifiers.addEventListener("toggle", () => { if (modifiers.isConnected) this.modifiersOpen = modifiers.open; });
+    const modifierTitle = document.createElement("summary");
+    modifierTitle.textContent = "Style modifiers";
+    const modifierGrid = document.createElement("div");
+    modifierGrid.className = "palette";
+    STYLE_MODIFIERS.forEach((modifier, index) => {
+      const b = button(modifier.label, () => { if (this.selected) this.applyModifier(this.selected, index); });
+      b.draggable = true;
+      b.title = this.selected ? "Apply to selected box, or drag onto another box" : "Drag onto a box, or select a box first";
+      b.setAttribute("aria-label", modifier.label + " modifier");
+      b.addEventListener("dragstart", e => {
+        if (!this.active || !this.designMode || !e.dataTransfer) { e.preventDefault(); return; }
+        this.modifierDrag = index;
+        e.dataTransfer.effectAllowed = "copy";
+        e.dataTransfer.setData("application/x-ourspace-modifier", String(index));
+      });
+      b.addEventListener("dragend", () => {
+        this.modifierDrag = null;
+        this.els.overlay.classList.remove("palette-drop");
+      });
+      modifierGrid.append(b);
+    });
+    modifiers.append(modifierTitle, note("Drag onto a box, or select a box and click a modifier. Changes appear in CSS."), modifierGrid);
+    parts.push(modifiers);
 
     const hit = this.selected ? findBox(layout.containers, this.selected) : null;
-    if (hit) parts.push(this.inspector(hit.box, hit.depth));
+    if (hit) {
+      const content=this.contentInspector?.(hit.box);
+      if(content) {
+        const nav=document.createElement("div"); nav.className="inspector-nav"; nav.setAttribute("role","group"); nav.setAttribute("aria-label","Selected box editing tools");
+        const a=button("Box & styles",()=>this.select(hit.box.id)), b=button("HTML content",()=>this.select(hit.box.id,null,true));
+        a.setAttribute("aria-pressed",String(!this.contentMode)); b.setAttribute("aria-pressed",String(this.contentMode));
+        nav.append(a,b); parts.push(nav);
+        if(this.contentMode) parts.push(content); else parts.push(this.inspector(hit.box,hit.depth));
+      } else parts.push(this.inspector(hit.box,hit.depth));
+    }
     else {
-      parts.push(this.pageSettings(layout));
-      const grid = document.createElement("div");
-      grid.className = "palette";
-      for (const t of Object.values(CONTAINER_TYPES)) {
-        const b = button(t.label, () => this.add(t.name));
-        b.title = t.description;
-        grid.append(b);
+      parts.push(note("Select a box above or click its outline in the preview to edit content and styles."));
+      const theme = document.createElement("details");
+      theme.className = "insp-section";
+      theme.open = this.themeOpen;
+      const title = document.createElement("summary");
+      title.textContent = "Page theme & settings";
+      theme.append(title, this.pageSettings(layout));
+      theme.addEventListener("toggle", () => { if (theme.isConnected) this.themeOpen = theme.open; });
+      parts.push(theme);
+      if (!this.free) {
+        parts.push(section("Placement", note("Boxes follow the current layout. Free placement allows precise positioning and resizing on desktop."),
+          button("Switch to free placement", () => this.convertToFree(), "primary")));
       }
-      parts.push(section("Add a box", grid));
-      for (const extra of this.paletteExtras) {
-        const el = extra();
-        if (el) parts.push(el);
-      }
-      parts.push(note("Click a box in the preview to edit it. Drag to move, pull the handles to resize. Hold Alt to turn off snapping. Arrow keys nudge, Delete removes, Ctrl+D duplicates, Ctrl+Z undoes."));
-      if (this.free && this.stacked) parts.push(note("The preview is phone-width, where free layouts stack in one column. Use a wider screen to drag and resize; you can still edit a box's settings here."));
+      if (this.free && this.stacked) parts.push(note("Phone-width previews stack boxes. Use a wider preview to position and resize them."));
     }
     panel.replaceChildren(...parts);
   }
@@ -759,7 +934,7 @@ export class Editor {
 
     // Settings from the type's schema
     if (type && type.props.length) {
-      const rows = type.props.map((spec) => this.propField(spec, box, (v) => edit((b) => ((b.props ??= {})[spec.key] = v), `prop:${spec.key}`)));
+      const rows = type.props.filter(spec=>spec.kind!=="html" || !this.contentInspector).map((spec) => this.propField(spec, box, (v) => edit((b) => ((b.props ??= {})[spec.key] = v), `prop:${spec.key}`)));
       out.push(section("Settings", ...rows));
     }
 
@@ -799,6 +974,16 @@ export class Editor {
       case "links":
         return linksField(spec.label, Array.isArray(v) ? (v as { label: string; url: string }[]) : [], spec.max, set);
     }
+  }
+
+  private applyModifier(id: string, index: number) {
+    const modifier = STYLE_MODIFIERS[index];
+    if (!modifier || !findBox(this.store.layout.containers, id)) return;
+    if (!this.editCss({ box: id }, modifier.property, modifier.value)) {
+      alert("Finish or repair your CSS before applying a visual modifier.");
+      return;
+    }
+    this.select(id);
   }
 
   private editCss(target: VisualTarget, property: string, value: string | null): boolean {

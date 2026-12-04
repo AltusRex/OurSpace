@@ -7,6 +7,8 @@ describe("HTML tab", () => {
   it("lists only registry-defined HTML fields, including group children", () => {
     const layout: Layout = {version:1,containers:[{id:"header",type:"header",props:{html:"no"}},{id:"group",type:"group",children:[{id:"custom",type:"box",props:{html:"<p>Hi</p>"}},{id:"about",type:"blurbs"}]}]};
     expect(htmlFields(layout).map(f=>[f.id,f.key])).toEqual([["custom","html"],["about","aboutMe"],["about","meet"]]);
+    expect(htmlFields(layout,"about").map(f=>f.key)).toEqual(["aboutMe","meet"]);
+    expect(htmlFields(layout,"header")).toEqual([]);
   });
   it("the ordinary sanitizer continues to remove executable HTML", async () => {
     const layout: Layout = {version:1,containers:[{id:"custom",type:"box",props:{html:"<p>Safe</p><script>alert(1)</script><form action='https://evil.test'><input></form><img src='x' onerror='alert(1)'>"}}]};

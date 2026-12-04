@@ -392,43 +392,50 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <p>Drag boxes anywhere, or write any CSS you like. Nothing changes on your profile until you press Save.</p>
     </div>
     <div class="controls">
-      <label for="preset" class="edit-only">Start from <select id="preset"></select></label>
+
       <button type="button" id="undo" class="edit-only" disabled title="Undo (Ctrl+Z)">Undo</button>
       <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
       <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
       <button type="button" id="save" class="primary" title="Publish (Ctrl+S)">Save profile</button>
-        <button type="button" id="refresh-audio" class="edit-only">Refresh audio library</button>
+
       <span id="save-state" class="save-state" role="status">Loading your profile…</span>
-      <button type="button" id="download" class="edit-only" title="Download a copy of this layout as a file">Download file</button>
-      <button type="button" id="load" class="edit-only">Open file</button>
-      <input type="file" id="load-file" accept=".json,application/json" hidden>
-      <label><input type="checkbox" id="autoplay"> Visitor allows autoplay</label>
-      <span id="version" class="version"></span>
+
+
+
+      <details class="layout-tools edit-only"><summary>Layout tools</summary><div class="layout-tools-inner">
+      <label for="preset" class="edit-only">Start from <select id="preset"></select></label> <button type="button" id="refresh-audio" class="edit-only">Refresh audio library</button> <button type="button" id="download" class="edit-only" title="Download a copy of this layout as a file">Download file</button> <button type="button" id="load" class="edit-only">Open file</button> <input type="file" id="load-file" accept=".json,application/json" hidden>
+      <span id="version" class="version"></span></div></details>
     </div>
   </div>
 </header>
 <main class="band">
   <div class="work">
     <section class="editor" aria-label="Editor">
-      <div class="tabs" role="tablist">
-        <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
-        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
-        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">Your HTML</button>
+      <div class="mode-switch" role="group" aria-label="Editing mode">
+        <button type="button" id="tab-design" aria-pressed="true" aria-controls="pane-design">Design</button>
+        <button type="button" id="mode-code" aria-pressed="false">Code</button>
+      </div>
+      <div id="code-tools" hidden>
+        <label class="design-picker code-picker">Inspect source for <select id="code-target"><option value="">Whole profile</option></select></label>
+        <div class="tabs" role="tablist" aria-label="Code tools">
+        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="true">CSS</button>
+        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">HTML</button>
         <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
-        <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
-        <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
+        <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Checks <span class="badge" id="msg-count" hidden>0</span></button>
+        <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Output</button>
+        </div>
       </div>
-      <div id="pane-design" role="tabpanel"><div id="design-panel" class="design-panel"></div></div>
-        <div id="pane-css" role="tabpanel" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
-        <div id="pane-html" role="tabpanel" hidden>
+      <div id="pane-design" role="region" aria-labelledby="tab-design"><div id="design-panel" class="design-panel"><p class="insp-note">Loading visual editor…</p></div></div>
+        <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button><label for="css-breakpoint">Breakpoint</label><select id="css-breakpoint"><option value="640">Phone (640px)</option><option value="900">Tablet (900px)</option><option value="1200">Laptop (1200px)</option></select><button type="button" id="css-responsive">Add responsive rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+        <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
           <p class="panel-note">Edit HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
-          <label for="html-field">HTML field</label><select id="html-field"></select><div class="script-bar" id="html-tools"></div>
+          <label for="html-field">HTML field</label><select id="html-field"></select><label for="html-node">Element</label><select id="html-node"><option value="">Whole field</option></select><div class="script-bar" id="html-tools"></div>
           <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
           <p id="html-hint" class="panel-note" role="status"></p>
-          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the safe CSS rules. See Messages for removed or changed content.</p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the safe CSS rules. See Checks for removed or changed content.</p>
         </div>
-      <div id="pane-script" role="tabpanel" hidden>
+      <div id="pane-script" role="tabpanel" aria-labelledby="tab-script" hidden>
         <div class="script-bar">
           <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>
           <button type="button" id="script-run" title="Run your script in the preview, the way visitors will see it">▶ Run in preview</button>
@@ -450,15 +457,15 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
         </details>
         <form method="post" action="/scores/clear" class="panel-note"><button type="submit" class="secondary">Clear my high scores</button></form>
       </div>
-      <div id="pane-boxes" role="tabpanel" hidden>
+      <div id="pane-boxes" role="tabpanel" aria-labelledby="tab-boxes" hidden>
         <p class="panel-note">The boxes on your profile: type, placement, settings and styles.</p>
         <textarea id="boxes" spellcheck="false" aria-label="Boxes"></textarea>
       </div>
-      <div id="pane-msg" role="tabpanel" hidden>
+      <div id="pane-msg" role="tabpanel" aria-labelledby="tab-msg" hidden>
         <p class="panel-note">What was removed or changed, and why.</p>
         <ol id="messages"></ol>
       </div>
-      <div id="pane-out" role="tabpanel" hidden>
+      <div id="pane-out" role="tabpanel" aria-labelledby="tab-out" hidden>
         <p class="panel-note">The CSS visitors actually get: scoped to <code>.sc-root</code>, files served by OurSpace itself.</p>
         <pre id="output"></pre>
       </div>
@@ -466,11 +473,15 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
     <section class="stage" aria-label="Preview">
       <div class="stage-bar">
         <b>Preview</b>
+        <button type="button" id="edit-design" class="edit-only">Design tools</button>
+        <button type="button" id="open-checks" class="edit-only">Checks <span id="stage-check-count" class="badge" hidden></span></button>
+        <span id="design-mode-hint" class="edit-only" aria-live="polite">Click a box to edit.</span>
         <div class="views" role="group" aria-label="Preview size">
           <button type="button" data-view="fit" aria-pressed="true" title="Shrink the whole profile to fit">Fit</button>
           <button type="button" data-view="actual" aria-pressed="false" title="Actual size">100%</button>
           <button type="button" data-view="phone" aria-pressed="false" title="How it looks on a phone">Phone</button>
         </div>
+        <label><input type="checkbox" id="autoplay"> Visitor allows autoplay</label>
         <p id="status">Loading…</p>
       </div>
       <div class="frame-outer" id="frame-outer">

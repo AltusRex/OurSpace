@@ -18,8 +18,8 @@ to make the ordinary editing experience artificially restrictive.
   property inspector, page colors, font, border, rounding, opacity and glow controls. Its styling
   controls cover only a fraction of allowed CSS; placement controls are already separate.
 - The new `playground/html-tab.ts` exposes registry-defined HTML fields (custom boxes and blurbs),
-  with source editing and markup insertion. It doesn't yet have visual element selection or a
-  rich-text document model.
+  with source editing, markup insertion, and a source-preserving nested element composer.
+  The composer uses field-local paths, exact source ranges, and read-only preview tree matching.
 - `compileLayout()` compiles theme, structured styles, placement and finally raw profile CSS.
   Therefore a raw selector can override a visual style; the editor should explain the cascade,
   rather than silently overwriting user-authored CSS or adding `!important` everywhere.
@@ -89,6 +89,10 @@ When round-trip fidelity cannot be guaranteed, keep that field in source mode un
 chooses to convert it. Avoid serializing the compiled preview back into the layout: it contains
 rewritten IDs, proxied media URLs and platform markup rather than original author source.
 
+## Implemented nested editing
+
+Design and Code share box and nested element selection. The composer supports explicit safe tags, plain text editing for leaf nodes, common attributes, inline CSS properties, and stock element insertion/removal. The hierarchy and source picker use field-local paths; a preview click is mapped only if the current source is the painted snapshot and the tag tree matches the rendered DOM. Malformed or unsupported markup remains source-editable; no compiled preview HTML is serialized back to author source. A unique explicit HTML ID enables direct stylesheet rule navigation. The protected shell and stock-box internals remain outside HTML editing. Mixed text with inline markup remains source-editable; select a leaf to edit its text visually.
+
 ## Testing and measurement
 
 - Share components between playground and production; regenerate committed playground assets.
@@ -114,3 +118,12 @@ rewritten IDs, proxied media URLs and platform markup rather than original autho
 3. How can mobile preview reveal layout overrides and cascade conflicts without confusing the user?
 4. Is additional dependency code necessary for rich-text selection? Prefer existing parsers and
    native controls unless a dependency demonstrably improves fidelity and passes security review.
+
+## Incremental composition and UX instrumentation
+
+- Mixed-content paragraphs expose individual direct text segments; formatting selected text wraps only that segment in a safe inline tag. No arbitrary editable DOM is mounted.
+- Existing sibling elements can be reordered by dragging in the hierarchy or using Move up/down. Cross-parent moves remain source-only.
+- My HTML components saves supported subtrees in account-scoped browser storage. Copies omit explicit IDs to prevent collisions; inline styles and classes are retained, but external stylesheet rules are not automatically copied.
+- The element inspector exposes additional typography, gradients, shadows, separate spacing and read-only rendered values. Code mode offers fixed-width responsive rule starters.
+- Finite aggregate UX events cover mode transitions, HTML opening, edit attempts/applied/blocked, component reuse and rearrangement; no user source or identifiers are sent. Diagnostics surface completion and blocked-edit ratios.
+

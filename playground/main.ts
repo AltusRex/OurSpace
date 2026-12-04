@@ -9,6 +9,8 @@ import { Store, type Source } from "./store.js";
 import { autosave, checkLayout, downloadLayout, readAutosave, type CheckReport } from "./storage.js";
 import { SPACECSS_VERSION } from "../src/version.js";
 import { setupScriptTab } from "./script-tab.js";
+import { setupEditorModes } from "./editor-modes.js";
+import { setupHtmlComposer } from "./html-composer.js";
 import { setupHtmlTab } from "./html-tab.js";
 import { localLibrary, setupMyBoxes } from "./my-boxes.js";
 import { FRIEND_NAMES, UPLOADS, friendPics, me, placeholder } from "./samples.js";
@@ -99,7 +101,8 @@ for (const [key, p] of Object.entries(PRESETS)) {
 const store = new Store(withName(structuredClone(PRESETS.free.layout), data.user.name));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
 setupScriptTab(store, editor);
-setupHtmlTab(store);
+const htmlTab = setupHtmlTab(store,(id,inner)=>editor.select(id,inner));
+setupHtmlComposer(store,editor);
 setupMyBoxes(store, editor, localLibrary());
 const viewport = new Viewport(
   { outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") },
@@ -119,6 +122,7 @@ function boxesJson(l: Layout) {
 }
 
 store.on((layout, source: Source) => {
+  if (source === "html" || source === "boxes" || source === "history" || source === "file" || source === "init") { editor.selectedHtml=null; editor.refresh(); }
   if (source !== "css") cssBox.value = layout.css ?? "";
   if (source !== "boxes") boxesBox.value = boxesJson(layout);
   if (source !== "inspector" && (source !== "css" || editor.active)) editor.renderPanel();
@@ -135,11 +139,13 @@ async function run() {
   const mine = ++seq;
   const t0 = performance.now();
   try {
-    const compiled = await compileLayout(store.layout, compileOpts);
+    const snapshot=store.layout;
+    const compiled = await compileLayout(snapshot, compileOpts);
     if (mine !== seq) return;
     const doc = forPreview(renderProfileDocument(compiled, data, { mediaOrigin: MEDIA, viewer: { allowAutoplay: autoplay.checked } }));
     viewport.setDesktopWidth(compiled.canvas.width + 24);
     paint(doc);
+    editor.setPreviewLayout(snapshot);
     outBox.textContent = compiled.css.replace(/}/g, "}\n");
     showMessages(compiled.diagnostics);
     const n = compiled.diagnostics.length;
@@ -171,6 +177,7 @@ function showMessages(diags: { level: string; source: string; message: string; l
   const n = diags.length;
   msgCount.textContent = String(n);
   msgCount.hidden = n === 0;
+  const checkCount=$("stage-check-count"); checkCount.textContent=String(n); checkCount.hidden=n===0;
   msgList.replaceChildren(
     ...(n
       ? diags.map((d) => {
@@ -234,16 +241,13 @@ for (const ta of [cssBox, boxesBox]) {
   });
 }
 
-document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
-  tab.addEventListener("click", () => {
-    document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((t) => {
-      const on = t === tab;
-      t.setAttribute("aria-selected", String(on));
-      $(t.getAttribute("aria-controls")!).hidden = !on;
-    });
-    editor.setActive(tab.id === "tab-design" && !document.body.classList.contains("live"));
-  }),
-);
+const modes = setupEditorModes(store, editor, htmlTab, () => true);
+$("open-checks").addEventListener("click",()=>$("tab-msg").click());
+$("edit-design").addEventListener("click", () => {
+  if (document.body.classList.contains("live")) setLive(false);
+  $("tab-design").click();
+  $("tab-design").focus();
+});
 
 // Preview: hide the editor and show the profile full-width at actual size, like a visitor sees it.
 const liveBtn = $<HTMLButtonElement>("live");
@@ -251,8 +255,7 @@ function setLive(on: boolean) {
   document.body.classList.toggle("live", on);
   liveBtn.setAttribute("aria-pressed", String(on));
   liveBtn.textContent = on ? "Back to editing" : "Preview";
-  if (on) editor.select(null);
-  editor.setActive(!on && $("tab-design").getAttribute("aria-selected") === "true");
+  modes.syncActive();
   if (on && viewport.mode === "actual") {
     for (const o of viewButtons) o.setAttribute("aria-pressed", String(o.dataset.view === "fit"));
     viewport.mode = "fit";
@@ -293,11 +296,11 @@ function showCheck(report: CheckReport, open: (l: Layout) => void) {
       presetSel.value = "";
       // Only interrupt when the saved session came from a different version.
       if (report.lines.some((l) => l.level === "info")) showCheck({ ...report, headline: `Restored your last session. ${report.headline}` }, () => {});
-      editor.setActive(true);
+      modes.syncActive();
       return;
     }
   }
   presetSel.value = "free";
   store.reset(withName(structuredClone(PRESETS.free.layout), data.user.name), "init");
-  editor.setActive(true);
+  modes.syncActive();
 })();

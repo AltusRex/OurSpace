@@ -60,7 +60,7 @@ export async function editorDiagnosticsPage(ctx: Ctx, u: SessionUser): Promise<R
     .all<{ day: string; build: string; stage: string; kind: string; line: number; col: number; status: number; count: number }>();
   const ux = await ctx.db.prepare("SELECT stage, duration, SUM(count) AS count FROM editor_diagnostics WHERE stage LIKE 'ux-%' GROUP BY stage, duration ORDER BY stage, duration").all<{ stage: string; duration: number; count: number }>();
   const total = (stage: string) => ux.results.filter(r => r.stage === stage).reduce((n, r) => n + r.count, 0);
-  const flags = ([ ["Editor readiness", "ux-editor-start", "ux-editor-ready"], ["Save completion", "ux-save-start", "ux-save-success"], ["Valid imports", "ux-import-start", "ux-import-valid"], ["Draft restoration", "ux-draft-offered", "ux-draft-restored"] ] as const).map(([label, start, end]) => {
+  const flags = ([ ["Editor readiness", "ux-editor-start", "ux-editor-ready"], ["Save completion", "ux-save-start", "ux-save-success"], ["Valid imports", "ux-import-start", "ux-import-valid"], ["Draft restoration", "ux-draft-offered", "ux-draft-restored"], ["HTML visual edit completion", "ux-html-edit-start", "ux-html-edit-applied"] ] as const).map(([label, start, end]) => {
     const a = total(start), b = total(end);
     return { label, a, b, note: a < 10 ? "Too little data" : b > a ? "Incomplete telemetry" : start === "ux-draft-offered" ? "Optional choice; not a failure" : b / a < .9 ? "Investigate friction (<90% completion)" : "No completion flag" };
   });
@@ -69,7 +69,7 @@ export async function editorDiagnosticsPage(ctx: Ctx, u: SessionUser): Promise<R
     const all = timed.reduce((n, r) => n + r.count, 0), n = timed.filter(r => r.duration >= threshold).reduce((a, r) => a + r.count, 0);
     return { label, all, n, threshold: threshold === 3 ? "2 seconds" : "5 seconds", flag: all >= 10 && n / all >= .2 };
   });
-  const friction = ([ ["Save retries", "ux-save-retry", "ux-save-start", "Review save failure messages"], ["Saves with compiler warnings", "ux-save-warnings", "ux-save-success", "Review customization guidance"], ["Valid imports not applied", "ux-import-applied", "ux-import-valid", "Review import confirmation clarity"] ] as const).map(([label, event, base, hint]) => {
+  const friction = ([ ["Save retries", "ux-save-retry", "ux-save-start", "Review save failure messages"], ["Saves with compiler warnings", "ux-save-warnings", "ux-save-success", "Review customization guidance"], ["Valid imports not applied", "ux-import-applied", "ux-import-valid", "Review import confirmation clarity"], ["Blocked HTML edits", "ux-html-edit-blocked", "ux-html-edit-start", "Review visual HTML compatibility and guidance"] ] as const).map(([label, event, base, hint]) => {
     const denominator = total(base), observed = total(event), missed = event === "ux-import-applied";
     const n = missed ? Math.max(0, denominator - observed) : observed;
     return { label, n, denominator, note: denominator >= 10 && n / denominator >= .25 ? hint : "No flag / insufficient sample" };

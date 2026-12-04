@@ -149,6 +149,28 @@ describe("saving a profile", () => {
     expect(await frameSrc()).toContain("&a=1");
   });
 
+  it("Straighten tilted boxes is off by default, can be turned on in Settings, and reaches the profile frame", async () => {
+    const tilted: Layout = { version: 1, containers: [{ id: "note", type: "box", rotate: -6, props: { html: "<p>hi</p>" } }] };
+    await saveLayout(env, cookie, tilted);
+    expect(await frameSrc()).not.toContain("&r=0");
+    let doc = await (await fetchContent(env, await frameSrc())).text();
+    expect(doc).toContain("#u-note{rotate:-6deg}");
+    expect(doc).not.toContain(".sc-box{rotate:none!important}</style>");
+    let settings = await (await call(env, "GET", "/settings", { cookie })).text();
+    expect(settings).toMatch(/name="straighten_boxes">/);
+
+    expect((await call(env, "POST", "/settings/accessibility", { cookie, form: { straighten_boxes: "on" } })).status).toBe(200);
+    settings = await (await call(env, "GET", "/settings", { cookie })).text();
+    expect(settings).toMatch(/name="straighten_boxes" checked>/);
+    expect(await frameSrc()).toContain("&r=0");
+    doc = await (await fetchContent(env, await frameSrc())).text();
+    expect(doc).toContain("<style>.sc-root .sc-box{rotate:none!important}</style>");
+
+    // An unchecked box isn't sent at all, so an empty form turns it off again.
+    await call(env, "POST", "/settings/accessibility", { cookie, form: {} });
+    expect(await frameSrc()).not.toContain("&r=0");
+  });
+
   it("loads the saved layout back for the editor", async () => {
     let res = await call(env, "GET", "/api/profile", { cookie });
     expect(((await res.json()) as { layout: unknown }).layout).toBeNull();

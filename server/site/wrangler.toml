@@ -36,3 +36,11 @@ CONTENT_ORIGIN = "http://localhost:8788"
 type = "Text"
 globs = ["**/*.md"]
 fallthrough = true
+
+# Members' photos. The deploy workflow creates the bucket, and removes this block (so photos stay
+# off) when R2 isn't enabled on the Cloudflare account yet. See docs/DEPLOY.md.
+# r2:start
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "ourspace-photos"
+# r2:end

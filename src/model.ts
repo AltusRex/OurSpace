@@ -35,7 +35,10 @@ export interface Canvas {
 
 export type ClassicPlacement = { column: "left" | "right" | "full"; order?: number };
 export type GridPlacement = { col: number; row: number; colSpan: number; rowSpan: number; layer?: number };
-/** Free placement in px, relative to the top-left of the canvas. `rotate` in degrees. */
+/**
+ * Free placement in px, relative to the top-left of the canvas. `rotate` (degrees) is the old
+ * place for a free box's tilt; `ContainerInstance.rotate` wins when both are set.
+ */
 export type FreePlacement = { x: number; y: number; w: number; h: number; z?: number; rotate?: number };
 export type Placement = ClassicPlacement | GridPlacement | FreePlacement;
 
@@ -53,6 +56,8 @@ export interface ContainerInstance {
   style?: StyleMap;
   /** Optional title shown in the box header; most types have a default. */
   title?: string;
+  /** Tilt in degrees, -180..180, around the box's centre. Works in every layout mode. */
+  rotate?: number;
   hidden?: boolean;
   /**
    * A Lua script attached to this box (see src/script/). It sees this box as `self`, and like
@@ -91,4 +96,6 @@ export interface ProfileData {
 export interface Viewer {
   /** Visitor's own "Allow autoplay" setting (on by default on the site). When not true, nothing plays on load. */
   allowAutoplay?: boolean;
+  /** Visitor's own "Straighten tilted boxes" setting (Settings, Accessibility): boxes show unturned. */
+  straightenBoxes?: boolean;
 }

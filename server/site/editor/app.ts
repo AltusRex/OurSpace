@@ -30,13 +30,17 @@ interface ProfileApi {
   layout: Layout | null;
   updatedAt: number | null;
   data: ProfileData;
+  photos?: { ref: string; url: string; caption: string }[];
 }
+
+/** The member's own uploaded photos: `media:photo-<id>` -> its address, filled in on load. */
+const PHOTO_URLS: Record<string, string> = {};
 
 const PREVIEW = "https://preview.invalid";
 const BLOCKED = new Set(DEFAULT_BLOCKED_DOMAINS);
 
-// The live site has no uploads yet: the picker offers built-in art plus any web address.
-MEDIA_PICKER.labels = STICKER_LABELS;
+// The picker offers built-in art, the member's own photos (added on load) and any web address.
+MEDIA_PICKER.labels = { ...STICKER_LABELS };
 MEDIA_PICKER.hint = "Paste a link to a picture or song file (it must end up at an actual file, like .png or .mp3). OurSpace fetches it and serves it itself, so visitors never contact that site.";
 STARTERS["music-player"] = { ...STARTERS["music-player"], props: { track: "", song: "Song title", artist: "Artist" } };
 STARTERS.image = { ...STARTERS.image, props: { src: "media:stars", alt: "" } };
@@ -49,7 +53,7 @@ function livePreset(layout: Layout): Layout {
 
 const hooks: Hooks = {
   async rehostAsset(url, kind) {
-    if (url.startsWith("media:")) return url in STICKER_LABELS && kind === "image" ? `${PREVIEW}/${kind}/${encodeURIComponent(url)}` : null;
+    if (url.startsWith("media:")) return (url in STICKER_LABELS || url in PHOTO_URLS) && kind === "image" ? `${PREVIEW}/${kind}/${encodeURIComponent(url)}` : null;
     if (!/^https?:\/\//i.test(url)) return null;
     return `${PREVIEW}/${kind}/${encodeURIComponent(url)}`;
   },
@@ -79,7 +83,7 @@ function forPreview(doc: string): string {
   );
   return doc.replace(/https:\/\/preview\.invalid\/[a-z]+\/([^"')\s]+)/g, (_m, rest: string) => {
     const original = decodeURIComponent(rest);
-    return attr(UPLOADS[original] ?? original);
+    return attr(UPLOADS[original] ?? PHOTO_URLS[original] ?? original);
   });
 }
 
@@ -412,6 +416,11 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   }
   username = api.username;
   data = api.data;
+  for (const p of api.photos ?? []) {
+    if (!/^media:photo-\d+$/.test(p.ref) || !/^https?:\/\//.test(p.url)) continue;
+    PHOTO_URLS[p.ref] = p.url;
+    MEDIA_PICKER.labels[p.ref] = `Your photo: ${p.caption || p.ref.slice("media:photo-".length)}`;
+  }
   const start = api.layout ? (readLayoutFile(api.layout).layout ?? livePreset(PRESETS.free.layout)) : livePreset(structuredClone(PRESETS.free.layout));
   savedJson = api.layout ? JSON.stringify(start) : "";
   store.reset(start, "init");

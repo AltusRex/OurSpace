@@ -22,7 +22,7 @@ keyed hash of that key. If you set up an authenticator app for recovery, we stor
 encrypted.
 
 **What you make and post.** Your profile (layout, CSS, HTML, boxes, scripts, headline and
-mood), saved boxes, comments, bulletins, private messages, friends and your Top 8, blocks, your
+mood), photos and albums, saved boxes, comments, bulletins, private messages, friends and your Top 8, blocks, your
 comment-approval setting, your autoplay setting, high scores you set in profile games, invites
 you create (with any note you add), and feedback you send.
 
@@ -45,10 +45,17 @@ web domains are linked, clicked and blocked. None of this is tied to your accoun
 Pictures, fonts and songs in a profile are loaded through OurSpace, so the sites they come from
 never learn who viewed your profile.
 
-Photo uploads aren't switched on yet. When they are, we'll remove the hidden metadata from each
-photo (like camera details and location) and replace it with an encrypted fingerprint that only
-OurSpace admins can read. It identifies who first uploaded that photo, so admins can trace a
-photo's origin if it is misused, and it stays when someone downloads and re-uploads it.
+**Photo uploads.** When you upload a photo, we strip its hidden metadata (camera details, the
+GPS location and so on) before storing it. A JPEG keeps only its rotation, so it isn't sideways.
+In its place we write an encrypted fingerprint that only OurSpace's servers can read. It names
+the account that first uploaded that picture to OurSpace, and it stays in the file if someone
+saves the photo and uploads it again, so admins can trace where a misused photo came from. Each
+photo gets a different fingerprint, so nobody can match two photos to the same person by comparing
+them. We also keep your albums, captions, photo comments and which photo is your profile picture.
+
+Photos are shown only on members-only pages, at web addresses too random to guess. Anyone who
+is given a photo's address can open it, like a private link on most sites. A deleted photo stops
+working right away.
 
 ## Embedded players
 
@@ -67,7 +74,7 @@ with your username and shown on that profile.
 
 ## Who can see what
 
-- **Other members** can see your profile, display name, friends, Top 8, comments you leave, bulletins and high scores. OurSpace is invite-only, so people who aren't members can't see them, but any member can copy or screenshot what they see.
+- **Other members** can see your profile, profile picture, photos and albums, display name, friends, Top 8, comments you leave, bulletins and high scores. OurSpace is invite-only, so people who aren't members can't see them, but any member can copy or screenshot what they see.
 - **Private messages** are visible only to you and the person you're writing to in the app. They are stored on our servers without end-to-end encryption, like most social sites, so the people who run OurSpace could technically read them. We don't, unless we're legally required to or need to investigate a serious problem you or someone else reported.
 - **Feedback** you send from the Feedback page is copied to a **public** issue on our GitHub repository so it can be worked on. Your username isn't included, but anything you write in it is public. The Feedback page says this too.
 - **Admins** can see the member list, who invited whom, invites, and the daily statistics.
@@ -85,7 +92,8 @@ involved are:
 ## Deleting your data
 
 **Settings → Delete my account** removes your account and everything tied to it in one step:
-your profile, comments (including ones on other people's profiles), messages (on both sides of
+your profile, photos (the files too), albums, comments (including ones on other people's
+profiles and photos), messages (on both sides of
 each conversation), bulletins, friends, blocks, scores, saved boxes, invites you created,
 feedback, and your sign-in sessions. There's no waiting period, and it can't be undone.
 

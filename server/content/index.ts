@@ -17,6 +17,7 @@ import { MEDIA_KINDS, mediaTypeOk, verifyMediaPath } from "../shared/media.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import { STICKERS } from "../shared/stickers.js";
 import { loadSettings } from "../shared/settings.js";
+import { PHOTO_PATH, type R2Bucket } from "../shared/r2.js";
 
 export interface ContentEnv {
   DB: D1Database;
@@ -25,6 +26,8 @@ export interface ContentEnv {
   SITE_ORIGIN: string;
   /** Static files: the Lua script runtime at /rt/lua-runtime.js (built by scripts/build-runtime.mjs). */
   ASSETS?: { fetch(req: Request): Promise<Response> };
+  /** The ourspace-photos R2 bucket (members' uploaded photos). */
+  PHOTOS?: R2Bucket;
 }
 
 /** Where profile scripts' runtime is served. The CSP of scripted profiles names exactly this path. */
@@ -86,6 +89,8 @@ async function handle(req: Request, env: ContentEnv, deps: ContentDeps): Promise
     return new Response(svg, { headers: { ...MEDIA_HEADERS, "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
   }
   if (path.startsWith("/m/")) return media(req, env, deps);
+  const photo = PHOTO_PATH.exec(path);
+  if (photo) return photoFile(env, photo[1]);
   if (path === RUNTIME_PATH) return runtime(req, env);
 
   const match = /^\/([a-z0-9_]{3,20})$/.exec(path);
@@ -124,11 +129,12 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
     });
   }
   const compiled = JSON.parse(row.compiled_json) as CompiledProfile;
-  const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin), hasScripts(compiled) ? loadSettings(env.DB) : null]);
+  const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), hasScripts(compiled) ? loadSettings(env.DB) : null]);
   const script = settings?.scriptingEnabled ? { runtimeUrl: `${mediaOrigin}${RUNTIME_PATH}`, limits: settings.scriptLimits } : null;
-  // `a=1` is the visitor's own "Allow autoplay" setting, passed by the main site. It is unsigned on
-  // purpose: it only changes what this visitor's own browser loads and plays.
-  const viewer = { allowAutoplay: url.searchParams.get("a") === "1" };
+  // `a=1` is the visitor's own "Allow autoplay" setting and `r=0` their "Straighten tilted boxes"
+  // one, passed by the main site. They are unsigned on purpose: they only change what this
+  // visitor's own browser loads, plays and shows.
+  const viewer = { allowAutoplay: url.searchParams.get("a") === "1", straightenBoxes: url.searchParams.get("r") === "0" };
   const doc = renderProfileDocument(compiled, data, { mediaOrigin, script, viewer });
   return new Response(doc, {
     headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin, script), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },
@@ -160,6 +166,26 @@ function placeholder(row: ProfileRow): string {
 h1{margin:0;padding:4px 8px;background:#6699cc;color:#fff;font-size:16px}
 p{margin:0;padding:12px}</style></head>
 <body><div class="box"><h1>${name}</h1><p>${name} hasn't decorated this profile yet.</p></div></body></html>`;
+}
+
+/* ---------------------------------------------------------------- photos */
+
+const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+
+/**
+ * A member's uploaded photo. The address is unguessable (128 random bits) and only handed out on
+ * members-only pages. Deleted photos stop working at once: nothing is kept in Cloudflare's cache.
+ */
+async function photoFile(env: ContentEnv, name: string): Promise<Response> {
+  const obj = env.PHOTOS ? await env.PHOTOS.get(`photos/${name}`) : null;
+  const type = obj?.httpMetadata?.contentType ?? "";
+  if (!obj || !PHOTO_TYPES.has(type)) {
+    await obj?.body.cancel().catch(() => {});
+    return plain(404, "Not found");
+  }
+  return new Response(obj.body, {
+    headers: { ...MEDIA_HEADERS, "Content-Type": type, "Content-Length": String(obj.size), ETag: obj.etag, "Cache-Control": "private, max-age=3600" },
+  });
 }
 
 /* ---------------------------------------------------------------- media proxy */

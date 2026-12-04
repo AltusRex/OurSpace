@@ -278,3 +278,16 @@ describe("HTML snippet (My HTML components) attack corpus", () => {
     expect(body.match(/id="u-custom"/g)).toHaveLength(1);
   });
 });
+
+describe("telling the member what was removed", () => {
+  it("names stripped elements and attributes instead of saying nothing was removed", async () => {
+    const { compiled } = await build({ version: 1, containers: [{ id: "me", type: "header", props: { extraHtml: `<p onclick="x">a</p><script>alert(1)</script><img src="https://pics.test/a.png" onerror="alert(1)">` } }] });
+    const msg = compiled.diagnostics.map((d) => d.message).join("\n");
+    expect(msg).toMatch(/isn't allowed and was removed: script elements; onclick, onerror attributes/);
+    expect(msg).not.toMatch(/[<>]/);
+  });
+  it("stays quiet for allowed markup, including <blink>", async () => {
+    const { compiled } = await build({ version: 1, containers: [{ id: "me", type: "header", props: { extraHtml: `<blink>hi</blink><p class="x" title="t">a</p><a href="https://example.test/">l</a>` } }] });
+    expect(compiled.diagnostics.filter((d) => /isn't allowed/.test(d.message))).toEqual([]);
+  });
+});

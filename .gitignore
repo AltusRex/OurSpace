@@ -5,3 +5,4 @@ scratch
 .dev.vars
 server/site/public
 server/content/public
+.live-check

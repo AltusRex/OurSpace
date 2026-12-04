@@ -1,0 +1,89 @@
+name: Live attack check
+
+# Runs the HTML and CSS attack corpora against the LIVE testbed (scripts/live-attack-check.mjs):
+# a throwaway account saves every attack through the real editor endpoint, then the served
+# profile, its headers and a real Chromium are checked. Runs after every successful deploy, and
+# by hand from the Actions tab.
+#
+# The one-time invite is written straight into D1 with the Deploy workflow's Cloudflare token
+# (no admin account involved, no inviter, so no friendship rows). The account deletes itself at
+# the end; the cleanup step below also removes the invite, any leftover test account and the
+# reserved-domain (.test) link stats the attacks add, even if the check crashed.
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: live-attack-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: ${{ vars.D1_DATABASE_ID != '' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    env:
+      WRANGLER: npx --yes wrangler@4.171.0
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      SITE_ORIGIN: ${{ vars.SITE_ORIGIN }}
+      CONTENT_ORIGIN: ${{ vars.CONTENT_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Browser for the in-page checks
+        run: |
+          npm install --no-save playwright@1.65.2
+          npx playwright install --with-deps chromium
+
+      - name: Point wrangler at the live database
+        run: |
+          [[ "$D1_DATABASE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "::error::D1_DATABASE_ID doesn't look like a D1 database ID"; exit 1; }
+          sed -i "s/00000000-0000-0000-0000-000000000000/$D1_DATABASE_ID/" server/site/wrangler.toml
+
+      - name: One-time invite
+        id: invite
+        run: |
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          hash=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
+          now=$(date +%s)
+          $WRANGLER d1 execute ourspace --remote -c server/site/wrangler.toml --command \
+            "INSERT INTO invites (token_hash, created_by, note, created_at, expires_at) VALUES ('$hash', NULL, 'live attack check (automatic)', $now, $((now + 1800)))" > /dev/null
+          echo "LIVE_TEST_INVITE=$token" >> "$GITHUB_ENV"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Run the attack corpora against the live site
+        run: npm run live-check -- "$RUNNER_TEMP/live-attack-report.md"
+
+      - name: Clean up test data
+        if: always() && steps.invite.outputs.hash != ''
+        env:
+          HASH: ${{ steps.invite.outputs.hash }}
+        run: |
+          # The account normally deleted itself; this catches a crashed run. Test usernames are
+          # atk_ plus 12 hex digits and the display name is fixed, so no real member can match.
+          $WRANGLER d1 execute ourspace --remote -c server/site/wrangler.toml --command \
+            "DELETE FROM users WHERE username GLOB 'atk_[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]' AND display_name = 'Attack test (temporary)';
+             DELETE FROM invites WHERE token_hash = '$HASH';
+             DELETE FROM link_stats WHERE domain GLOB '*.test' OR domain = 'test';" > /dev/null
+          echo "Test account, invite and .test link stats removed."
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-attack-report
+          path: ${{ runner.temp }}/live-attack-report.md
+          if-no-files-found: ignore

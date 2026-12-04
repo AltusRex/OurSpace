@@ -145,6 +145,22 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`. Run it by hand from
   Actions → Testbed report → Run workflow.
 
+## Editor diagnostics and UX signals
+
+Migration `0009_editor_diagnostics.sql` adds anonymous daily groups for editor errors and
+workflow outcomes. `/admin/diagnostics` shows error class, build commit, bundle position and
+HTTP status when available, plus readiness, save, import and draft-restoration counts and
+coarse duration buckets. The listener is best effort, first-party and limited to 10 distinct
+errors and 100 UX events per editor page; the server caps daily totals at 1,000 errors and
+5,000 UX events. Requests require a signed-in session and same-origin POST. No raw messages,
+stack strings, member content or identifiers are accepted. Reports are private to admins;
+the existing public weekly report does not export them. Seven UTC days are retained on access.
+Review low completion and slow workflows as hypotheses, not matched sessions or proof of
+confusion. Offline failures, a signed-out session, or an editor bundle that never loads may
+prevent any report. Cloudflare Worker logs remain a separate source for server exceptions.
+The site Worker also records caught server exceptions as anonymous error-class and fixed-route
+groups; if D1 is unavailable or the Worker is terminated, this cannot persist the error.
+
 ## Profile scripts (Lua)
 
 - **What runs where.** A profile's Lua script runs in a Web Worker inside the sandboxed profile

@@ -4,6 +4,7 @@
  * server, which compiles it again with the real hooks (link checker, media proxy) and stores it.
  * Built by scripts/build-editor.mjs into server/site/public/static/editor.js.
  */
+import { reportDiagnostic, reportUX } from "./diagnostics.js";
 import { compileLayout, type CompileOptions } from "../../../src/compile.js";
 import { hasScripts, renderProfileDocument } from "../../../src/render.js";
 import { EMBED_PROVIDERS } from "../../../src/containers.js";
@@ -32,6 +33,9 @@ interface ProfileApi {
   data: ProfileData;
   photos?: { ref: string; url: string; caption: string }[];
 }
+
+const editorStarted = performance.now();
+reportUX("ux-editor-start");
 
 /** The member's own uploaded photos: `media:photo-<id>` -> its address, filled in on load. */
 const PHOTO_URLS: Record<string, string> = {};
@@ -150,7 +154,7 @@ store.on((layout, source: Source) => {
     try {
       if (dirty()) localStorage.setItem(draftKey(), JSON.stringify(toLayoutFile(layout)));
       else localStorage.removeItem(draftKey());
-    } catch {}
+    } catch (e) { reportDiagnostic("draft-storage", e); }
   }
   showSaveState();
   if (runningScript && source !== "script") stopScript();
@@ -198,7 +202,10 @@ async function runScript() {
   status.textContent = "Running your script. Edits pause it; press Stop to go back to editing.";
 }
 
-runBtn.addEventListener("click", () => (runningScript ? stopScript() : runScript()));
+runBtn.addEventListener("click", () => {
+  if (runningScript) stopScript();
+  else void runScript().catch(e => { reportDiagnostic("script-preview", e); status.textContent = "Couldn't run the script preview."; });
+});
 window.addEventListener("message", (e) => {
   if (e.source !== runFrame.contentWindow || e.data?.type !== "ourspace:score") return;
   status.textContent = `Your script sent a score of ${Number(e.data.score)}. Scores from the preview aren't saved.`;
@@ -220,6 +227,7 @@ async function run() {
     const n = compiled.diagnostics.length;
     status.textContent = `Preview in ${Math.round(performance.now() - t0)} ms · ${n ? `${n} thing${n === 1 ? "" : "s"} removed or changed` : "nothing removed"}`;
   } catch (e) {
+    reportDiagnostic("preview", e);
     status.textContent = `Error: ${(e as Error).message}`;
   }
 }
@@ -296,13 +304,24 @@ fileInput.addEventListener("change", async () => {
   const f = fileInput.files?.[0];
   fileInput.value = "";
   if (!f) return;
-  showCheck(await checkLayout(await f.text(), compileOpts), "Open it", (layout) => {
+  reportUX("ux-import-start");
+  const started = performance.now();
+  const report = await checkLayout(await f.text(), compileOpts);
+  reportUX(report.ok ? "ux-import-valid" : "ux-import-invalid", performance.now() - started);
+  showCheck(report, "Open it", (layout) => {
     editor.select(null);
     store.set(layout, "file");
+    reportUX("ux-import-applied");
   });
 });
 
+let lastSaveFailed = false;
 async function save() {
+  if (saveBtn.disabled) return;
+  const started = performance.now();
+  reportUX("ux-save-start");
+  if (lastSaveFailed) reportUX("ux-save-retry");
+  let published = false;
   saveBtn.disabled = true;
   showSaveState("Saving… (checking links and files)");
   try {
@@ -314,23 +333,35 @@ async function save() {
     });
     const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; diagnostics?: Diagnostic[] };
     if (res.status === 401) {
+      lastSaveFailed = true;
+      reportDiagnostic("save-http", undefined, 401);
+      reportUX("ux-save-failed", performance.now() - started);
       showSaveState("You've been signed out. Sign in again in another tab, then save.");
       return;
     }
     if (!res.ok || !body.ok) {
+      lastSaveFailed = true;
+      reportDiagnostic("save-http", undefined, res.status >= 400 ? res.status : 0);
+      reportUX("ux-save-failed", performance.now() - started);
       showSaveState(`Not saved: ${body.error ?? `the server said ${res.status}`}`);
       return;
     }
+    published = true;
+    lastSaveFailed = false;
     savedJson = JSON.stringify(store.layout);
+    reportUX("ux-save-success", performance.now() - started);
     try {
       localStorage.removeItem(draftKey());
     } catch {}
     const diags = body.diagnostics ?? [];
+    if (diags.length) reportUX("ux-save-warnings");
     showSaveState(`Saved at ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
     showMessages(diags, diags.length ? "Saved. When your profile was published, these things were removed or changed:" : "Saved. Your profile is live.");
     if (diags.length) $<HTMLButtonElement>("tab-msg").click();
-  } catch {
-    showSaveState("Not saved: couldn't reach OurSpace. Check your connection and try again.");
+  } catch (e) {
+    reportDiagnostic(published ? "preview" : "save-network", e);
+    if (!published) { lastSaveFailed = true; reportUX("ux-save-failed", performance.now() - started); }
+    showSaveState(published ? "Saved, but couldn't refresh the editor." : "Not saved: couldn't reach OurSpace. Check your connection and try again.");
   } finally {
     saveBtn.disabled = false;
   }
@@ -408,9 +439,11 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   let api: ProfileApi;
   try {
     const res = await fetch("/api/profile", { credentials: "same-origin" });
-    if (!res.ok) throw new Error(String(res.status));
+    if (!res.ok) { reportDiagnostic("load", undefined, res.status >= 400 ? res.status : 0); throw new Error(String(res.status)); }
     api = (await res.json()) as ProfileApi;
-  } catch {
+  } catch (e) {
+    reportDiagnostic("load", e);
+    reportUX("ux-editor-failed", performance.now() - editorStarted);
     status.textContent = "Couldn't load your profile. Reload the page to try again.";
     return;
   }
@@ -425,6 +458,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   savedJson = api.layout ? JSON.stringify(start) : "";
   store.reset(start, "init");
   ready = true;
+  reportUX("ux-editor-ready", performance.now() - editorStarted);
   showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a template or start editing, then Save");
   editor.setActive(true);
 
@@ -442,8 +476,10 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
       }
     })();
     if (report.ok && report.layout && JSON.stringify(report.layout) !== savedJson) {
+      reportUX("ux-draft-offered");
       showCheck({ ...report, headline: `You have unsaved changes from ${savedAt}. Restore them? (Nothing is published until you save.)` }, "Restore", (layout) => {
         store.set(layout, "file");
+        reportUX("ux-draft-restored");
       });
     }
   }

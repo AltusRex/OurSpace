@@ -50,11 +50,12 @@ const ROUTES: [RegExp, string][] = [
   [/^\/scores\/clear$/, ""],
   [/^\/invites\/revoke$/, ""],
   [/^\/api\/profile$/, ""],
+  [/^\/api\/boxes(?:\/\d+\/delete)?$/, "/api/boxes"],
 ];
 
 /** A route pattern with names and tokens taken out, or "other". Static files aren't counted. */
 export function routeLabel(path: string): string | null {
-  if (path.startsWith("/static/") || path === "/robots.txt" || path === "/favicon.ico") return null;
+  if (path.startsWith("/static/") || path === "/robots.txt" || path === "/favicon.ico" || path === "/api/editor-diagnostics") return null;
   for (const [re, label] of ROUTES) {
     const m = re.exec(path);
     if (m) return label === "" ? path : label.replace("$1", m[1] ?? "");

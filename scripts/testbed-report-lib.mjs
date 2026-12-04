@@ -63,10 +63,11 @@ export function flags(week, prev, members) {
   const errors5 = week.filter((r) => r.name.startsWith("status:5xx "));
   for (const r of errors5) out.push(`Server errors: ${r.count} on \`${r.name.slice(11)}\`. Check the Worker logs.`);
 
-  for (const r of week.filter((r) => /^(view|post):/.test(r.name))) {
-    const route = r.name.slice(r.name.indexOf(":") + 1);
+  const routes = new Set(week.filter(r => /^(view|post):/.test(r.name)).map(r => r.name.slice(r.name.indexOf(":") + 1)));
+  for (const route of routes) {
+    const views = get(week, `view:${route}`), posts = get(week, `post:${route}`), requests = views + posts;
     const failed = sumWhere(week, (n) => n === `status:4xx ${route}` || n === `status:404 ${route}`);
-    if (r.count >= 10 && failed / r.count > 0.2 && route !== "other") out.push(`${pct(failed, r.count)}% of ${r.name.startsWith("post") ? "form posts to" : "visits to"} \`${route}\` failed (${failed} of ${r.count}). People may be hitting a confusing error.`);
+    if (requests >= 10 && failed / requests > 0.2 && route !== "other") out.push(`${pct(failed, requests)}% of ${views && posts ? "requests to" : posts ? "form posts to" : "visits to"} \`${route}\` failed (${failed} of ${requests}). People may be hitting a confusing error.`);
   }
 
   const comments = get(week, "event:comment"), hustle = get(week, "event:comment-hustle");

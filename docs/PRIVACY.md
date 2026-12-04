@@ -40,6 +40,15 @@ below).
 were blocked by the hustle filter", by page type and never by person. We also count, per day, which
 web domains are linked, clicked and blocked. None of this is tied to your account.
 
+**Editor diagnostics.** During the testbed we also count editor failures and workflow outcomes
+such as loading, saving, imports and draft restoration. Reports contain a fixed event category,
+error class, software build, numeric location in OurSpace's editor code, HTTP status or coarse
+elapsed-time bucket. They do not include error messages, full stacks, profile contents, URLs,
+account identifiers, device fingerprints or individual activity trails. These anonymous daily
+groups are visible only to admins, limited in volume and pruned to seven UTC days whenever
+reports are received or the diagnostics page is opened. They are not posted to GitHub.
+Caught server exceptions are counted by error class and broad route category, never raw URLs.
+
 ## Photos and other media
 
 Pictures, fonts and songs in a profile are loaded through OurSpace, so the sites they come from

@@ -304,9 +304,9 @@ ${panel("Invites", inviteTable(invites, now, "/admin/invites/revoke", true))}
 ${panel(
   "Last 7 days",
   stats.length
-    ? html`<p class="muted">Daily counters only, no per-person tracking. The weekly report on GitHub flags anything unusual.</p>
+    ? html`<p class="muted">Daily counters only, no per-person tracking. The weekly report on GitHub flags anything unusual.</p><p><a href="/admin/diagnostics">Editor diagnostics and UX signals</a></p>
 <table><thead><tr><th>What</th><th>Count</th></tr></thead><tbody>${stats.map((r) => html`<tr><td><code>${r.name}</code></td><td>${r.count}</td></tr>`)}</tbody></table>`
-    : html`<p class="muted">Nothing counted yet.</p>`,
+    : html`<p class="muted">Nothing counted yet.</p><p><a href="/admin/diagnostics">Editor diagnostics and UX signals</a></p>`,
 )}`,
   );
 }

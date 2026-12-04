@@ -309,9 +309,10 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
       { key: "id", label: "Link or id (paste the address or the Share/Embed code)", kind: "text", maxLength: 600, default: "" },
       { key: "label", label: "Button text", kind: "text", maxLength: 80, default: "Click to play" },
       { key: "open", label: "Show the player when the profile loads (contacts the site on every visit)", kind: "boolean", default: false },
+      { key: "autoplay", label: "Play when the profile loads, for visitors who allow autoplay", kind: "boolean", default: false },
     ],
     frameOrigins: (p) => (p.src ? [EMBED_PROVIDERS[p.provider].origin] : []),
-    render: (p) => {
+    render: (p, { viewer }) => {
       if (!p.src) return `<p class="empty">Nothing to play yet.</p>`;
       const prov = EMBED_PROVIDERS[p.provider];
       // Closed <details> + loading=lazy: the third-party frame is not fetched until the visitor
@@ -321,11 +322,15 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
       // The owner can ask for the player to show from the start ("open"). Then the frame loads with
       // the page (so the provider is contacted on every visit) and never gets the autoplay flag:
       // there was no click, so nothing plays until the visitor presses the player's own button.
-      const open = yes(p.open);
-      const src = !open && prov.autoplay ? prov.autoplay(p.src) : p.src;
+      // "Play on load" needs both sides: the owner turned it on for this box, and the visitor turned
+      // on "Allow autoplay" in their settings. Then the player opens, loads right away and gets the
+      // autoplay flag; the browser still decides whether sound may start without a click.
+      const autoplay = yes(p.autoplay) && viewer.allowAutoplay === true && !!prov.autoplay;
+      const open = yes(p.open) || autoplay;
+      const src = (autoplay || !open) && prov.autoplay ? prov.autoplay(p.src) : p.src;
       return `<details class="embed-gate"${open ? " open" : ""}><summary class="play-button">${esc(p.label || "Click to play")}</summary><iframe class="embed-frame" src="${esc(
         src,
-      )}" height="${prov.height}" loading="lazy" referrerpolicy="${prov.referrer ?? "no-referrer"}" allow="encrypted-media; picture-in-picture; fullscreen; autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title="${esc(prov.label)} player"></iframe></details>`;
+      )}" height="${prov.height}" loading="${autoplay ? "eager" : "lazy"}" referrerpolicy="${prov.referrer ?? "no-referrer"}" allow="encrypted-media; picture-in-picture; fullscreen; autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title="${esc(prov.label)} player"></iframe></details>`;
     },
   },
 

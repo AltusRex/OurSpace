@@ -205,6 +205,15 @@ ${authenticatorFields(newSecretB32, user.username)}
   "narrow",
 )}
 ${panel(
+  "Autoplay",
+  html`<form method="post" action="/settings/autoplay">
+<label class="check"><input type="checkbox" name="allow_autoplay"${user.allow_autoplay ? html` checked` : ""}> Let profiles play music and videos when I visit</label>
+<p class="hint">Only boxes their owner set to play on load start by themselves. Your browser still has the last word on sound: when it says no, the player just waits for you to press play. Firefox and Safari let you allow autoplay for this site in their site settings (the icon left of the address). Chrome and Edge decide for themselves and say yes more often the more you use the site. Phones usually say no.</p>
+<button type="submit">Save</button>
+</form>`,
+  "narrow",
+)}
+${panel(
   "Sessions",
   html`<p>Signed in on a computer you don't use any more? This signs you out on every device, including this one.</p>
 <form method="post" action="/settings/signout-all"><button class="secondary" type="submit">Sign out everywhere</button></form>`,

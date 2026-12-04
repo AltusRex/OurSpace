@@ -68,7 +68,14 @@ export interface EmbedProvider {
    * never the profile's path, and only once a visitor clicks play.
    */
   referrer?: "no-referrer" | "strict-origin";
+  /**
+   * Adds the provider's own autoplay flag to a built player URL. The frame only loads when the
+   * visitor clicks the play button, so this makes that one click start the music too.
+   */
+  autoplay?: (url: string) => string;
 }
+
+const addParam = (url: string, param: string) => `${url}${url.includes("?") ? "&" : "?"}${param}`;
 
 const YT_VIDEO = /^[A-Za-z0-9_-]{11}$/;
 const YT_LIST = /^(PL|OL|UU|FL|RD|LL|OLAK5uy_)[A-Za-z0-9_-]{8,64}$/;
@@ -82,6 +89,7 @@ export const EMBED_PROVIDERS: Record<string, EmbedProvider> = {
     url: (k, id) => (k === "playlist" ? `https://www.youtube-nocookie.com/embed/videoseries?list=${id}` : `https://www.youtube-nocookie.com/embed/${id}`),
     height: 280,
     referrer: "strict-origin",
+    autoplay: (u) => addParam(u, "autoplay=1"),
   },
   vimeo: {
     label: "Vimeo",
@@ -89,6 +97,7 @@ export const EMBED_PROVIDERS: Record<string, EmbedProvider> = {
     origin: "https://player.vimeo.com",
     url: (_k, id) => `https://player.vimeo.com/video/${id}?dnt=1`,
     height: 280,
+    autoplay: (u) => addParam(u, "autoplay=1"),
   },
   spotify: {
     label: "Spotify",
@@ -103,6 +112,7 @@ export const EMBED_PROVIDERS: Record<string, EmbedProvider> = {
     origin: "https://w.soundcloud.com",
     url: (k, id) => `https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/${k === "playlist" ? "playlists" : "tracks"}/${id}`,
     height: 166,
+    autoplay: (u) => addParam(u, "auto_play=true"),
   },
   bandcamp: {
     label: "Bandcamp",
@@ -305,11 +315,12 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
       const prov = EMBED_PROVIDERS[p.provider];
       // Closed <details> + loading=lazy: the third-party frame is not fetched until the visitor
       // opens it, so nobody contacts YouTube & co. just by viewing a profile. No script needed.
+      // That click is also the visitor's go-ahead, so the player starts playing as soon as it opens
+      // (the provider's autoplay flag plus allow="autoplay" for this one frame).
+      const src = prov.autoplay ? prov.autoplay(p.src) : p.src;
       return `<details class="embed-gate"><summary class="play-button">${esc(p.label || "Click to play")}</summary><iframe class="embed-frame" src="${esc(
-        p.src,
-      )}" height="${prov.height}" loading="lazy" referrerpolicy="${prov.referrer ?? "no-referrer"}" allow="encrypted-media; picture-in-picture; fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title="${esc(
-        prov.label,
-      )} player"></iframe></details>`;
+        src,
+      )}" height="${prov.height}" loading="lazy" referrerpolicy="${prov.referrer ?? "no-referrer"}" allow="encrypted-media; picture-in-picture; fullscreen; autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title="${esc(prov.label)} player"></iframe></details>`;
     },
   },
 

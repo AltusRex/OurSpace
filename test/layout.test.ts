@@ -38,7 +38,7 @@ describe("compileLayout + render: classic raw-CSS profile", async () => {
   });
   it("loads embeds only on click, from an allowlisted origin", () => {
     expect(html).toContain('<details class="embed-gate">');
-    expect(html).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
+    expect(html).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"');
     expect(compiled.frameOrigins).toEqual(["https://www.youtube-nocookie.com"]);
     expect(contentSecurityPolicy(compiled, MEDIA)).toContain("frame-src https://www.youtube-nocookie.com");
     expect(contentSecurityPolicy(compiled, MEDIA)).toContain("script-src 'none'");

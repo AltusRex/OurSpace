@@ -2,7 +2,7 @@ import { compileLayout, type CompileOptions } from "../src/compile.js";
 import { renderProfileDocument } from "../src/render.js";
 import type { Hooks } from "../src/hooks.js";
 import type { Layout, ProfileData } from "../src/model.js";
-import { PRESETS } from "./presets.js";
+import { PRESETS, withName } from "./presets.js";
 import { Editor } from "./editor.js";
 import { Viewport, type ViewMode } from "./viewport.js";
 import { Store, type Source } from "./store.js";
@@ -95,7 +95,7 @@ for (const [key, p] of Object.entries(PRESETS)) {
   presetSel.append(o);
 }
 
-const store = new Store(structuredClone(PRESETS.free.layout));
+const store = new Store(withName(structuredClone(PRESETS.free.layout), data.user.name));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
 setupScriptTab(store, editor);
 setupMyBoxes(store, editor, localLibrary());
@@ -206,7 +206,7 @@ boxesBox.addEventListener("input", () => {
 autoplay.addEventListener("change", () => schedule(0));
 presetSel.addEventListener("change", () => {
   editor.select(null);
-  store.set(structuredClone(PRESETS[presetSel.value].layout), "file");
+  store.set(withName(structuredClone(PRESETS[presetSel.value].layout), data.user.name), "file");
 });
 undoBtn.addEventListener("click", () => store.undo());
 redoBtn.addEventListener("click", () => store.redo());
@@ -296,6 +296,6 @@ function showCheck(report: CheckReport, open: (l: Layout) => void) {
     }
   }
   presetSel.value = "free";
-  store.reset(structuredClone(PRESETS.free.layout), "init");
+  store.reset(withName(structuredClone(PRESETS.free.layout), data.user.name), "init");
   editor.setActive(true);
 })();

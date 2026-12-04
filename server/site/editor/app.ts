@@ -20,6 +20,9 @@ import { checkLayout, downloadLayout, type CheckReport } from "../../../playgrou
 import { UPLOADS } from "../../../playground/samples.js";
 import { DEFAULT_BLOCKED_DOMAINS, hostBlocked } from "../../shared/links.js";
 import { STICKER_LABELS } from "../../shared/stickers.js";
+import { checkSyntax } from "../../../src/script/engine.js";
+import { DEFAULT_SCRIPT_LIMITS } from "../../../src/script/limits.js";
+import { setupScriptTab } from "../../../playground/script-tab.js";
 
 interface ProfileApi {
   username: string;
@@ -105,6 +108,7 @@ let savedJson = "";
 let ready = false;
 
 const store = new Store(livePreset(structuredClone(PRESETS.free.layout)));
+setupScriptTab(store, { checkSyntax });
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
 const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
@@ -124,7 +128,7 @@ function showSaveState(text?: string) {
 }
 
 function boxesJson(l: Layout) {
-  const { css: _css, ...rest } = l;
+  const { css: _css, script: _script, ...rest } = l;
   return JSON.stringify(rest, null, 2);
 }
 
@@ -142,7 +146,55 @@ store.on((layout, source: Source) => {
     } catch {}
   }
   showSaveState();
-  schedule(source === "css" || source === "boxes" || source === "inspector" ? 200 : 0);
+  if (runningScript && source !== "script") stopScript();
+  schedule(source === "css" || source === "script" || source === "boxes" || source === "inspector" ? 200 : 0);
+});
+
+/* ---------------------------------------------------------------- script preview */
+
+// The normal preview can't run scripts (the editor reads it, so it shares this page's origin).
+// Run swaps in a separate opaque-origin frame that runs the script the way visitors will see it.
+const CONTENT = document.body.dataset.contentOrigin ?? "";
+const runBtn = $<HTMLButtonElement>("script-run");
+const runFrame = $<HTMLIFrameElement>("script-preview");
+const frameWrap = $("frame-wrap");
+let runningScript = false;
+
+function stopScript() {
+  runningScript = false;
+  runFrame.srcdoc = "";
+  runFrame.hidden = true;
+  frameWrap.hidden = false;
+  $("frame-outer").classList.remove("running");
+  runBtn.textContent = "\u25B6 Run in preview";
+  editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
+}
+
+async function runScript() {
+  if (!CONTENT) return;
+  const compiled = await compileLayout(store.layout, compileOpts);
+  if (!compiled.script) {
+    status.textContent = "There's no script to run yet. Pick a starter in the Script tab.";
+    return;
+  }
+  const runtimeUrl = `${CONTENT}/rt/lua-runtime.js`;
+  const doc = forPreview(
+    renderProfileDocument(compiled, data, { mediaOrigin: PREVIEW, viewer: { allowAutoplay: autoplay.checked }, script: { runtimeUrl, limits: DEFAULT_SCRIPT_LIMITS } }),
+  ).replace(/(<meta http-equiv="Content-Security-Policy" content=")([^"]*)"/, (_m, a: string, b: string) => `${a}${b}; script-src ${runtimeUrl}; worker-src blob:"`);
+  runningScript = true;
+  editor.setActive(false);
+  frameWrap.hidden = true;
+  $("frame-outer").classList.add("running");
+  runFrame.hidden = false;
+  runFrame.srcdoc = doc;
+  runBtn.textContent = "\u25A0 Stop";
+  status.textContent = "Running your script. Edits pause it; press Stop to go back to editing.";
+}
+
+runBtn.addEventListener("click", () => (runningScript ? stopScript() : runScript()));
+window.addEventListener("message", (e) => {
+  if (e.source !== runFrame.contentWindow || e.data?.type !== "ourspace:score") return;
+  status.textContent = `Your script sent a score of ${Number(e.data.score)}. Scores from the preview aren't saved.`;
 });
 
 let seq = 0;
@@ -214,7 +266,7 @@ boxesBox.addEventListener("input", () => {
   try {
     const parsed = JSON.parse(boxesBox.value);
     boxesBox.classList.remove("bad");
-    store.set({ ...parsed, css: store.layout.css }, "boxes", "boxes-typing");
+    store.set({ ...parsed, css: store.layout.css, script: store.layout.script }, "boxes", "boxes-typing");
   } catch (e) {
     boxesBox.classList.add("bad");
     status.textContent = `Boxes: ${(e as Error).message}`;

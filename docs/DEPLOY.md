@@ -121,3 +121,26 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
 - **Setup.** Nothing new: the workflow reuses the `production` environment's
   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`. Run it by hand from
   Actions → Testbed report → Run workflow.
+
+## Profile scripts (Lua)
+
+- **What runs where.** A profile's Lua script runs in a Web Worker inside the sandboxed profile
+  frame, on Fengari (Lua 5.3 in plain JavaScript, no `eval`). The content Worker serves the
+  runtime at `/rt/lua-runtime.js`; `server/content/wrangler.toml` builds it before every deploy
+  (`npm run build:runtime`, output in `server/content/public/`, not committed).
+- **What a script can't do.** No network (`connect-src 'none'`), no cookies or storage (the
+  frame keeps its opaque origin unless the profile also has an embed), no `load`/`require`, and
+  no access to the visitor. It can only move, change and listen to its own profile's boxes,
+  and every command is checked again in the frame. Each callback has an instruction budget,
+  strings are capped at 1 MB, and a script that keeps failing is paused with a note.
+- **`--@interactable`.** A script with this comment line waits for the visitor to press Play.
+  Scripts also wait for Play when the visitor prefers reduced motion.
+- **High scores.** `scores.submit(n)` goes frame → profile page → `POST /u/<name>/scores` as
+  the signed-in visitor. Each visitor keeps their best score per profile, under their display
+  name. Owners clear their board from the editor's Script tab.
+- **Limits are settings.** /admin → Settings changes them live, with safe ranges: scripts on
+  or off for the whole site, friends needed to unlock scripting (0 = everyone; admins and
+  inviters always can), script size, steps per callback, errors before pausing, timers,
+  flashes per second, and score submissions per hour.
+- **Setup.** Migration `0004` adds the `scores` and `site_settings` tables; the deploy workflow
+  applies it. Nothing else to configure.

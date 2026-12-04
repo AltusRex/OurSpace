@@ -27,6 +27,14 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
     )
     .bind(owner.id)
     .all<{ username: string; display_name: string; body: string; created_at: number }>();
+  const scores = await db
+    .prepare(
+      `SELECT u.username, u.display_name, s.score FROM scores s JOIN users u ON u.id = s.user_id
+       WHERE s.profile_id = ? ORDER BY s.score DESC, s.updated_at LIMIT 25`,
+    )
+    .bind(owner.id)
+    .all<{ username: string; display_name: string; score: number }>()
+    .catch(() => ({ results: [] as { username: string; display_name: string; score: number }[] }));
   return {
     user: { name: owner.display_name, headline: owner.headline || undefined, mood: owner.mood || undefined },
     friends: friends.results.map((f) => ({ name: f.display_name, url: `${site}/u/${f.username}` })),
@@ -36,6 +44,7 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
       date: new Date(c.created_at * 1000).toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }),
       text: c.body,
     })),
+    scores: scores.results.map((r) => ({ name: r.display_name, url: `${site}/u/${r.username}`, score: r.score })),
     actions: [
       { label: "Add to Friends", url: `${site}/friends/add/${owner.username}` },
       { label: "Send Message", url: `${site}/messages/${owner.username}` },

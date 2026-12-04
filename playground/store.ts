@@ -1,7 +1,7 @@
 /** The playground's single source of truth: the Layout, with undo/redo. */
 import type { ContainerInstance, Layout } from "../src/model.js";
 
-export type Source = "init" | "css" | "boxes" | "design" | "inspector" | "history" | "file";
+export type Source = "init" | "css" | "script" | "boxes" | "design" | "inspector" | "history" | "file";
 type Listener = (layout: Layout, source: Source) => void;
 
 export class Store {

@@ -1,0 +1,261 @@
+/**
+ * The profile frame's script runtime, loaded by profiles that have a Lua script.
+ *
+ * It starts the script in a Web Worker made from WORKER_SOURCE (bundled in at build time, so no
+ * network is needed), then applies the worker's commands to the profile's own boxes after
+ * checking each one again. It also keeps a watchdog: a worker that stops answering is ended.
+ */
+import { allowFlash, EASE_CSS, isFlash, safeStyle } from "./commands.js";
+import type { BoxBounds, Command } from "./engine.js";
+import { normalizeLimits } from "./limits.js";
+
+declare const WORKER_SOURCE: string;
+
+(() => {
+  const holder = document.getElementById("sc-script");
+  const layout = document.querySelector<HTMLElement>(".sc-layout");
+  if (!holder || !layout) return;
+  const source = holder.getAttribute("data-src") ?? "";
+  let limits = normalizeLimits(null);
+  try {
+    limits = normalizeLimits(JSON.parse(holder.getAttribute("data-limits") ?? "{}"));
+  } catch {}
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const needsPlay = holder.getAttribute("data-interactable") === "1" || calm;
+
+  interface BoxState {
+    el: HTMLElement;
+    homeX: number;
+    homeY: number;
+    x: number;
+    y: number;
+    rot: number;
+    scale: number;
+    moveTime: number;
+    ease: string;
+    fadeTime: number;
+    flashes: number[];
+  }
+  const boxes = new Map<string, BoxState>();
+  const listening = new Set<string>();
+  let worker: Worker | null = null;
+  let lastPong = 0;
+  let lastScore = -Infinity;
+  let mouseQueued = false;
+
+  const origin = () => layout.getBoundingClientRect();
+  const findBox = (name: string): HTMLElement | null => {
+    const el = document.getElementById(`u-${name}`);
+    return el && el.classList.contains("sc-box") && layout.contains(el) ? el : null;
+  };
+  const stateFor = (name: string): BoxState | null => {
+    const known = boxes.get(name);
+    if (known) return known;
+    const el = findBox(name);
+    if (!el) return null;
+    const o = origin();
+    const r = el.getBoundingClientRect();
+    const st: BoxState = { el, homeX: r.left - o.left, homeY: r.top - o.top, x: 0, y: 0, rot: 0, scale: 1, moveTime: 0, ease: "ease", fadeTime: 0, flashes: [] };
+    boxes.set(name, st);
+    return st;
+  };
+  const paint = (st: BoxState) => {
+    st.el.style.transition = `transform ${st.moveTime}s ${st.ease}, opacity ${st.fadeTime}s ease`;
+    st.el.style.transform = `translate(${st.x}px, ${st.y}px) rotate(${st.rot}deg) scale(${st.scale})`;
+  };
+  const allBounds = (): Record<string, BoxBounds> => {
+    const o = origin();
+    const out: Record<string, BoxBounds> = {};
+    layout.querySelectorAll<HTMLElement>(".sc-box[id^='u-']").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      out[el.id.slice(2)] = { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
+    });
+    return out;
+  };
+
+  const pageSize = () => ({ w: layout.scrollWidth, h: layout.scrollHeight });
+
+  function badge(text: string) {
+    let b = document.getElementById("sc-script-badge");
+    if (!b) {
+      b = document.createElement("div");
+      b.id = "sc-script-badge";
+      b.setAttribute("role", "status");
+      b.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:2147483647;max-width:90vw;background:#fff8d6;color:#000;border:1px solid #c90;padding:4px 8px;font:12px/1.4 Verdana,sans-serif";
+      document.body.appendChild(b);
+    }
+    b.textContent = text;
+  }
+
+  function renderBoard(list: { name: string; score: number }[]) {
+    document.querySelectorAll(".sc-t-high-scores ol.high-scores").forEach((ol) => {
+      const max = Number(ol.getAttribute("data-count")) || 10;
+      ol.replaceChildren(
+        ...list.slice(0, max).map((row) => {
+          const li = document.createElement("li");
+          const name = document.createElement("span");
+          name.className = "who";
+          name.textContent = String(row.name);
+          const score = document.createElement("span");
+          score.className = "score";
+          score.textContent = String(row.score);
+          li.append(name, " ", score);
+          return li;
+        }),
+      );
+      ol.closest(".content")?.querySelector(".empty")?.remove();
+    });
+  }
+
+  function apply(cmd: Command) {
+    if (cmd.op === "log") {
+      console.log("[profile script]", cmd.text);
+      return;
+    }
+    if (cmd.op === "score") {
+      const now = performance.now();
+      if (now - lastScore < limits.scoreInterval * 1000) return;
+      lastScore = now;
+      window.parent.postMessage({ type: "ourspace:score", score: cmd.n }, "*");
+      return;
+    }
+    if (cmd.op === "keys") {
+      if (!listening.has("\0keys")) {
+        listening.add("\0keys");
+        document.addEventListener("keydown", (e) => {
+          if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
+          worker?.postMessage({ t: "key", key: e.key });
+        });
+      }
+      return;
+    }
+    const st = stateFor(cmd.box);
+    if (!st) return;
+    if (isFlash(cmd) && !allowFlash(st.flashes, performance.now(), limits.flashesPerSecond)) return;
+    switch (cmd.op) {
+      case "move":
+      case "nudge":
+        st.x = cmd.op === "move" ? cmd.x - st.homeX : st.x + cmd.x;
+        st.y = cmd.op === "move" ? cmd.y - st.homeY : st.y + cmd.y;
+        st.moveTime = cmd.time;
+        st.ease = EASE_CSS[cmd.ease] ?? "ease";
+        paint(st);
+        break;
+      case "spin":
+        st.rot = cmd.deg;
+        st.moveTime = cmd.time;
+        paint(st);
+        break;
+      case "scale":
+        st.scale = cmd.n;
+        st.moveTime = cmd.time;
+        paint(st);
+        break;
+      case "show":
+      case "hide":
+        st.el.style.visibility = cmd.op === "hide" ? "hidden" : "";
+        break;
+      case "fade":
+        st.fadeTime = cmd.time;
+        paint(st);
+        st.el.style.opacity = String(cmd.to);
+        break;
+      case "text": {
+        const target = st.el.querySelector<HTMLElement>(":scope > .content") ?? st.el;
+        target.textContent = cmd.text;
+        break;
+      }
+      case "image":
+        st.el.querySelectorAll<HTMLElement>("img").forEach((img, i) => (img.style.display = i === cmd.n - 1 ? "" : "none"));
+        break;
+      case "style": {
+        const v = safeStyle(cmd.prop, cmd.value);
+        if (v !== null) st.el.style.setProperty(cmd.prop.trim().toLowerCase(), v);
+        break;
+      }
+      case "listen": {
+        const key = `${cmd.box}\0${cmd.event}`;
+        if (listening.has(key)) break;
+        listening.add(key);
+        const dom = cmd.event === "click" ? "click" : cmd.event === "hover" ? "mouseenter" : "mouseleave";
+        st.el.addEventListener(dom, () => worker?.postMessage({ t: "event", box: cmd.box, ev: cmd.event }));
+        if (cmd.event === "click") st.el.style.cursor = st.el.style.cursor || "pointer";
+        break;
+      }
+    }
+  }
+
+  function stop(reason: string) {
+    worker?.terminate();
+    worker = null;
+    badge(`Profile script paused: ${reason}`);
+  }
+
+  function start() {
+    try {
+      worker = new Worker(URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" })));
+    } catch {
+      badge("This browser couldn't start the profile script.");
+      return;
+    }
+    lastPong = performance.now();
+    worker.onmessage = (e) => {
+      const m = e.data ?? {};
+      if (m.t === "pong") lastPong = performance.now();
+      else if (m.t === "cmds" && Array.isArray(m.cmds)) m.cmds.forEach(apply);
+      else if (m.t === "stopped") stop(String(m.reason ?? "it stopped"));
+    };
+    worker.onerror = () => stop("it hit an error");
+    worker.postMessage({ t: "start", src: source, limits, bounds: allBounds(), page: pageSize() });
+
+    const watchdog = setInterval(() => {
+      if (!worker) return clearInterval(watchdog);
+      if (performance.now() - lastPong > 3000) {
+        clearInterval(watchdog);
+        stop("it stopped responding");
+        return;
+      }
+      worker.postMessage({ t: "ping" });
+    }, 1000);
+
+    layout!.addEventListener("pointermove", (e) => {
+      if (mouseQueued || !worker) return;
+      mouseQueued = true;
+      setTimeout(() => (mouseQueued = false), 33);
+      const o = origin();
+      worker.postMessage({ t: "mouse", x: e.clientX - o.left, y: e.clientY - o.top });
+    });
+    let resize: ReturnType<typeof setTimeout> | undefined;
+    window.addEventListener("resize", () => {
+      clearTimeout(resize);
+      resize = setTimeout(() => worker?.postMessage({ t: "bounds", bounds: allBounds(), page: pageSize() }), 200);
+    });
+  }
+
+  window.addEventListener("message", (e) => {
+    if (e.source !== window.parent) return;
+    const m = e.data;
+    if (m?.type === "ourspace:scores" && Array.isArray(m.list)) {
+      const list = m.list.slice(0, 100).map((r: any) => ({ name: String(r?.name ?? "").slice(0, 60), score: Number(r?.score) || 0 }));
+      renderBoard(list);
+      worker?.postMessage({ t: "scores", list });
+    }
+  });
+
+  if (!needsPlay) {
+    start();
+    return;
+  }
+  const play = document.createElement("button");
+  play.type = "button";
+  play.id = "sc-script-play";
+  play.textContent = "▶ Play";
+  play.setAttribute("aria-label", calm ? "Play the profile's animations" : "Play");
+  play.style.cssText =
+    "position:fixed;right:12px;bottom:12px;z-index:2147483647;font:bold 16px Verdana,sans-serif;padding:8px 18px;background:#f60;color:#fff;border:2px solid #fff;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer";
+  play.addEventListener("click", () => {
+    play.remove();
+    start();
+  });
+  document.body.appendChild(play);
+})();

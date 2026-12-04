@@ -12,6 +12,7 @@ export function siteSecurityHeaders(contentOrigin: string): Record<string, strin
       "style-src 'self'",
       "img-src 'self'",
       `frame-src ${contentOrigin}`,
+      "connect-src 'self'",
       "form-action 'self'",
       "base-uri 'none'",
       "frame-ancestors 'none'",
@@ -33,7 +34,10 @@ export function siteSecurityHeaders(contentOrigin: string): Record<string, strin
 export function editorCsp(contentOrigin: string, embedOrigins: string[]): string {
   return [
     "default-src 'none'",
-    "script-src 'self'",
+    // The script preview (a sandboxed srcdoc frame, which inherits this policy) loads the Lua
+    // runtime from the content origin and starts it in a blob: worker.
+    `script-src 'self' ${contentOrigin}/rt/lua-runtime.js`,
+    "worker-src blob:",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' https: data:",
     "media-src https: data:",

@@ -1,6 +1,6 @@
 {
   "name": "spacecss",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Secure MySpace-style profile customization: a CSS compiler, container registry and sandboxed renderer.",
   "main": "dist/index.js",
   "scripts": {
@@ -8,16 +8,18 @@
     "test": "vitest run",
     "typecheck": "tsc -p . --noEmit && tsc -p tsconfig.server.json",
     "playground": "node scripts/build-playground.mjs",
-    "check": "npm run typecheck && npm test && npm run playground && npm run build:editor",
+    "check": "npm run typecheck && npm test && npm run playground && npm run build:editor && npm run build:runtime",
     "prepare": "node scripts/install-hooks.mjs",
     "dev:db": "npx --yes wrangler@4.171.0 d1 migrations apply ourspace --local -c server/site/wrangler.toml --persist-to .wrangler/state",
     "dev:site": "npx --yes wrangler@4.171.0 dev -c server/site/wrangler.toml --port 8787 --persist-to .wrangler/state",
     "dev:content": "npx --yes wrangler@4.171.0 dev -c server/content/wrangler.toml --port 8788 --inspector-port 9230 --persist-to .wrangler/state",
-    "build:editor": "node scripts/build-editor.mjs"
+    "build:editor": "node scripts/build-editor.mjs",
+    "build:runtime": "node scripts/build-runtime.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {
     "css-tree": "^3.2.1",
+    "fengari": "^0.1.5",
     "qrcode-generator": "^2.0.4",
     "sanitize-html": "^2.18.2"
   },

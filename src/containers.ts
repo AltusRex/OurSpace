@@ -306,6 +306,20 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
     },
   },
 
+  "high-scores": {
+    name: "high-scores",
+    label: "High scores",
+    description: "The best scores from your profile script's game (scores.submit in your script).",
+    defaultTitle: "High Scores",
+    props: [{ key: "count", label: "Scores shown", kind: "number", min: 1, max: 25, default: 10 }],
+    render: (p, { data }) => {
+      const rows = (data.scores ?? []).slice(0, p.count);
+      return `<ol class="high-scores" data-count="${esc(p.count)}">${rows
+        .map((r) => `<li><a class="who" href="${esc(r.url)}" target="_top">${esc(r.name)}</a> <span class="score">${esc(r.score)}</span></li>`)
+        .join("")}</ol>${rows.length ? "" : `<p class="empty">No scores yet. Be the first!</p>`}`;
+    },
+  },
+
   image: {
     name: "image",
     label: "Picture",

@@ -12,7 +12,10 @@ export async function deliverIssue(row, issue, token, fetcher = fetch) {
   const endpoint = "https://api.github.com/repos/" + FEEDBACK_REPO;
   const headers = { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "ourspace-feedback", "X-GitHub-Api-Version": "2022-11-28" };
   const request = async (path, method = "GET", body) => {
-    const response = await fetcher(endpoint + path, { method, headers, ...(body ? {body: JSON.stringify(body)} : {}), redirect: "error", signal: AbortSignal.timeout(8000) });
+    // Cloudflare Workers reject redirect: "error" outright (TypeError before any request is
+    // sent), which silently broke every live push. "manual" works in Workers and Node; a 3xx
+    // then fails the ok check below, so redirects are still never followed.
+    const response = await fetcher(endpoint + path, { method, headers, ...(body ? {body: JSON.stringify(body)} : {}), redirect: "manual", signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error("GitHub feedback HTTP " + response.status);
     return response.json();
   };

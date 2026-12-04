@@ -46,6 +46,9 @@ const BASE_HEADERS = {
 };
 /** Media and art are never documents: no scripts, no framing, sandboxed if opened directly. */
 const MEDIA_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'" };
+/** Uploaded songs: the same, except that the browser's own player may load the file when a
+ * member opens it directly ("Open audio"). Without media-src it shows a dead player. */
+const AUDIO_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'" };
 
 function plain(status: number, text: string): Response {
   return new Response(text, {
@@ -196,10 +199,10 @@ async function audioFile(req: Request, env: ContentEnv, name: string): Promise<R
   const row = await env.DB.prepare("SELECT bytes FROM audio_tracks WHERE object_key = ? AND ready = 1").bind(key).first<{ bytes: number }>();
   if (!row || !env.PHOTOS) return plain(404, "Not found");
   const range = audioRange(req.headers.get("Range"), row.bytes);
-  if (range === false) return new Response(null, { status: 416, headers: { ...MEDIA_HEADERS, "Content-Range": `bytes */${row.bytes}`, "Cache-Control": "no-store" } });
+  if (range === false) return new Response(null, { status: 416, headers: { ...AUDIO_HEADERS, "Content-Range": `bytes */${row.bytes}`, "Cache-Control": "no-store" } });
   const obj = await env.PHOTOS.get(key, range ? { range } : undefined);
   if (!obj || obj.httpMetadata?.contentType !== "audio/mpeg") { await obj?.body.cancel().catch(() => {}); return plain(404, "Not found"); }
-  const headers = { ...MEDIA_HEADERS, "Content-Type": "audio/mpeg", "Content-Length": String(range ? range.length : row.bytes), "Accept-Ranges": "bytes", "Cache-Control": "no-store", ...(range ? { "Content-Range": `bytes ${range.offset}-${range.offset + range.length - 1}/${row.bytes}` } : {}) };
+  const headers = { ...AUDIO_HEADERS, "Content-Type": "audio/mpeg", "Content-Length": String(range ? range.length : row.bytes), "Accept-Ranges": "bytes", "Cache-Control": "no-store", ...(range ? { "Content-Range": `bytes ${range.offset}-${range.offset + range.length - 1}/${row.bytes}` } : {}) };
   return new Response(obj.body, { status: range ? 206 : 200, headers });
 }
 

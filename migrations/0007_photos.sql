@@ -25,6 +25,8 @@ CREATE TABLE photos (
 );
 CREATE INDEX photos_by_user ON photos(user_id, created_at);
 CREATE INDEX photos_by_album ON photos(album_id, created_at);
+-- Admin tracing lists every copy of a picture by its fingerprint.
+CREATE INDEX photos_by_fingerprint ON photos(fingerprint);
 
 CREATE TABLE photo_comments (
   id          INTEGER PRIMARY KEY,

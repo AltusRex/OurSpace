@@ -269,6 +269,37 @@ describe("fingerprints", () => {
     await post(pal, "/settings/delete", { confirm_username: "pal", current_key: await key("pal", "another good password") });
     expect(await get(writer, `/admin/trace?fp=${fingerprint}`)).toContain("account #2, which has since been deleted");
   });
+
+  it("trace from a photo link, a picture address or the file itself, listing every copy", async () => {
+    await upload(pal, [{ name: "a.jpg", bytes: JPEG }]);
+    const original = photoRows()[0];
+    const downloaded = env.PHOTOS.objects.get(original.object_key)!.bytes;
+    await upload(joey, [{ name: "saved.jpg", bytes: downloaded }]);
+    const copy = photoRows()[1];
+
+    for (const q of [`${SITE}/photos/${copy.id}`, `/photos/${copy.id}`, String(copy.id), photoUrlFor(copy.object_key), original.fingerprint.toUpperCase()]) {
+      const traced = await get(writer, `/admin/trace?q=${encodeURIComponent(q)}`);
+      expect(traced, q).toContain(`<code>${original.fingerprint}</code>`);
+      expect(traced, q).toContain('First uploaded by <a href="/u/pal">');
+      expect(traced, q).toContain(`href="/photos/${original.id}"`);
+      expect(traced, q).toContain(`href="/photos/${copy.id}"`);
+      expect(traced, q).toContain("On OurSpace now (2)");
+    }
+    expect(await get(writer, `/admin/trace?q=${encodeURIComponent("/photos/999")}`)).toContain("that photo may have been deleted");
+    expect(await get(writer, `/photos/${copy.id}`)).toContain(`href="/admin/trace?q=${original.fingerprint}"`);
+
+    const traceFile = (cookie: string, bytes: Uint8Array) => {
+      const form = new FormData();
+      form.append("file", new File([bytes as Uint8Array<ArrayBuffer>], "found-online.jpg", { type: "image/jpeg" }));
+      return site.fetch(new Request(SITE + "/admin/trace", { method: "POST", headers: { Cookie: cookie, Origin: SITE }, body: form }), env.siteEnv);
+    };
+    const byFile = await (await traceFile(writer, downloaded)).text();
+    expect(byFile).toContain('First uploaded by <a href="/u/pal">');
+    expect(byFile).toContain("On OurSpace now (2)");
+    expect(await (await traceFile(writer, JPEG)).text()).toContain("has no OurSpace fingerprint");
+    expect((await traceFile(joey, downloaded)).status).toBe(404);
+    expect(env.PHOTOS.objects.size).toBe(2); // the traced file wasn't stored
+  });
 });
 
 describe("deleting an account", () => {

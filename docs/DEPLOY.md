@@ -62,7 +62,8 @@ Uploaded pictures have their location and camera details removed before they're 
 encrypted tag naming the account that first uploaded the picture to OurSpace. Each photo gets its
 own tag, so two photos can't be matched to the same account by comparing them. A re-uploaded
 file keeps its original fingerprint. Admins read it at `/admin/trace`; it's derived from
-`AUTH_SECRET`, one more reason never to change that secret. Deleting an account deletes its
+`AUTH_SECRET`, one more reason never to change that secret. The trace page takes a photo link, a
+picture address, a fingerprint or the picture file itself, and lists every copy still on the site. Deleting an account deletes its
 photo files from R2 too.
 
 ## Running it on your own computer

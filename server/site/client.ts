@@ -195,5 +195,7 @@ figure.photo img{max-width:100%;max-height:75vh;border:1px solid var(--line)}
 figure.photo figcaption{margin-top:6px;font-style:italic}
 .admin-note{margin:8px 0;padding:6px 10px;border:1px dashed var(--accent);font-size:13px}
 .admin-note p{margin:4px 0 0}
+.trace-result{margin-top:10px;padding-top:6px;border-top:1px solid var(--line)}
+.trace-copies{margin:4px 0;padding-left:20px;font-size:13px}
 input[type=file],select{font:inherit;color:var(--ink)}
 `.trim();

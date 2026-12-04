@@ -12,7 +12,7 @@ import { hustleCheck } from "../shared/hustle.js";
 import { findFingerprints, IMAGE_EXT, sniffImage, stripMetadata } from "../shared/images.js";
 import { makeFingerprint, readFingerprint } from "../shared/fingerprint.js";
 import { readForm, redirect } from "../shared/http.js";
-import { deleteObjects, newPhotoKey, photoUrl, type R2Bucket } from "../shared/r2.js";
+import { deleteObjects, newPhotoKey, PHOTO_PATH, photoUrl, type R2Bucket } from "../shared/r2.js";
 import { notFound, page, type Ctx } from "./context.js";
 import { findUser } from "./friends.js";
 import { loadBlocklist } from "./profile-api.js";
@@ -206,7 +206,7 @@ export async function photoPage(ctx: Ctx, me: SessionUser, id: number, error?: s
 <section class="panel"><h1>${owner!.display_name}'s photo</h1><div class="body">
 <figure class="photo"><img src="${src}" alt="${photo.caption || "Photo"}">${photo.caption ? html`<figcaption>${photo.caption}</figcaption>` : ""}</figure>
 <p class="muted">Added ${when(photo.created_at)}${albumTitle ? html` to <a href="/u/${owner!.username}/photos?album=${photo.album_id}">${albumTitle}</a>` : ""}${pic === photo.object_key ? " · Profile picture" : ""}</p>
-${trace ? html`<div class="admin-note"><b>Admin:</b> fingerprint <code>${photo.fingerprint}</code>. ${traceLine(trace)}</div>` : ""}
+${trace ? html`<div class="admin-note"><b>Admin:</b> fingerprint <code>${photo.fingerprint}</code>. ${traceLine(trace)}<p><a href="/admin/trace?q=${photo.fingerprint}">Every copy on OurSpace</a></p></div>` : ""}
 ${
   mine
     ? html`<details><summary>Edit this photo</summary>
@@ -442,19 +442,118 @@ function traceLine(t: Trace): Html {
   return html`<p>First uploaded by <a href="/u/${t.username}"><b>${t.display_name}</b></a> (${t.username}).</p>`;
 }
 
-/** /admin/trace: paste a fingerprint from a photo's EXIF ImageUniqueID (or a GIF comment). */
+const MAX_TRACE_FILE = 2 * MAX_PHOTO_BYTES;
+
+/**
+ * Turns whatever an admin pastes into a fingerprint: the 32 characters themselves, a photo page
+ * link (or just its number), or the picture's own address on the content origin. Returns null
+ * when it's none of those, or the photo isn't (or is no longer) on OurSpace.
+ */
+async function fingerprintFromQuery(ctx: Ctx, raw: string): Promise<string | null> {
+  const q = raw.trim();
+  if (/^[0-9a-fA-F]{32}$/.test(q)) return q.toLowerCase();
+  let path = q;
+  try {
+    if (/^https?:\/\//i.test(q)) path = new URL(q).pathname;
+  } catch {
+    return null;
+  }
+  const byId = /^(?:\/photos\/)?(\d{1,12})\/?$/.exec(path);
+  const byFile = PHOTO_PATH.exec(path);
+  const row = byId
+    ? await ctx.db.prepare("SELECT fingerprint FROM photos WHERE id = ?").bind(Number(byId[1])).first<{ fingerprint: string }>()
+    : byFile
+      ? await ctx.db.prepare("SELECT fingerprint FROM photos WHERE object_key = ?").bind(`photos/${byFile[1]}`).first<{ fingerprint: string }>()
+      : null;
+  return row?.fingerprint || null;
+}
+
+interface Copy {
+  id: number;
+  created_at: number;
+  username: string;
+  display_name: string;
+}
+
+async function copiesOf(db: D1Database, fingerprint: string): Promise<Copy[]> {
+  const rows = await db
+    .prepare(
+      `SELECT p.id, p.created_at, u.username, u.display_name FROM photos p JOIN users u ON u.id = p.user_id
+       WHERE p.fingerprint = ? ORDER BY p.created_at, p.id LIMIT 50`,
+    )
+    .bind(fingerprint)
+    .all<Copy>();
+  return rows.results;
+}
+
+/**
+ * /admin/trace: one box that takes a fingerprint, a photo link or a picture's address, or the
+ * picture file itself (read here and thrown away, never stored). The answer names the first
+ * uploader and lists every copy of that picture still on OurSpace.
+ */
 export async function tracePage(ctx: Ctx, me: SessionUser): Promise<Response> {
-  const fp = (ctx.url.searchParams.get("fp") ?? "").trim().toLowerCase();
-  const result = fp ? await traceFingerprint(ctx, fp) : null;
+  let query = (ctx.url.searchParams.get("q") ?? ctx.url.searchParams.get("fp") ?? "").trim().slice(0, 300);
+  let fp: string | null = null;
+  let problem = "";
+  if (ctx.req.method === "POST") {
+    query = "";
+    const length = Number(ctx.req.headers.get("Content-Length") ?? "0");
+    let file: File | null = null;
+    if (length <= MAX_TRACE_FILE + 64 * 1024 && (ctx.req.headers.get("Content-Type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
+      try {
+        const f = (await ctx.req.formData()).get("file");
+        if (typeof f === "object" && f !== null && "arrayBuffer" in f && (f as File).size > 0) file = f as File;
+      } catch {
+        file = null;
+      }
+    }
+    if (!file || file.size > MAX_TRACE_FILE) problem = "Pick a picture of 16 MB or less.";
+    else {
+      const raw = new Uint8Array(await file.arrayBuffer());
+      const kind = sniffImage(raw);
+      const found = kind ? findFingerprints(raw, kind) : [];
+      const key = (await ctx.keys()).fingerprint;
+      for (const candidate of found.slice(0, 4)) {
+        if ((await readFingerprint(key, candidate)) !== null) {
+          fp = candidate.toLowerCase();
+          break;
+        }
+      }
+      if (!kind) problem = "That file isn't a JPEG, PNG, GIF or WebP picture.";
+      else if (!fp)
+        problem = found.length
+          ? "That picture's fingerprint isn't a real OurSpace one (or it was altered)."
+          : "That picture has no OurSpace fingerprint. It may have been screenshotted, cropped or re-saved by another app, which drops it.";
+    }
+  } else if (query) {
+    fp = await fingerprintFromQuery(ctx, query);
+    if (!fp) problem = "Paste a fingerprint (32 characters), a photo link, or a picture's address. If it's a link, that photo may have been deleted.";
+  }
+  const trace = fp ? await traceFingerprint(ctx, fp) : null;
+  const copies = fp && trace?.state !== "invalid" ? await copiesOf(ctx.db, fp) : [];
+  const result = trace
+    ? html`<div class="trace-result"><p>Fingerprint <code>${fp!}</code></p>${traceLine(trace)}
+${
+  trace.state === "invalid"
+    ? ""
+    : copies.length
+      ? html`<p>On OurSpace now (${copies.length}${copies.length === 50 ? "+" : ""}):</p><ul class="trace-copies">${copies.map(
+          (c) => html`<li><a href="/photos/${c.id}">Photo #${c.id}</a> by <a href="/u/${c.username}">${c.display_name}</a> (${c.username}), ${when(c.created_at)}</li>`,
+        )}</ul>`
+      : html`<p class="muted">No copies of it are on OurSpace any more.</p>`
+}</div>`
+    : "";
   return page(
     layout(
       "Trace a photo",
       me,
       panel(
-        "Trace a photo fingerprint",
-        html`<p>Every photo uploaded to OurSpace carries a fingerprint: 32 characters in its EXIF <code>ImageUniqueID</code> (next to Software "OurSpace fingerprint"), or in a GIF's comment. It names the account that first uploaded the picture here, and only this page can read it.</p>
-<form method="get" action="/admin/trace"><label for="fp">Fingerprint</label><input type="text" id="fp" name="fp" value="${fp}" maxlength="64" autocomplete="off" spellcheck="false" required><button type="submit">Trace</button></form>
-${result ? traceLine(result) : ""}`,
+        "Trace a photo",
+        html`<p>Every photo uploaded to OurSpace carries its own fingerprint naming the account that first uploaded it. Only this page can read it.</p>
+<form method="get" action="/admin/trace"><label for="q">Photo link, picture address or fingerprint</label><input type="text" id="q" name="q" value="${query}" maxlength="300" autocomplete="off" spellcheck="false" required><button type="submit">Trace</button></form>
+<form method="post" action="/admin/trace" enctype="multipart/form-data"><label for="trace-file">Or pick the picture file</label><input type="file" id="trace-file" name="file" accept="image/jpeg,image/png,image/gif,image/webp" required><button type="submit">Trace file</button></form>
+<p class="muted">A file is read here and thrown away; it's never stored.</p>
+${problem ? html`<p class="error">${problem}</p>` : ""}${result}`,
         "narrow",
       ),
     ),

@@ -164,6 +164,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/friends/respond") return requireUser(ctx, (u) => friends.respond(ctx, u));
     if (path === "/friends/remove") return requireUser(ctx, (u) => friends.cancelOrRemove(ctx, u));
     if (path === "/friends/top8") return requireUser(ctx, (u) => friends.saveTop8(ctx, u));
+    if (path === "/admin/trace") return requireAdmin(ctx, (u) => photos.tracePage(ctx, u));
     if (path === "/admin/invites") return requireAdmin(ctx, (u) => createInvite(ctx, u));
     if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
     if (path === "/admin/inviter") return requireAdmin(ctx, () => invites.setInviter(ctx));

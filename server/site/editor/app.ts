@@ -12,7 +12,7 @@ import type { Diagnostic } from "../../../src/diagnostics.js";
 import type { Layout, ProfileData } from "../../../src/model.js";
 import { readLayoutFile, toLayoutFile } from "../../../src/layoutfile.js";
 import { SPACECSS_VERSION } from "../../../src/version.js";
-import { PRESETS } from "../../../playground/presets.js";
+import { PRESETS, withName } from "../../../playground/presets.js";
 import { Editor, MEDIA_PICKER, STARTERS } from "../../../playground/editor.js";
 import { Viewport, type ViewMode } from "../../../playground/viewport.js";
 import { Store, type Source } from "../../../playground/store.js";
@@ -42,8 +42,9 @@ STARTERS["music-player"] = { ...STARTERS["music-player"], props: { track: "", so
 STARTERS.image = { ...STARTERS.image, props: { src: "media:stars", alt: "" } };
 
 /** Templates use the playground's pretend song; there's no such file here. */
+/** A template ready for this member: no sample song file, and their display name filled in. */
 function livePreset(layout: Layout): Layout {
-  return JSON.parse(JSON.stringify(layout).replace(/"media:song"/g, '""'));
+  return withName(JSON.parse(JSON.stringify(layout).replace(/"media:song"/g, '""')), data.user.name);
 }
 
 const hooks: Hooks = {

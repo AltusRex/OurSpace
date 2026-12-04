@@ -208,7 +208,7 @@ ${panel(
   "Autoplay",
   html`<form method="post" action="/settings/autoplay">
 <label class="check"><input type="checkbox" name="allow_autoplay"${user.allow_autoplay ? html` checked` : ""}> Let profiles play music and videos when I visit</label>
-<p class="hint">Only boxes their owner set to play on load start by themselves. Your browser has the last word on sound: if it blocks sound on this site, the player waits for you to press play. To allow it, open this site's settings in your browser (the icon left of the address) and allow sound or autoplay.</p>
+<p class="hint">Only boxes their owner set to play on load start by themselves. Your browser still has the last word on sound: when it says no, the player just waits for you to press play. Firefox and Safari let you allow autoplay for this site in their site settings (the icon left of the address). Chrome and Edge decide for themselves and say yes more often the more you use the site. Phones usually say no.</p>
 <button type="submit">Save</button>
 </form>`,
   "narrow",

@@ -116,7 +116,7 @@ describe("feedback", () => {
   });
 
   it("pushes stored feedback immediately without identity information",async()=>{
-    env.siteEnv.GITHUB_FEEDBACK_TOKEN="test-token";
+    env.siteEnv.FEEDBACK_PUSH_TOKEN="test-token";
     let calls=0;
     env.siteEnv.FETCH=async(url,init)=>{
       calls++;expect(url).toBe("https://api.github.com/repos/AltusRex/OurSpace/issues");
@@ -131,7 +131,7 @@ describe("feedback", () => {
     expect(q("SELECT issue_url FROM feedback")).toEqual([{issue_url:"https://github.com/AltusRex/OurSpace/issues/99"}]);
   });
   it("keeps failed pushes queued for recovery",async()=>{
-    env.siteEnv.GITHUB_FEEDBACK_TOKEN="test-token";
+    env.siteEnv.FEEDBACK_PUSH_TOKEN="test-token";
     env.siteEnv.FETCH=async()=>new Response("unavailable",{status:503});
     expect((await send({kind:"idea",body:"Try later"})).status).toBe(303);
     expect(q("SELECT exported_at, issue_url, export_claimed_at IS NOT NULL AS claimed FROM feedback")).toEqual([{exported_at:null,issue_url:null,claimed:1}]);

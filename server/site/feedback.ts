@@ -81,7 +81,7 @@ export async function feedbackPost(ctx: Ctx, u: SessionUser): Promise<Response> 
   if ((recent?.n ?? 0) >= FEEDBACK_PER_HOUR) return feedbackPage(ctx, u, from, { error: "That's a lot of feedback for one hour. Thank you! Try again a bit later.", draft: body, kind }, 429);
   const key = crypto.randomUUID().replace(/-/g, "");
   const saved = await ctx.db.prepare("INSERT INTO feedback (user_id, kind, body, page, created_at, export_key) VALUES (?, ?, ?, ?, ?, ?)").bind(u.id, kind, body, from, ctx.now, key).run();
-  if (ctx.env.GITHUB_FEEDBACK_TOKEN) {
+  if (ctx.env.FEEDBACK_PUSH_TOKEN) {
     const delivery = pushFeedback(ctx, saved.meta.last_row_id, key).catch(() => { console.warn("Feedback delivery deferred to recovery workflow"); });
     if (ctx.waitUntil) ctx.waitUntil(delivery); else await delivery;
   }
@@ -94,6 +94,6 @@ async function pushFeedback(ctx: Ctx, id: number, key: string): Promise<void> {
   const row = await ctx.db.prepare("UPDATE feedback SET export_claimed_at = ? WHERE id = ? AND export_key = ? AND exported_at IS NULL AND export_claimed_at IS NULL RETURNING kind, body, page, created_at, export_key")
     .bind(ctx.now,id,key).first<{kind:string;body:string;page:string;created_at:number;export_key:string}>();
   if (!row) return;
-  const url = await deliverIssue({...row,retry:false},feedbackIssue(row),ctx.env.GITHUB_FEEDBACK_TOKEN!,ctx.env.FETCH ?? ((url,init)=>fetch(url,init)));
+  const url = await deliverIssue({...row,retry:false},feedbackIssue(row),ctx.env.FEEDBACK_PUSH_TOKEN!,ctx.env.FETCH ?? ((url,init)=>fetch(url,init)));
   await ctx.db.prepare("UPDATE feedback SET exported_at = ?, issue_url = ? WHERE id = ? AND export_key = ? AND exported_at IS NULL").bind(ctx.now,url,id,key).run();
 }

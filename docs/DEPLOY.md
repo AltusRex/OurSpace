@@ -135,7 +135,7 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   page: up to 3 unused links at a time, 10 every 30 days, each lasting at most 7 days. Turning
   it off deletes their unused links.
 - **Feedback.** Every page has a Feedback link. Notes are stored in D1, and
-  `GITHUB_FEEDBACK_TOKEN` enables immediate background posting as public GitHub issues.
+  `FEEDBACK_PUSH_TOKEN` enables immediate background posting as public GitHub issues.
   The recovery workflow runs every 30 minutes (subject to GitHub scheduling delays).
   Migration 0011 adds a random delivery key and expiring claim; retries look for the
   marker on existing issues before posting. The member's name is not included.
@@ -151,7 +151,7 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
 
 Create a fine-grained GitHub personal access token limited to AltusRex/OurSpace with
 repository Issues read/write permission. Add it as the **production** Actions environment
-secret `GITHUB_FEEDBACK_TOKEN` (not a variable). The next deployment installs it only on
+secret `FEEDBACK_PUSH_TOKEN` (not a variable). The next deployment installs it only on
 the site Worker. Without it, the D1 outbox and scheduled recovery still work. Never commit
 the token or include it in logs. The existing feedback workflow uses its ephemeral
 GITHUB_TOKEN, not this new credential.

@@ -27,4 +27,13 @@ describe("feedback recovery",()=>{
     });
     expect(found).toBe(url);expect(calls).toEqual(["GET","POST"]);
   });
+  it("uses a redirect mode Cloudflare Workers accept, and refuses to follow redirects",async()=>{
+    const modes:string[]=[];
+    await expect(deliverIssue({...row,retry:false},issue,"token",async(_url,init)=>{
+      modes.push(String(init.redirect));
+      return new Response(null,{status:302,headers:{Location:"https://example.com/"}});
+    })).rejects.toThrow("HTTP 302");
+    // workerd throws on "error"; only "follow" and "manual" are valid there.
+    expect(modes).toEqual(["manual"]);
+  });
 });

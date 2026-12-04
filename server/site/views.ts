@@ -215,6 +215,15 @@ ${panel(
 </form>`,
   "narrow",
 )}
+${panel(
+  "Accessibility",
+  html`<form method="post" action="/settings/accessibility">
+<label class="check"><input type="checkbox" name="straighten_boxes"${user.straighten_boxes ? html` checked` : ""}> Straighten tilted boxes</label>
+<p class="hint">Profiles can turn their boxes at an angle. Tick this to see every box straight, which is easier to read. Phones always show boxes straight.</p>
+<button type="submit">Save</button>
+</form>`,
+  "narrow",
+)}
 ${extra}
 ${panel(
   "Sessions",

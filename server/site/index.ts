@@ -137,6 +137,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/settings/password") return requireUser(ctx, (u) => changePassword(ctx, u));
     if (path === "/settings/authenticator") return requireUser(ctx, (u) => changeAuthenticator(ctx, u));
     if (path === "/settings/autoplay") return requireUser(ctx, (u) => changeAutoplay(ctx, u));
+    if (path === "/settings/accessibility") return requireUser(ctx, (u) => changeAccessibility(ctx, u));
     if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
     if (path === "/api/profile") return ctx.user ? profilePost(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/api/boxes") return ctx.user ? savedBoxes.save(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
@@ -446,6 +447,15 @@ async function changeAutoplay(ctx: Ctx, u: SessionUser): Promise<Response> {
   return page(await settingsHtml(ctx, updated, base32Encode(newTotpSecret()), { ok: on ? "Autoplay is on. Profiles can start their music when you visit." : "Autoplay is off. Nothing plays until you press play." }));
 }
 
+async function changeAccessibility(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return formError(await settingsHtml(ctx, u, base32Encode(newTotpSecret()), { error: "That form didn't come through. Try again." }));
+  const on = form.get("straighten_boxes") === "on" ? 1 : 0;
+  await ctx.db.prepare("UPDATE users SET straighten_boxes = ? WHERE id = ?").bind(on, u.id).run();
+  const updated = { ...u, straighten_boxes: on };
+  return page(await settingsHtml(ctx, updated, base32Encode(newTotpSecret()), { ok: on ? "Tilted boxes now show straight on every profile." : "Profiles show their boxes tilted the way their owners set them." }));
+}
+
 async function settingsHtml(ctx: Ctx, u: SessionUser, newSecretB32: string, msg: views.SettingsMessages = {}): Promise<Html> {
   const privacy = await safety.loadPrivacy(ctx.db, u.id);
   return views.settingsPage(u, newSecretB32, msg, safety.settingsPanels(u, privacy, ctx.url.searchParams.get("saved") === "comments"));
@@ -537,8 +547,8 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   // Same wording as a missing profile, so a block isn't announced.
   if (blocked === "blocked-me") return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
   const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
-  // `a=1` passes the visitor's own "Allow autoplay" setting to the profile frame.
-  const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}${u.allow_autoplay ? "&a=1" : ""}`;
+  // `a=1` and `r=0` pass the visitor's own "Allow autoplay" and "Straighten tilted boxes" settings.
+  const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}${u.allow_autoplay ? "&a=1" : ""}${u.straighten_boxes ? "&r=0" : ""}`;
   let frameOrigins: string[] = [];
   let hasScript = false;
   try {

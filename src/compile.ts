@@ -181,6 +181,11 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       if (decls.length) cssParts.push(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}{${decls.join(";")}}`);
     }
 
+    // Tilt, in any layout mode. The CSS rotate property (not transform) so a script's moves
+    // and spins add to it instead of replacing it.
+    const rot = clampInt(c.rotate ?? (canvas.mode === "free" && !parentIsGroup ? (c.placement as any)?.rotate : 0) ?? 0, -180, 180, 0);
+    if (rot) cssParts.push(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}{rotate:${rot}deg}`);
+
     // Placement.
     let column: CompiledContainer["column"];
     const pl = c.placement as any;
@@ -198,11 +203,10 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       const h = clampInt(f.h, MIN_FREE_SIZE, MAX_FREE_HEIGHT, 200);
       const y = clampInt(f.y, 0, MAX_FREE_TOP, 0);
       const z = clampInt(f.z ?? 0, 0, 100, 0);
-      const rot = clampInt(f.rotate ?? 0, -180, 180, 0);
       freeCursor = Math.max(freeCursor, y + h + 16);
       freeBoxes.push({ id: c.id, x, y });
       cssParts.push(
-        `.${ROOT_CLASS} #${ID_PREFIX}${c.id}{left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z}${rot ? `;transform:rotate(${rot}deg)` : ""}}`,
+        `.${ROOT_CLASS} #${ID_PREFIX}${c.id}{left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z}}`,
       );
     } else if (canvas.mode === "classic" && !parentIsGroup) {
       column = pl?.column === "right" || pl?.column === "full" ? pl.column : "left";

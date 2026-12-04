@@ -131,9 +131,10 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
   const compiled = JSON.parse(row.compiled_json) as CompiledProfile;
   const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), hasScripts(compiled) ? loadSettings(env.DB) : null]);
   const script = settings?.scriptingEnabled ? { runtimeUrl: `${mediaOrigin}${RUNTIME_PATH}`, limits: settings.scriptLimits } : null;
-  // `a=1` is the visitor's own "Allow autoplay" setting, passed by the main site. It is unsigned on
-  // purpose: it only changes what this visitor's own browser loads and plays.
-  const viewer = { allowAutoplay: url.searchParams.get("a") === "1" };
+  // `a=1` is the visitor's own "Allow autoplay" setting and `r=0` their "Straighten tilted boxes"
+  // one, passed by the main site. They are unsigned on purpose: they only change what this
+  // visitor's own browser loads, plays and shows.
+  const viewer = { allowAutoplay: url.searchParams.get("a") === "1", straightenBoxes: url.searchParams.get("r") === "0" };
   const doc = renderProfileDocument(compiled, data, { mediaOrigin, script, viewer });
   return new Response(doc, {
     headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin, script), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },

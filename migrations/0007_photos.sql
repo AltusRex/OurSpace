@@ -18,6 +18,9 @@ CREATE TABLE photos (
   content_type  TEXT    NOT NULL,
   bytes         INTEGER NOT NULL,
   caption       TEXT    NOT NULL DEFAULT '',
+  -- The fingerprint written into the file (server/shared/fingerprint.ts): it names the account that
+  -- first uploaded this picture to OurSpace, which may be someone else if it was re-uploaded.
+  fingerprint   TEXT    NOT NULL DEFAULT '',
   created_at    INTEGER NOT NULL
 );
 CREATE INDEX photos_by_user ON photos(user_id, created_at);

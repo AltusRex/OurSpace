@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exifOrientation, sniffImage, stripMetadata } from "../server/shared/images.js";
+import { crc32, exifOrientation, findFingerprints, sniffImage, stripMetadata } from "../server/shared/images.js";
 
 const bytes = (...parts: (number[] | string | Uint8Array)[]) =>
   new Uint8Array(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : [...p])));
@@ -101,5 +101,67 @@ describe("stripping PNG and WebP metadata", () => {
     expect(has(out, "xmp!!")).toBe(false);
     expect(out[20] & 0x0c).toBe(0);
     expect(out[4] | (out[5] << 8)).toBe(out.length - 8);
+  });
+});
+
+describe("fingerprints in files", () => {
+  const FP = "0123456789abcdef0123456789abcdef";
+  const OTHER = "fedcba9876543210fedcba9876543210";
+
+  it("JPEG: carries the fingerprint and keeps the orientation, with the old EXIF gone", () => {
+    const out = stripMetadata(jpegWithExif(6), "image/jpeg", FP)!;
+    expect(has(out, "GPS")).toBe(false);
+    expect(has(out, "OurSpace fingerprint")).toBe(true);
+    expect(findFingerprints(out, "image/jpeg")).toEqual([FP]);
+    const at = Buffer.from(out).indexOf(Buffer.from("Exif\0\0", "latin1"));
+    expect(exifOrientation(out.subarray(at, at + 200))).toBe(6);
+    // Cleaning it again with another fingerprint replaces, never stacks.
+    expect(findFingerprints(stripMetadata(out, "image/jpeg", OTHER)!, "image/jpeg")).toEqual([OTHER]);
+  });
+
+  it("PNG: an eXIf chunk with a valid CRC, right after IHDR", () => {
+    const chunk = (type: string, d: number[]) => [(d.length >>> 24) & 0xff, (d.length >> 16) & 0xff, (d.length >> 8) & 0xff, d.length & 0xff, ...bytes(type), ...d, 0, 0, 0, 0];
+    const png = bytes([0x89], "PNG\r\n\x1a\n", chunk("IHDR", new Array(13).fill(0)), chunk("IDAT", [1, 2, 3]), chunk("IEND", []));
+    const out = stripMetadata(png, "image/png", FP)!;
+    expect(findFingerprints(out, "image/png")).toEqual([FP]);
+    const at = 8 + 12 + 13; // after the signature and IHDR
+    expect(String.fromCharCode(...out.subarray(at + 4, at + 8))).toBe("eXIf");
+    const len = (out[at] << 24) | (out[at + 1] << 16) | (out[at + 2] << 8) | out[at + 3];
+    const crc = Buffer.from(out.subarray(at + 8 + len, at + 12 + len)).readUInt32BE(0);
+    expect(crc).toBe(crc32(out.subarray(at + 4, at + 8 + len)));
+  });
+
+  it("WebP: turns a simple lossless file into the extended format with an EXIF chunk", () => {
+    // VP8L header: signature 0x2f, then 14-bit width-1 (99), 14-bit height-1 (49), alpha bit set.
+    const bits = 99 | (49 << 14) | (1 << 28);
+    const vp8l = [0x2f, bits & 0xff, (bits >> 8) & 0xff, (bits >> 16) & 0xff, bits >>> 24, 0, 0, 0];
+    const body = [...bytes("VP8L"), vp8l.length, 0, 0, 0, ...vp8l];
+    const webp = bytes("RIFF", [body.length + 4, 0, 0, 0], "WEBP", body);
+    const out = stripMetadata(webp, "image/webp", FP)!;
+    expect(String.fromCharCode(...out.subarray(12, 16))).toBe("VP8X");
+    expect(out[20] & 0x08).toBe(0x08); // EXIF flag
+    expect(out[20] & 0x10).toBe(0x10); // alpha flag carried over
+    expect(out[24] | (out[25] << 8)).toBe(99);
+    expect(out[27] | (out[28] << 8)).toBe(49);
+    expect(out[4] | (out[5] << 8)).toBe(out.length - 8);
+    expect(findFingerprints(out, "image/webp")).toEqual([FP]);
+  });
+
+  it("GIF: drops comments and XMP, and adds the fingerprint as a comment", () => {
+    const gif = bytes(
+      "GIF89a",
+      [1, 0, 1, 0, 0x80, 0, 0], // 1x1, global color table of 2 colors
+      [0, 0, 0, 255, 255, 255],
+      [0x21, 0xfe, 8], "home: 42", [0],
+      [0x21, 0xff, 11], "XMP DataXMP", [4], "gps!", [0],
+      [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x4c, 0x01, 0],
+      [0x3b],
+    );
+    const out = stripMetadata(gif, "image/gif", FP)!;
+    expect(has(out, "home: 42")).toBe(false);
+    expect(has(out, "gps!")).toBe(false);
+    expect(findFingerprints(out, "image/gif")).toEqual([FP]);
+    expect(out[out.length - 1]).toBe(0x3b);
+    expect(stripMetadata(gif.subarray(0, gif.length - 6), "image/gif")).toBeNull();
   });
 });

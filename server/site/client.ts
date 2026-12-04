@@ -193,5 +193,7 @@ img.album-cover{width:28px;height:28px}
 figure.photo{margin:0;text-align:center}
 figure.photo img{max-width:100%;max-height:75vh;border:1px solid var(--line)}
 figure.photo figcaption{margin-top:6px;font-style:italic}
+.admin-note{margin:8px 0;padding:6px 10px;border:1px dashed var(--accent);font-size:13px}
+.admin-note p{margin:4px 0 0}
 input[type=file],select{font:inherit;color:var(--ink)}
 `.trim();

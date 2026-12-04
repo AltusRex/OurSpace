@@ -1,6 +1,9 @@
 /** Batch 2: photo uploads, albums, photo comments and profile pictures. */
 import { beforeEach, describe, expect, it } from "vitest";
 import site from "../../server/site/index.js";
+import { deriveKeys } from "../../server/shared/crypto.js";
+import { makeFingerprint, readFingerprint } from "../../server/shared/fingerprint.js";
+import { findFingerprints } from "../../server/shared/images.js";
 import { BOOT, call, CONTENT, fetchContent, inviteLink, join, key, makeEnv, saveLayout, SITE, type Env } from "./harness.js";
 
 let env: Env;
@@ -29,7 +32,17 @@ async function upload(cookie: string, files: { name: string; bytes: Uint8Array; 
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   return site.fetch(new Request(SITE + "/photos/upload", { method: "POST", headers: { Cookie: cookie, Origin: SITE }, body: form }), env2.siteEnv);
 }
-const photoRows = () => db().prepare("SELECT id, user_id, album_id, object_key, content_type, caption FROM photos ORDER BY id").all() as { id: number; user_id: number; album_id: number | null; object_key: string; content_type: string; caption: string }[];
+const photoRows = () =>
+  db().prepare("SELECT id, user_id, album_id, object_key, content_type, caption, fingerprint FROM photos ORDER BY id").all() as {
+    id: number;
+    user_id: number;
+    album_id: number | null;
+    object_key: string;
+    content_type: string;
+    caption: string;
+    fingerprint: string;
+  }[];
+const fpKey = async () => (await deriveKeys(env.siteEnv.AUTH_SECRET)).fingerprint;
 const photoUrlFor = (objectKey: string) => `${CONTENT}/p/${objectKey.slice("photos/".length)}`;
 
 describe("uploading", () => {
@@ -205,6 +218,55 @@ describe("photo comments", () => {
     expect((await call(env, "GET", `/photos/${id()}`, { cookie: joey })).status).toBe(404);
     expect((await call(env, "GET", "/u/writer/photos", { cookie: joey })).status).toBe(404);
     expect(db().prepare("SELECT COUNT(*) AS n FROM photo_comments").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("fingerprints", () => {
+  const storedFingerprint = (objectKey: string) => findFingerprints(env.PHOTOS.objects.get(objectKey)!.bytes, "image/jpeg");
+
+  it("give every upload by one account the same fingerprint, naming that account", async () => {
+    await upload(pal, [{ name: "a.jpg", bytes: JPEG }, { name: "b.jpg", bytes: JPEG }]);
+    await upload(pal, [{ name: "c.png", bytes: PNG }]);
+    const rows = photoRows();
+    const palFp = await makeFingerprint(await fpKey(), 2);
+    expect(rows.map((r) => r.fingerprint)).toEqual([palFp, palFp, palFp]);
+    expect(storedFingerprint(rows[0].object_key)).toEqual([palFp]);
+    expect(await readFingerprint(await fpKey(), palFp)).toBe(2);
+  });
+
+  it("keep the first uploader's fingerprint when someone re-uploads the same file", async () => {
+    await upload(pal, [{ name: "a.jpg", bytes: JPEG }]);
+    const downloaded = env.PHOTOS.objects.get(photoRows()[0].object_key)!.bytes;
+    await upload(joey, [{ name: "saved-from-pal.jpg", bytes: downloaded }]);
+    const [palsCopy, joeysCopy] = photoRows();
+    expect(joeysCopy.user_id).toBe(3);
+    expect(joeysCopy.fingerprint).toBe(palsCopy.fingerprint);
+    expect(await readFingerprint(await fpKey(), joeysCopy.fingerprint)).toBe(2);
+  });
+
+  it("replace a made-up fingerprint with the uploader's own", async () => {
+    await upload(pal, [{ name: "a.jpg", bytes: JPEG }]);
+    const real = env.PHOTOS.objects.get(photoRows()[0].object_key)!.bytes;
+    const fake = Buffer.from(real);
+    const at = fake.indexOf(Buffer.from(photoRows()[0].fingerprint, "latin1"));
+    fake.write("0123456789abcdef0123456789abcdef", at, "latin1");
+    await upload(joey, [{ name: "forged.jpg", bytes: new Uint8Array(fake) }]);
+    expect(photoRows()[1].fingerprint).toBe(await makeFingerprint(await fpKey(), 3));
+  });
+
+  it("can be traced by admins only", async () => {
+    await upload(pal, [{ name: "a.jpg", bytes: JPEG }]);
+    const { id, fingerprint } = photoRows()[0];
+    const traced = await get(writer, `/admin/trace?fp=${fingerprint}`);
+    expect(traced).toContain("First uploaded by");
+    expect(traced).toContain('href="/u/pal"');
+    expect(await get(writer, "/admin/trace?fp=0123456789abcdef0123456789abcdef")).toContain("an OurSpace fingerprint (or it was altered)");
+    expect((await call(env, "GET", `/admin/trace?fp=${fingerprint}`, { cookie: joey })).status).toBe(404);
+    expect(await get(writer, `/photos/${id}`)).toContain(`fingerprint <code>${fingerprint}</code>`);
+    expect(await get(joey, `/photos/${id}`)).not.toContain(fingerprint);
+
+    await post(pal, "/settings/delete", { confirm_username: "pal", current_key: await key("pal", "another good password") });
+    expect(await get(writer, `/admin/trace?fp=${fingerprint}`)).toContain("account #2, which has since been deleted");
   });
 });
 

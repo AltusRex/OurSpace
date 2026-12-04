@@ -114,6 +114,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
     if (photoPath && !photoPath[2]) return requireUser(ctx, (u) => photos.photoPage(ctx, u, Number(photoPath[1])));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
+    if (path === "/admin/trace") return requireAdmin(ctx, (u) => photos.tracePage(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
     if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u, new URL(env.CONTENT_ORIGIN).origin), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));

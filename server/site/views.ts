@@ -260,6 +260,7 @@ export function adminPage(
     "Admin",
     user,
     html`${errorLine(error)}
+<p><a href="/admin/trace">Trace a photo fingerprint</a>: find who first uploaded a picture.</p>
 ${newLink ? newLinkPanel(newLink) : ""}
 ${panel(
   "Invite someone",

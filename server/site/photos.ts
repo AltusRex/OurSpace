@@ -9,7 +9,8 @@
 import type { D1Database } from "../shared/d1.js";
 import { html, type Html } from "../shared/html.js";
 import { hustleCheck } from "../shared/hustle.js";
-import { IMAGE_EXT, sniffImage, stripMetadata } from "../shared/images.js";
+import { findFingerprints, IMAGE_EXT, sniffImage, stripMetadata } from "../shared/images.js";
+import { makeFingerprint, readFingerprint } from "../shared/fingerprint.js";
 import { readForm, redirect } from "../shared/http.js";
 import { deleteObjects, newPhotoKey, photoUrl, type R2Bucket } from "../shared/r2.js";
 import { notFound, page, type Ctx } from "./context.js";
@@ -38,6 +39,7 @@ interface PhotoRow {
   album_id: number | null;
   object_key: string;
   caption: string;
+  fingerprint: string;
   created_at: number;
 }
 
@@ -69,7 +71,7 @@ export async function pictureKey(db: D1Database, userId: number): Promise<string
 }
 
 async function loadPhoto(db: D1Database, id: number): Promise<PhotoRow | null> {
-  return db.prepare("SELECT id, user_id, album_id, object_key, caption, created_at FROM photos WHERE id = ?").bind(id).first<PhotoRow>();
+  return db.prepare("SELECT id, user_id, album_id, object_key, caption, fingerprint, created_at FROM photos WHERE id = ?").bind(id).first<PhotoRow>();
 }
 
 async function ownerOf(db: D1Database, id: number) {
@@ -95,7 +97,7 @@ export async function userPhotosPage(ctx: Ctx, me: SessionUser, name: string, ms
       .all<AlbumRow>(),
     ctx.db
       .prepare(
-        `SELECT id, user_id, album_id, object_key, caption, created_at FROM photos WHERE user_id = ?1
+        `SELECT id, user_id, album_id, object_key, caption, fingerprint, created_at FROM photos WHERE user_id = ?1
          AND (?2 IS NULL OR (?2 = 'none' AND album_id IS NULL) OR album_id = ?2)
          ORDER BY created_at DESC, id DESC LIMIT 300`,
       )
@@ -177,6 +179,7 @@ interface PhotoComment {
 
 export async function photoPage(ctx: Ctx, me: SessionUser, id: number, error?: string, draft = "", status = 200): Promise<Response> {
   const photo = await loadPhoto(ctx.db, id);
+  const trace = photo && me.is_admin && photo.fingerprint ? await traceFingerprint(ctx, photo.fingerprint) : null;
   if (!photo) return notFound(ctx, "That photo isn't here any more.");
   if ((await blockState(ctx.db, me.id, photo.user_id)) === "blocked-me") return notFound(ctx, "That photo isn't here any more.");
   const [owner, comments, albums, pic] = await Promise.all([
@@ -203,6 +206,7 @@ export async function photoPage(ctx: Ctx, me: SessionUser, id: number, error?: s
 <section class="panel"><h1>${owner!.display_name}'s photo</h1><div class="body">
 <figure class="photo"><img src="${src}" alt="${photo.caption || "Photo"}">${photo.caption ? html`<figcaption>${photo.caption}</figcaption>` : ""}</figure>
 <p class="muted">Added ${when(photo.created_at)}${albumTitle ? html` to <a href="/u/${owner!.username}/photos?album=${photo.album_id}">${albumTitle}</a>` : ""}${pic === photo.object_key ? " · Profile picture" : ""}</p>
+${trace ? html`<div class="admin-note"><b>Admin:</b> fingerprint <code>${photo.fingerprint}</code>. ${traceLine(trace)}</div>` : ""}
 ${
   mine
     ? html`<details><summary>Edit this photo</summary>
@@ -286,22 +290,33 @@ export async function uploadPost(ctx: Ctx, me: SessionUser): Promise<Response> {
   if ((counts?.total ?? 0) + files.length > MAX_PHOTOS) return fail(`You can keep up to ${MAX_PHOTOS} photos. Delete some to make room.`, 409);
   if ((counts?.today ?? 0) + files.length > UPLOADS_PER_DAY) return fail(`That's a lot of photos for one day (the limit is ${UPLOADS_PER_DAY}). Try again tomorrow.`, 429);
 
-  const ready: { key: string; type: string; bytes: Uint8Array }[] = [];
+  const fpKey = (await ctx.keys()).fingerprint;
+  const own = await makeFingerprint(fpKey, me.id);
+  const ready: { key: string; type: string; bytes: Uint8Array; fingerprint: string }[] = [];
   for (const f of files) {
     if (f.size > MAX_PHOTO_BYTES) return fail(`"${f.name}" is bigger than 8 MB.`, 413);
     const raw = new Uint8Array(await f.arrayBuffer());
     const kind = sniffImage(raw);
     if (!kind) return fail(`"${f.name}" isn't a JPEG, PNG, GIF or WebP picture.`, 415);
-    const clean = stripMetadata(raw, kind);
+    // A picture that already carries a real OurSpace fingerprint keeps it: it names whoever first
+    // uploaded it. Anything else (no fingerprint, or a made-up one) gets the uploader's own.
+    let fingerprint = own;
+    for (const candidate of findFingerprints(raw, kind).slice(0, 4)) {
+      if ((await readFingerprint(fpKey, candidate)) !== null) {
+        fingerprint = candidate;
+        break;
+      }
+    }
+    const clean = stripMetadata(raw, kind, fingerprint);
     if (!clean) return fail(`"${f.name}" looks damaged, so it wasn't saved.`, 415);
-    ready.push({ key: newPhotoKey(IMAGE_EXT[kind]), type: kind, bytes: clean });
+    ready.push({ key: newPhotoKey(IMAGE_EXT[kind]), type: kind, bytes: clean, fingerprint });
   }
   for (const r of ready) await bucket.put(r.key, r.bytes, { httpMetadata: { contentType: r.type } });
   await ctx.db.batch(
     ready.map((r) =>
       ctx.db
-        .prepare("INSERT INTO photos (user_id, album_id, object_key, content_type, bytes, caption, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .bind(me.id, albumId, r.key, r.type, r.bytes.length, caption, ctx.now),
+        .prepare("INSERT INTO photos (user_id, album_id, object_key, content_type, bytes, caption, fingerprint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(me.id, albumId, r.key, r.type, r.bytes.length, caption, r.fingerprint, ctx.now),
     ),
   );
   ctx.track("photo-upload");
@@ -406,6 +421,43 @@ export async function albumRenamePost(ctx: Ctx, me: SessionUser, id: number): Pr
 export async function albumDeletePost(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
   await ctx.db.prepare("DELETE FROM albums WHERE id = ? AND user_id = ?").bind(id, me.id).run();
   return redirect(`/u/${me.username}/photos`);
+}
+
+/* ---------------------------------------------------------------- fingerprints (admins) */
+
+export type Trace = { state: "invalid" } | { state: "deleted"; id: number } | { state: "found"; id: number; username: string; display_name: string };
+
+/** Who a fingerprint names. Only admins ever see the answer. */
+export async function traceFingerprint(ctx: Ctx, hex: string): Promise<Trace> {
+  const id = await readFingerprint((await ctx.keys()).fingerprint, hex);
+  if (id === null) return { state: "invalid" };
+  const user = await ownerOf(ctx.db, id);
+  return user ? { state: "found", ...user } : { state: "deleted", id };
+}
+
+function traceLine(t: Trace): Html {
+  if (t.state === "invalid") return html`<p class="error">That isn't an OurSpace fingerprint (or it was altered).</p>`;
+  if (t.state === "deleted") return html`<p>First uploaded by account #${t.id}, which has since been deleted.</p>`;
+  return html`<p>First uploaded by <a href="/u/${t.username}"><b>${t.display_name}</b></a> (${t.username}).</p>`;
+}
+
+/** /admin/trace: paste a fingerprint from a photo's EXIF ImageUniqueID (or a GIF comment). */
+export async function tracePage(ctx: Ctx, me: SessionUser): Promise<Response> {
+  const fp = (ctx.url.searchParams.get("fp") ?? "").trim().toLowerCase();
+  const result = fp ? await traceFingerprint(ctx, fp) : null;
+  return page(
+    layout(
+      "Trace a photo",
+      me,
+      panel(
+        "Trace a photo fingerprint",
+        html`<p>Every photo uploaded to OurSpace carries a fingerprint: 32 characters in its EXIF <code>ImageUniqueID</code> (next to Software "OurSpace fingerprint"), or in a GIF's comment. It names the account that first uploaded the picture here, and only this page can read it.</p>
+<form method="get" action="/admin/trace"><label for="fp">Fingerprint</label><input type="text" id="fp" name="fp" value="${fp}" maxlength="64" autocomplete="off" spellcheck="false" required><button type="submit">Trace</button></form>
+${result ? traceLine(result) : ""}`,
+        "narrow",
+      ),
+    ),
+  );
 }
 
 /* ---------------------------------------------------------------- account deletion */

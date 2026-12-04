@@ -72,9 +72,11 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   if (method === "GET" && path === "/static/auth.js") return asset(CLIENT_JS, "text/javascript; charset=utf-8");
   if (method === "GET" && /^\/static\/editor\.(js|css)$/.test(path)) {
     if (!env.ASSETS) return new Response("Not built. Run npm run build:editor.", { status: 404 });
-    const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin)));
+    // The editor bundle is rebuilt on every deploy under the same name, so browsers must check
+    // for a new copy each time (a cheap 304 when nothing changed) instead of keeping it an hour.
+    const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin), { headers: req.headers }));
     const headers = new Headers(res.headers);
-    headers.set("Cache-Control", "public, max-age=3600");
+    headers.set("Cache-Control", "no-cache");
     return new Response(res.body, { status: res.status, headers });
   }
   if (method === "GET" && path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8");

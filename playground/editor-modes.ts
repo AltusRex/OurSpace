@@ -1,20 +1,23 @@
 import type { Editor } from "./editor.js";
 import type { Store } from "./store.js";
+import { htmlFields } from "./html-tab.js";
+import { nodeAt, flattenHtml, htmlTree } from "./html-tree.js";
 import { eachBox } from "./store.js";
 import { directCssRange, readVisualCss, type VisualTarget } from "./css-bridge.js";
 
 /** Both modes share the same selection and Store. Only the presentation and gesture tools change. */
-export function setupEditorModes(store: Store, editor: Editor, html: { selectBox(id: string | null): void }, canEdit: () => boolean, beforeDesign = () => {}) {
+export function setupEditorModes(store: Store, editor: Editor, html: { selectBox(id: string | null, inner?: {field:string;path:string}|null): void }, canEdit: () => boolean, beforeModeChange: (design:boolean,tab:string)=>void = () => {}) {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const design = $<HTMLButtonElement>("tab-design"), code = $<HTMLButtonElement>("mode-code");
   const picker = $<HTMLSelectElement>("code-target"), css = $<HTMLTextAreaElement>("css");
   const jump = $<HTMLButtonElement>("css-jump"), add = $<HTMLButtonElement>("css-add-rule");
   const tabs = Array.from($("code-tools").querySelectorAll<HTMLButtonElement>("[role=tab]"));
   let designMode = true, current = tabs[0];
-  const target = (): VisualTarget => editor.selected ? { box: editor.selected } : { page: true };
+  const innerId = () => { const inner=editor.selectedHtml; const f=inner && htmlFields(store.layout,editor.selected).find(f=>f.key===inner.field); const id=f && inner && nodeAt(f.value,inner.path)?.attrs.id; if(!id || !/^[a-z][a-z0-9-]{0,31}$/.test(id)) return null; let count=0; eachBox(store.layout.containers,b=>{if(b.id===id)count++;}); for(const field of htmlFields(store.layout))count+=flattenHtml(htmlTree(field.value)??[]).filter(n=>n.attrs.id===id).length; return count===1?id:null; };
+  const target = (): VisualTarget => editor.selected ? { box: innerId() ?? editor.selected } : { page: true };
   function syncCss() {
     const range = directCssRange(store.layout.css ?? "", target());
-    $("css-target-hint").textContent = editor.selected ? "#" + editor.selected : "Page styles";
+    $("css-target-hint").textContent = editor.selected ? "#" + (innerId() ?? editor.selected) + (editor.selectedHtml && !innerId() ? " (box; give element a unique ID to target its CSS)" : "") : "Page styles";
     jump.disabled = !range;
     add.disabled = !!range || !readVisualCss(store.layout, target()).editable;
   }
@@ -34,9 +37,9 @@ export function setupEditorModes(store: Store, editor: Editor, html: { selectBox
     picker.value = editor.selected ?? "";
     syncCss();
   }
-  function syncSelection(id: string | null) {
+  function syncSelection(id: string | null, inner=editor.selectedHtml) {
     picker.value = id ?? "";
-    html.selectBox(id);
+    html.selectBox(id,inner);
     const script = document.getElementById("script-target") as HTMLSelectElement | null;
     if (script) { script.value = id ?? ""; script.dispatchEvent(new Event("change")); }
     syncCss();
@@ -47,7 +50,7 @@ export function setupEditorModes(store: Store, editor: Editor, html: { selectBox
   jump.addEventListener("click", locate);
   add.addEventListener("click", () => {
     if (add.disabled) return;
-    const selector = editor.selected ? "#" + editor.selected : "body";
+    const selector = editor.selected ? "#" + (innerId() ?? editor.selected) : "body";
     const source = store.layout.css ?? "";
     store.set({ ...store.layout, css: source + (source.trim() ? "\n\n" : "") + selector + " {\n  \n}\n" }, "design");
     locate();
@@ -60,7 +63,7 @@ export function setupEditorModes(store: Store, editor: Editor, html: { selectBox
   function show(isDesign: boolean, tab = current) {
     designMode = isDesign;
     current = tab;
-    if (isDesign) beforeDesign();
+    beforeModeChange(isDesign,tab.id);
     design.setAttribute("aria-pressed", String(isDesign));
     code.setAttribute("aria-pressed", String(!isDesign));
     $("code-tools").hidden = isDesign;

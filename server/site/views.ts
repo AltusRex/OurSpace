@@ -430,10 +430,10 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
         <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
         <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
           <p class="panel-note">Edit HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
-          <label for="html-field">HTML field</label><select id="html-field"></select><div class="script-bar" id="html-tools"></div>
+          <label for="html-field">HTML field</label><select id="html-field"></select><label for="html-node">Element</label><select id="html-node"><option value="">Whole field</option></select><div class="script-bar" id="html-tools"></div>
           <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
           <p id="html-hint" class="panel-note" role="status"></p>
-          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the safe CSS rules. See Messages for removed or changed content.</p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the safe CSS rules. See Checks for removed or changed content.</p>
         </div>
       <div id="pane-script" role="tabpanel" aria-labelledby="tab-script" hidden>
         <div class="script-bar">
@@ -473,7 +473,8 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
     <section class="stage" aria-label="Preview">
       <div class="stage-bar">
         <b>Preview</b>
-        <button type="button" id="edit-design" class="edit-only">Edit boxes</button>
+        <button type="button" id="edit-design" class="edit-only">Design tools</button>
+        <button type="button" id="open-checks" class="edit-only">Checks <span id="stage-check-count" class="badge" hidden></span></button>
         <span id="design-mode-hint" class="edit-only" aria-live="polite">Click a box to edit.</span>
         <div class="views" role="group" aria-label="Preview size">
           <button type="button" data-view="fit" aria-pressed="true" title="Shrink the whole profile to fit">Fit</button>

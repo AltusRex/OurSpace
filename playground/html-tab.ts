@@ -1,9 +1,10 @@
 /** A source editor for the existing HTML-capable box fields, not arbitrary profile document HTML. */
 import { CONTAINER_TYPES } from "../src/containers.js";
 import type { ContainerInstance, Layout } from "../src/model.js";
+import { nodeAt, htmlTree, flattenHtml } from "./html-tree.js";
 import { findBox, type Store } from "./store.js";
 
-interface HtmlField { id: string; key: string; label: string; value: string }
+export interface HtmlField { id: string; key: string; label: string; value: string }
 export function htmlFields(layout: Layout, scope: string | null = null): HtmlField[] {
   const fields: HtmlField[] = [];
   function visit(boxes: ContainerInstance[], depth: number) {
@@ -21,11 +22,13 @@ export function htmlFields(layout: Layout, scope: string | null = null): HtmlFie
   return scope ? fields.filter(f => f.id === scope) : fields;
 }
 
-export function setupHtmlTab(store: Store) {
+export function setupHtmlTab(store: Store, selectElement?: (id:string, inner:{field:string;path:string}|null)=>void) {
   const select = document.getElementById("html-field") as HTMLSelectElement;
   const source = document.getElementById("html-source") as HTMLTextAreaElement;
   const toolbar = document.getElementById("html-tools")!;
   const hint = document.getElementById("html-hint")!;
+  const nodeSelect = document.getElementById("html-node") as HTMLSelectElement;
+  let innerPath: string|null = null;
   let fields: HtmlField[] = [];
   let scope: string | null = null;
   const selected = () => fields[Number(select.value)];
@@ -45,7 +48,14 @@ export function setupHtmlTab(store: Store) {
     if (source.value !== (f?.value ?? "")) source.value = f?.value ?? "";
     hint.textContent = f ? "HTML is sanitized in the preview and again when you save." : scope ? "This stock box has structured settings, not editable HTML. Use CSS, Boxes or Design." : "Add a Custom box or Blurbs in Design to start writing HTML.";
     toolbar.querySelectorAll("button").forEach(b => b.disabled = !f);
+    syncNodes();
   }
+  function syncNodes() {
+    const f=selected(), nodes=f ? flattenHtml(htmlTree(f.value) ?? []) : [];
+    nodeSelect.replaceChildren(new Option("Whole field",""),...nodes.map(n=>new Option("  ".repeat(Math.min(8,n.path.split(".").length-1))+"<"+n.tag+">"+(n.attrs.id?" #"+n.attrs.id:""),n.path)));
+    nodeSelect.disabled=!nodes.length; nodeSelect.value=innerPath ?? "";
+  }
+  nodeSelect.addEventListener("change",()=>{const f=selected(); if(f) {innerPath=nodeSelect.value||null; selectElement?.(f.id,innerPath===null?null:{field:f.key,path:innerPath});}});
   function write() {
     const f = selected();
     if (!f) return;
@@ -54,7 +64,7 @@ export function setupHtmlTab(store: Store) {
       if (hit) (hit.box.props ??= {})[f.key] = source.value;
     }, "html", `html-${f.id}-${f.key}`);
   }
-  select.addEventListener("change", sync);
+  select.addEventListener("change", () => { innerPath=null; sync(); });
   source.addEventListener("input", write);
   for (const [label, open, close] of [["Bold", "<strong>", "</strong>"], ["Italic", "<em>", "</em>"], ["Heading", "<h2>", "</h2>"], ["Paragraph", "<p>", "</p>"], ["List", "<ul><li>", "</li></ul>"], ["Divider", "<hr>", ""], ["Details", "<details><summary>More</summary>", "</details>"]]) {
     const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
@@ -65,7 +75,7 @@ export function setupHtmlTab(store: Store) {
     });
     toolbar.append(b);
   }
-  store.on((_layout, event) => { if (event === "html") { fields = htmlFields(store.layout, scope); } else refresh(); });
+  store.on((_layout, event) => { if (event === "html") { fields = htmlFields(store.layout, scope); innerPath=null; syncNodes(); } else refresh(); });
   refresh();
-  return { selectBox(id: string | null) { scope = id; refresh(); } };
+  return { selectBox(id: string | null, inner?: {field:string;path:string} | null) { scope = id; innerPath=inner?.path??null; refresh(); if (inner) { const i=fields.findIndex(f=>f.key===inner.field); if(i>=0) { select.value=String(i); sync(); const n=nodeAt(source.value,inner.path); if(n) { source.setSelectionRange(n.start,n.end); source.scrollTop=Math.max(0,source.value.slice(0,n.start).split("\n").length*21-60); } } } } };
 }

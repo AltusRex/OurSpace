@@ -1,0 +1,71 @@
+/** Optional real-browser regression smoke test for the generated playground.
+ * Run npm run playground first; set EDITOR_SMOKE_BROWSER to a Chromium/Edge executable.
+ * Uses fresh temporary profiles and local fixture only, without account data. */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+
+const repo = fileURLToPath(new URL("../", import.meta.url));
+const browser = process.env.EDITOR_SMOKE_BROWSER || [
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "/usr/bin/chromium", "/usr/bin/google-chrome",
+].find(p=>fs.existsSync(p));
+if (!browser) throw new Error("Set EDITOR_SMOKE_BROWSER to a Chromium-compatible browser executable.");
+const tempRoot = fs.realpathSync(os.tmpdir());
+const temp = fs.mkdtempSync(path.join(tempRoot,"ourspace-editor-smoke-"));
+const fixture = path.join(temp,"index.html");
+try {
+  fs.copyFileSync(path.join(repo,"playground/playground.js"),path.join(temp,"playground.js"));
+  fs.writeFileSync(fixture, fs.readFileSync(path.join(repo,"playground/index.html"),"utf8") + `<script>
+const q=s=>document.querySelector(s), assert=(v,m)=>{if(!v)throw Error(m)},wait=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+try{
+await wait(1200);
+assert(q('.design-picker select'),'design failed to initialize');
+const box=[...document.querySelectorAll('.palette button')].find(b=>/custom box/i.test(b.textContent));
+assert(box,'custom box starter not found');box.click();
+q('.inspector-nav button:nth-child(2)').click();
+assert(q('.html-composer'),'composer not shown');
+assert(q('.html-tree button:nth-child(2)'),'no HTML elements');
+await wait(750);
+const frame=q('#preview'), d=frame.contentDocument;
+const target=[...d.querySelectorAll('section.sc-box[data-type=box] .content b')].at(-1);
+assert(target,'nested preview target absent');
+const tr=target.getBoundingClientRect(), fr=frame.getBoundingClientRect(), scale=fr.width/frame.offsetWidth;
+q('#overlay').dispatchEvent(new PointerEvent('pointerdown',{button:0,clientX:fr.left+(tr.left+tr.width/2)*scale,clientY:fr.top+(tr.top+tr.height/2)*scale,bubbles:true}));
+assert(q('.html-composer h4')?.textContent?.includes('<b>'),'preview failed to select nested element');
+assert(q('.ov-inner'),'inner outline not visible');
+const text=q('.html-composer textarea');assert(text,'no text editor');text.value='Edited safely';text.dispatchEvent(new Event('change'));
+await wait(750);
+assert(q('#preview').contentDocument.body.textContent.includes('Edited safely'),'preview did not update');
+q('#mode-code').click();q('#tab-html').click();
+assert(!q('#pane-html').hidden,'HTML pane hidden');
+assert(q('#html-node').value!=='','nested selection lost');
+assert(q('#html-source').value.includes('Edited safely'),'source not synchronized');
+q('#tab-design').click();assert(q('.html-composer h4'),'selection lost returning to design');
+q('#undo').click();await wait(750);
+assert(!q('#preview').contentDocument.body.textContent.includes('Edited safely'),'undo failed');
+assert(q('.mode-switch').scrollWidth<=q('.mode-switch').clientWidth,'mode switch overflow');
+q('#open-checks').click();assert(!q('#pane-msg').hidden,'checks shortcut failed');
+document.body.dataset.viewport=String(innerWidth);
+document.body.dataset.smoke='PASS';
+}catch(e){document.body.dataset.smoke='FAIL: '+e.message}
+})()</script>`);
+  for (const width of [1100,375]) {
+    const profile=path.join(temp,"profile-"+width);
+    const result=spawnSync(browser,["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
+      "--user-data-dir="+profile,"--window-size="+width+",900","--virtual-time-budget=7000","--dump-dom",pathToFileURL(fixture).href],
+      {encoding:"utf8",timeout:30000,windowsHide:true,maxBuffer:4*1024*1024});
+    const body=result.stdout?.match(/<body[^>]*>/)?.[0] ?? "";
+    if (result.status!==0 || !body.includes('data-smoke="PASS"')) throw new Error("Browser smoke failed ("+width+"): "+body+" "+(result.error?.message??""));
+    console.log("Editor browser smoke passed: requested "+width+"px; viewport "+(body.match(/data-viewport="(\d+)"/)?.[1]??"unknown")+"px");
+  }
+} finally {
+  // Only remove the directory created above, inside the resolved system temp root.
+  if (path.dirname(path.resolve(temp))===tempRoot && path.basename(temp).startsWith("ourspace-editor-smoke-")) {
+    try { fs.rmSync(temp,{recursive:true,force:true}); } catch { /* Browser can briefly hold files on Windows. */ }
+  }
+}

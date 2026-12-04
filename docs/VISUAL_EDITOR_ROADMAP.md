@@ -18,8 +18,8 @@ to make the ordinary editing experience artificially restrictive.
   property inspector, page colors, font, border, rounding, opacity and glow controls. Its styling
   controls cover only a fraction of allowed CSS; placement controls are already separate.
 - The new `playground/html-tab.ts` exposes registry-defined HTML fields (custom boxes and blurbs),
-  with source editing and markup insertion. It doesn't yet have visual element selection or a
-  rich-text document model.
+  with source editing, markup insertion, and a source-preserving nested element composer.
+  The composer uses field-local paths, exact source ranges, and read-only preview tree matching.
 - `compileLayout()` compiles theme, structured styles, placement and finally raw profile CSS.
   Therefore a raw selector can override a visual style; the editor should explain the cascade,
   rather than silently overwriting user-authored CSS or adding `!important` everywhere.
@@ -88,6 +88,10 @@ recognized ranges, and offer an explicit warning before a conversion that may ch
 When round-trip fidelity cannot be guaranteed, keep that field in source mode until the member
 chooses to convert it. Avoid serializing the compiled preview back into the layout: it contains
 rewritten IDs, proxied media URLs and platform markup rather than original author source.
+
+## Implemented nested editing
+
+Design and Code share box and nested element selection. The composer supports explicit safe tags, plain text editing for leaf nodes, common attributes, inline CSS properties, and stock element insertion/removal. The hierarchy and source picker use field-local paths; a preview click is mapped only if the current source is the painted snapshot and the tag tree matches the rendered DOM. Malformed or unsupported markup remains source-editable; no compiled preview HTML is serialized back to author source. A unique explicit HTML ID enables direct stylesheet rule navigation. The protected shell and stock-box internals remain outside HTML editing. Mixed text with inline markup remains source-editable; select a leaf to edit its text visually.
 
 ## Testing and measurement
 

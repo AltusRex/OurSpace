@@ -145,6 +145,19 @@ dialog h2{margin:0 0 8px;font-size:20px}
 .mode-switch button[aria-pressed=true]{background:var(--bg);color:var(--ink);border-color:var(--accent)}
 #code-tools .tabs{grid-template-columns:repeat(3,minmax(0,1fr))}#code-tools .tabs button{grid-column:auto}
 .code-picker{margin:8px 12px}.editor #pane-design{height:var(--pane-h);overflow:auto}.editor [role=tabpanel]:not([hidden]){height:max(220px,calc(var(--pane-h) - 114px))}
+
+.html-composer h3{font-size:16px;margin:0}.html-composer h4{margin:12px 0 6px}.html-tree{display:grid;gap:2px;max-height:220px;overflow:auto;border:1px solid var(--rule);border-radius:4px;padding:4px;background:var(--bg);margin:8px 0}
+.html-tree button{text-align:left;overflow-wrap:anywhere;border-color:transparent}.html-tree button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);font-weight:bold}
+.ov-inner{position:absolute;pointer-events:none;outline:calc(2px*var(--inv,1)) solid #00b7db;outline-offset:calc(1px*var(--inv,1));z-index:20}
+.stage-bar button#open-checks{font:inherit;min-height:32px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);padding:4px 10px;cursor:pointer}
+.stage-bar #status{flex-basis:100%;font-size:12px}.stage-bar #design-mode-hint{font-size:12px;flex-basis:100%}
+#pane-html>label{font-size:12px;font-weight:bold;padding:5px 12px 0}#pane-html>select{margin:2px 12px 6px;width:calc(100% - 24px);font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:6px}
+.editor button:focus-visible,.editor select:focus-visible,.editor input:focus-visible,.editor summary:focus-visible,.stage-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.design-panel{height:100%;overflow:auto}.design-panel .insp-section:last-child{border-bottom:0}
+.design-panel .field{overflow-wrap:anywhere}.html-composer .field textarea{min-height:72px}
+@media(max-width:500px){.work{gap:12px}.stage-bar{padding:8px;gap:6px}.stage-bar .views{margin-left:auto}.design-panel{padding-inline:10px}.controls{gap:6px}.controls button{padding:6px 8px}}
+
+.inspector-nav{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}.inspector-nav button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);font-weight:bold}
 </style>
 
 <header class="band">
@@ -196,11 +209,11 @@ dialog h2{margin:0 0 8px;font-size:20px}
       </div>
         <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
           <p class="panel-note">Edit the HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
-          <label for="html-field">HTML field</label><select id="html-field"></select>
+          <label for="html-field">HTML field</label><select id="html-field"></select><label for="html-node">Element</label><select id="html-node"><option value="">Whole field</option></select>
           <div class="script-bar" id="html-tools"></div>
           <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
           <p id="html-hint" class="panel-note" role="status"></p>
-          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the same safe CSS rules. See Messages for removed or changed content.</p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the same safe CSS rules. See Checks for removed or changed content.</p>
         </div>
       <div id="pane-script" role="tabpanel" aria-labelledby="tab-script" hidden>
         <div class="script-bar">
@@ -227,7 +240,8 @@ dialog h2{margin:0 0 8px;font-size:20px}
     <section class="stage" aria-label="Preview">
       <div class="stage-bar">
         <b>Preview</b>
-        <button type="button" id="edit-design" class="edit-only">Edit boxes</button>
+        <button type="button" id="edit-design" class="edit-only">Design tools</button>
+        <button type="button" id="open-checks" class="edit-only">Checks <span id="stage-check-count" class="badge" hidden></span></button>
         <span id="design-mode-hint" class="edit-only" aria-live="polite">Click a box to edit.</span>
         <div class="views" role="group" aria-label="Preview size">
           <button type="button" data-view="fit" aria-pressed="true" title="Shrink the whole profile to fit">Fit</button>

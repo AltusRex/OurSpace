@@ -31,6 +31,14 @@ export interface Canvas {
   /** Grid only: number of columns (1..24) and row height in px (8..400). */
   columns?: number;
   rowHeight?: number;
+  /**
+   * Classic only. "top" (the default, and how older layouts look): every full-width box sits in
+   * one strip above the two columns. "anywhere": the box list is read in order, and each
+   * full-width box splits the page into sections, so wide boxes can sit between column boxes.
+   */
+  fullWidth?: "top" | "anywhere";
+  /** Classic only: the left column's share of the width, in percent (20..80). Default 40 (2:3). */
+  split?: number;
 }
 
 export type ClassicPlacement = { column: "left" | "right" | "full"; order?: number };

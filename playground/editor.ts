@@ -7,12 +7,13 @@
  * like any other edit, so the visual editor can never produce something raw CSS couldn't.
  */
 import { CONTAINER_TYPES, containerType, EXTRA_HTML_KEY, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
-import type { ClassicPlacement, ContainerInstance, FreePlacement, GridPlacement, Layout } from "../src/model.js";
+import type { ContainerInstance, FreePlacement, GridPlacement, Layout, Placement } from "../src/model.js";
 import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store } from "./store.js";
 import { htmlFields } from "./html-tab.js";
 import { htmlTree, previewNodePath, previewElement } from "./html-tree.js";
 import { UPLOAD_LABELS } from "./samples.js";
 import { readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, type VisualTarget } from "./css-bridge.js";
+import { applyClassicOrder, canNest, classicSlot, columnOf, moveIntoGroup, moveToPage, setClassicColumn, setSplit, SPLIT_DEFAULT, SPLIT_MAX, SPLIT_MIN, toSections, type ArrangeItem, type ClassicColumn } from "./arrange.js";
 
 const GRID = 8;
 const EDGE_SNAP = 6;
@@ -105,8 +106,10 @@ export class Editor {
     moved: boolean;
     /** Turning: the box's centre on screen, the pointer's starting angle and the box's tilt. */
     turn?: { cx: number; cy: number; from: number; rot: number; now: number };
-    /** Rearranging in a classic or grid layout: where the box will land. */
-    arrange?: { classic?: ClassicDrop; grid?: GridCell };
+    /** Rearranging and reshaping without free placement: where the box will land, or its new shape. */
+    arrange?: Arrange;
+    /** A free-placement move that will drop the box into a group instead. */
+    into?: GroupDrop | null;
   } = null;
 
   constructor(private store: Store, private els: EditorEls) {
@@ -164,6 +167,17 @@ export class Editor {
   private get free(): boolean {
     return this.store.layout.canvas?.mode === "free";
   }
+  private get grid(): boolean {
+    return this.store.layout.canvas?.mode === "grid";
+  }
+  private get classic(): boolean {
+    const m = this.store.layout.canvas?.mode;
+    return m !== "free" && m !== "grid";
+  }
+  private columnOfBox(id: string): ClassicColumn {
+    const b = this.store.layout.containers.find((c) => c.id === id);
+    return b ? columnOf(b) : "left";
+  }
 
   setActive(on: boolean, design = this.designMode) {
     this.designMode = design;
@@ -219,11 +233,23 @@ export class Editor {
         tag.className = top < 24 && !rot ? "ov-tag inside" : "ov-tag";
         tag.textContent = this.drag?.turn ? `${rot}°` : `#${id}`;
         o.append(tag);
-        if (this.designMode && !this.selectedHtml && this.free && this.isTopLevel(id) && !this.stacked) {
+        const shaping = this.designMode && !this.selectedHtml && this.isTopLevel(id) && !this.stacked;
+        if (shaping && (this.free || this.grid)) {
           for (const h of HANDLES) {
             const hd = document.createElement("span");
             hd.className = `ov-h ov-${h}`;
             hd.dataset.handle = h;
+            o.append(hd);
+          }
+        }
+        if (shaping && this.classic) {
+          // Side handles: drag across the middle line to make a box span both columns, or back.
+          const col = this.columnOfBox(id);
+          for (const side of col === "full" ? (["e", "w"] as const) : col === "left" ? (["e"] as const) : (["w"] as const)) {
+            const hd = document.createElement("span");
+            hd.className = `ov-h ov-${side} ov-span`;
+            hd.dataset.handle = `span-${side}`;
+            hd.title = col === "full" ? "Drag toward the middle to put this box back in one column" : "Drag across the middle line to make this box span both columns";
             o.append(hd);
           }
         }
@@ -238,6 +264,7 @@ export class Editor {
       }
       ov.append(o);
     }
+    if (this.classic && this.designMode && !this.stacked) this.splitBars();
     if (this.selected && this.selectedHtml) {
       const el = this.innerPreview(this.selected,this.selectedHtml);
       if(el) { const r=el.getBoundingClientRect(); const mark=document.createElement("div"); mark.className="ov-inner"; Object.assign(mark.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"}); ov.append(mark); }
@@ -312,9 +339,19 @@ export class Editor {
 
   private onDown(e: PointerEvent) {
     if (!this.active || e.button !== 0) return;
-    const handle = (e.target as HTMLElement).dataset?.handle as Handle | undefined;
-    const id = handle && this.selected ? this.selected : this.boxAt(e.clientX, e.clientY);
-    const inner = id && !handle && !e.altKey ? this.innerAt(id,e.clientX,e.clientY) : null;
+    if ((e.target as HTMLElement).dataset?.handle === "split" && this.designMode && this.classic && !this.stacked) {
+      // The line between the columns: drag it to change how wide each one is.
+      const p = { x: 0, y: 0, w: 0, h: 0 };
+      this.drag = { id: "", handle: "move", startX: e.clientX, startY: e.clientY, start: p, now: p, moved: false, arrange: { split: this.store.layout.canvas?.split ?? SPLIT_DEFAULT } };
+      this.els.overlay.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    const raw = (e.target as HTMLElement).dataset?.handle;
+    const span = raw === "span-e" || raw === "span-w" ? (raw.slice(5) as "e" | "w") : null;
+    const handle = (span ? undefined : raw) as Handle | undefined;
+    const id = (handle || span) && this.selected ? this.selected : this.boxAt(e.clientX, e.clientY);
+    const inner = id && !handle && !span && !e.altKey ? this.innerAt(id,e.clientX,e.clientY) : null;
     if (inner) {
       this.select(id,inner);
       // Design continues to select content without moving its box. Code mode also
@@ -334,11 +371,21 @@ export class Editor {
       e.preventDefault();
       return;
     }
-    if (!id || !this.isTopLevel(id) || this.stacked) return;
-    if (!this.free) {
-      // Classic and grid layouts: drag a box to another column, spot or grid cell.
+    if (!id || this.stacked) return;
+    const top = this.isTopLevel(id);
+    const shape = this.designMode && top;
+    let arrange: Arrange | null = null;
+    if (shape && span && this.classic) arrange = { span: { side: span, to: null } };
+    else if (shape && handle && handle !== "move" && this.grid) {
+      const cell = this.gridCellOf(id);
+      if (cell) arrange = { resize: { handle, start: cell, now: cell } };
+    }
+    // Classic and grid layouts, and boxes inside groups: drag a box to another column, spot,
+    // grid cell or group.
+    else if (!this.free || !top) arrange = {};
+    if (arrange) {
       const p = { x: 0, y: 0, w: 0, h: 0 };
-      this.drag = { id, handle: "move", startX: e.clientX, startY: e.clientY, start: p, now: p, moved: false, arrange: {} };
+      this.drag = { id, handle: "move", startX: e.clientX, startY: e.clientY, start: p, now: p, moved: false, arrange };
       this.els.overlay.setPointerCapture(e.pointerId);
       e.preventDefault();
       return;
@@ -353,7 +400,7 @@ export class Editor {
     const d = this.drag;
     if (!d) {
       const over = this.active ? this.boxAt(e.clientX, e.clientY) : null;
-      this.els.overlay.style.cursor = over ? (this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
+      this.els.overlay.style.cursor = over ? (!this.stacked ? "move" : "pointer") : "default";
       return;
     }
     const sc = this.scale;
@@ -430,6 +477,11 @@ export class Editor {
     this.refresh();
     this.guides(gx, gy);
     this.showPlacement(d.now);
+    if (hd === "move") {
+      // Over a group, the box goes inside it on release.
+      const fr = this.els.frame.getBoundingClientRect();
+      d.into = this.groupDrop(d.id, (e.clientX - fr.left) / sc, (e.clientY - fr.top) / sc);
+    }
   }
 
   private onUp(e: PointerEvent) {
@@ -437,17 +489,43 @@ export class Editor {
     this.drag = null;
     if (this.els.overlay.hasPointerCapture(e.pointerId)) this.els.overlay.releasePointerCapture(e.pointerId);
     if (d?.arrange) {
-      // Put the drawn box back; the layout edit re-renders it in its new place.
-      const el = this.doc?.getElementById(`u-${d.id}`);
+      const a = d.arrange, id = d.id;
+      // Put the drawn page back; the layout edit re-renders it in its new shape.
+      const el = id ? this.doc?.getElementById(`u-${id}`) : null;
       if (el) Object.assign(el.style, { translate: "", opacity: "", zIndex: "", position: "" });
+      const main = this.doc?.querySelector<HTMLElement>(".sc-classic");
+      if (a.split !== undefined && main) (main.style.removeProperty("--sc-left"), main.style.removeProperty("--sc-right"));
       if (!d.moved) return this.refresh();
-      if (d.arrange.classic) this.store.update((l) => moveInClassic(l, d.id, d.arrange!.classic!), "design");
-      else if (d.arrange.grid) this.setGridCell(d.id, d.arrange.grid);
-      else this.refresh();
-      return;
+      if (a.split !== undefined) return this.store.update((l) => setSplit(l, a.split!), "design");
+      if (a.span) {
+        const to = a.span.to;
+        if (!to) return this.refresh();
+        if (to !== "full") return this.store.update((l) => setClassicColumn(l, id, to), "design");
+        // Full width from where the box starts: boxes that start above it stay above it.
+        const r = el?.getBoundingClientRect();
+        const slot = r && classicSlot(this.classicItems(id), id, "full", r.top);
+        return slot ? this.store.update((l) => applyClassicOrder(l, id, "full", slot.order), "design") : this.refresh();
+      }
+      if (a.resize) return this.setGridCell(id, a.resize.now);
+      const nested = !this.isTopLevel(id);
+      if (a.into) return this.store.update((l) => void moveIntoGroup(l, id, a.into!.id, a.into!.before), "design");
+      if (a.classic) {
+        const c = a.classic;
+        return this.store.update((l) => {
+          if (nested) moveToPage(l, id, { column: c.column });
+          applyClassicOrder(l, id, c.column, c.order);
+        }, "design");
+      }
+      if (a.grid) return nested ? this.store.update((l) => void moveToPage(l, id, { ...a.grid! }), "design") : this.setGridCell(id, a.grid);
+      if (a.page) return this.store.update((l) => void moveToPage(l, id, { ...a.page!, z: this.topZ() + 1 }), "design");
+      return this.refresh();
     }
     if (!d || !d.moved) return;
     if (d.turn) return this.setRotation(d.id, d.turn.now);
+    if (d.into) {
+      const into = d.into;
+      return this.store.update((l) => void moveIntoGroup(l, d.id, into.id, into.before), "design");
+    }
     this.setPlacement(d.id, d.now);
   }
 
@@ -515,53 +593,227 @@ export class Editor {
   // ---------------------------------------------------------------------------------------
   // Rearranging in classic and grid layouts
 
-  private arrangeMove(id: string, a: NonNullable<NonNullable<Editor["drag"]>["arrange"]>, clientX: number, clientY: number, dx: number, dy: number) {
+  private mark(left: number, top: number, width: number, height: number, cls: string) {
+    const m = document.createElement("div");
+    m.className = cls;
+    Object.assign(m.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    this.els.overlay.append(m);
+  }
+
+  private arrangeMove(id: string, a: Arrange, clientX: number, clientY: number, dx: number, dy: number) {
     const doc = this.doc;
-    const el = doc?.getElementById(`u-${id}`);
-    if (!doc || !el) return;
-    // The box follows the pointer, a little see-through, while the overlay shows where it lands.
-    Object.assign(el.style, { translate: `${dx}px ${dy}px`, opacity: "0.7", zIndex: "60", position: "relative" });
+    if (!doc) return;
     const fr = this.els.frame.getBoundingClientRect(), s = this.scale;
     const px = (clientX - fr.left) / s, py = (clientY - fr.top) / s;
-    this.refresh();
-    const mark = (left: number, top: number, width: number, height: number, cls: string) => {
-      const m = document.createElement("div");
-      m.className = cls;
-      Object.assign(m.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
-      this.els.overlay.append(m);
-    };
-    if (this.store.layout.canvas?.mode === "grid") {
-      const grid = doc.querySelector<HTMLElement>(".sc-grid");
-      const cell = grid && this.gridCellOf(id);
-      if (!grid || !cell) return;
-      const m = gridMetrics(grid, this.store.layout.canvas.columns ?? 12, this.store.layout.canvas.rowHeight ?? 40);
-      // Where the box's top-left corner is now, snapped to the nearest cell.
-      const col = Math.min(Math.max(1, m.nearestCol(m.colStart(cell.col) + dx)), m.columns - cell.colSpan + 1);
-      const row = Math.max(1, m.nearestRow(m.rowStart(cell.row) + dy));
-      a.grid = { ...cell, col, row };
-      const left = m.colStart(col), top = m.rowStart(row);
-      mark(left, top, m.colStart(col + cell.colSpan) - m.gap - left, m.rowStart(row + cell.rowSpan) - m.gap - top, "ov-drop");
+    const layout = this.store.layout;
+
+    if (a.split !== undefined) {
+      // Live preview: the page's own column widths follow the pointer.
+      const main = doc.querySelector<HTMLElement>(".sc-classic");
+      if (!main) return;
+      const r = main.getBoundingClientRect(), gap = this.classicGap(main);
+      const p = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ((px - r.left - gap / 2) / Math.max(1, r.width - gap)) * 100)));
+      a.split = p;
+      main.style.setProperty("--sc-left", `${p}fr`);
+      main.style.setProperty("--sc-right", `${100 - p}fr`);
+      this.refresh();
+      const tag = document.createElement("div");
+      tag.className = "ov-split-tag";
+      tag.textContent = `${p} : ${100 - p}`;
+      Object.assign(tag.style, { left: `${px}px`, top: `${py}px` });
+      this.els.overlay.append(tag);
       return;
     }
-    // Classic: the full-width strip on top, or the left or right column, then a spot in it.
-    const areas = { full: doc.querySelector<HTMLElement>(".sc-full"), left: doc.querySelector<HTMLElement>(".column.left"), right: doc.querySelector<HTMLElement>(".column.right") };
-    if (!areas.left || !areas.right) return;
-    const lr = areas.left.getBoundingClientRect(), rr = areas.right.getBoundingClientRect();
-    const fullR = areas.full?.getBoundingClientRect();
-    const column: ClassicColumn = py < Math.min(lr.top, rr.top) - 6 || (fullR && fullR.height > 0 && py <= fullR.bottom + 6) ? "full" : px < (lr.right + rr.left) / 2 ? "left" : "right";
-    const area = areas[column]!;
-    const ar = area.getBoundingClientRect();
-    const others = Array.from(area.children).filter((c): c is HTMLElement => c.classList.contains("sc-box") && c !== el);
-    const before = others.find((c) => {
-      const r = c.getBoundingClientRect();
-      return py < r.top + r.height / 2;
-    });
-    a.classic = { column, before: before ? before.id.replace(/^u-/, "") : null };
-    const last = others[others.length - 1]?.getBoundingClientRect();
-    const y = before ? before.getBoundingClientRect().top - 6 : last ? last.bottom + 6 : ar.top + 2;
-    const left = column === "full" ? Math.min(lr.left, ar.left) : ar.left;
-    const width = column === "full" ? Math.max(rr.right, ar.right) - left : ar.width;
-    mark(left, y - 2, width, 4, "ov-drop line");
+
+    const el = doc.getElementById(`u-${id}`);
+    if (!el) return;
+
+    if (a.span) {
+      const g = this.classicGeometry();
+      if (!g) return;
+      const cur = this.columnOfBox(id), side = a.span.side;
+      a.span.to = cur === "left" && side === "e" && px > g.mid ? "full"
+        : cur === "right" && side === "w" && px < g.mid ? "full"
+        : cur === "full" && side === "e" && px < g.mid ? "left"
+        : cur === "full" && side === "w" && px > g.mid ? "right"
+        : null;
+      this.refresh();
+      const r = el.getBoundingClientRect();
+      const to = a.span.to ?? cur;
+      const [l, rr] = to === "full" ? [g.left, g.right] : to === "left" ? [g.left, g.leftEnd] : [g.rightStart, g.right];
+      this.mark(l, r.top, rr - l, r.height, "ov-drop");
+      return;
+    }
+
+    if (a.resize) {
+      const grid = doc.querySelector<HTMLElement>(".sc-grid");
+      if (!grid) return;
+      const m = gridMetrics(grid, layout.canvas?.columns ?? 12, layout.canvas?.rowHeight ?? 40);
+      const s0 = a.resize.start, h = a.resize.handle;
+      const endCol0 = s0.col + s0.colSpan, endRow0 = s0.row + s0.rowSpan;
+      let col = s0.col, endCol = endCol0, row = s0.row, endRow = endRow0;
+      if (h.includes("w")) col = Math.min(endCol0 - 1, Math.max(1, m.nearestCol(m.colStart(s0.col) + dx)));
+      if (h.includes("e")) endCol = Math.min(m.columns + 1, Math.max(col + 1, m.nearestCol(m.colStart(endCol0) + dx)));
+      if (h.includes("n")) row = Math.min(endRow0 - 1, Math.max(1, m.nearestRow(m.rowStart(s0.row) + dy)));
+      if (h.includes("s")) endRow = Math.max(row + 1, m.nearestRow(m.rowStart(endRow0) + dy));
+      a.resize.now = { ...s0, col, row, colSpan: endCol - col, rowSpan: endRow - row };
+      this.refresh();
+      const left = m.colStart(col), top = m.rowStart(row);
+      this.mark(left, top, m.colStart(endCol) - m.gap - left, m.rowStart(endRow) - m.gap - top, "ov-drop");
+      return;
+    }
+
+    // Moving: the box follows the pointer, a little see-through, while the overlay shows where it lands.
+    Object.assign(el.style, { translate: `${dx}px ${dy}px`, opacity: "0.7", zIndex: "60", position: "relative" });
+    this.refresh();
+    a.into = a.classic = a.grid = a.page = undefined;
+    const nested = !this.isTopLevel(id);
+    const into = this.groupDrop(id, px, py);
+    if (into) {
+      a.into = into;
+      return;
+    }
+    const mode = layout.canvas?.mode;
+    if (mode === "grid") {
+      const grid = doc.querySelector<HTMLElement>(".sc-grid");
+      if (!grid) return;
+      const m = gridMetrics(grid, layout.canvas?.columns ?? 12, layout.canvas?.rowHeight ?? 40);
+      let cell: GridCell | null;
+      if (nested) {
+        // Out of a group: the cells under the box as it is drawn now.
+        const r = el.getBoundingClientRect();
+        const col = Math.min(m.columns, m.nearestCol(r.left));
+        cell = { col, row: m.nearestRow(r.top), colSpan: Math.max(1, Math.min(m.columns - col + 1, m.nearestCol(r.right + m.gap) - col)), rowSpan: Math.max(1, m.nearestRow(r.bottom + m.gap) - m.nearestRow(r.top)) };
+      } else {
+        const c0 = this.gridCellOf(id);
+        if (!c0) return;
+        // Where the box's top-left corner is now, snapped to the nearest cell.
+        cell = { ...c0, col: Math.min(Math.max(1, m.nearestCol(m.colStart(c0.col) + dx)), m.columns - c0.colSpan + 1), row: Math.max(1, m.nearestRow(m.rowStart(c0.row) + dy)) };
+      }
+      a.grid = cell;
+      const left = m.colStart(cell.col), top = m.rowStart(cell.row);
+      this.mark(left, top, m.colStart(cell.col + cell.colSpan) - m.gap - left, m.rowStart(cell.row + cell.rowSpan) - m.gap - top, "ov-drop");
+      return;
+    }
+    if (mode === "free") {
+      // Only boxes coming out of a group get here: they land where they are drawn.
+      const canvas = doc.querySelector(".sc-free")?.getBoundingClientRect();
+      if (!canvas) return;
+      const r = el.getBoundingClientRect();
+      const w = Math.max(24, Math.round(r.width)), h = Math.max(24, Math.round(r.height));
+      a.page = { x: Math.max(0, Math.round(r.left - canvas.left)), y: Math.max(0, Math.round(r.top - canvas.top)), w, h };
+      this.mark(canvas.left + a.page.x, canvas.top + a.page.y, w, h, "ov-drop");
+      return;
+    }
+    // Classic: a column box goes to the column under the pointer; a full-width box stays wide.
+    const g = this.classicGeometry();
+    if (!g) return;
+    const column: ClassicColumn = !nested && this.columnOfBox(id) === "full" ? "full" : px < g.mid ? "left" : "right";
+    const slot = classicSlot(this.classicItems(id), id, column, py);
+    if (!slot) return;
+    a.classic = { column, order: slot.order };
+    const [l, r] = column === "full" ? [g.left, g.right] : column === "left" ? [g.left, g.leftEnd] : [g.rightStart, g.right];
+    const y = slot.y + (slot.after ? g.gap / 2 : -g.gap / 2);
+    this.mark(l, y - 2, r - l, 4, "ov-drop line");
+  }
+
+  private classicGap(main: Element): number {
+    const cs = getComputedStyle(main);
+    return parseFloat(cs.columnGap) || parseFloat(cs.rowGap) || 12;
+  }
+
+  /** A classic page's columns as drawn: its edges, each column's span and the middle line. */
+  private classicGeometry() {
+    const doc = this.doc;
+    const main = doc?.querySelector<HTMLElement>(".sc-classic");
+    if (!main) return null;
+    const r = main.getBoundingClientRect(), gap = this.classicGap(main);
+    const left = doc!.querySelector(".column.left")?.getBoundingClientRect();
+    const right = doc!.querySelector(".column.right")?.getBoundingClientRect();
+    // Measure the real columns when there are some (Your CSS may move them), else work them out.
+    const split = this.store.layout.canvas?.split ?? SPLIT_DEFAULT;
+    const leftEnd = left && right && left.width && right.width ? left.right : r.left + ((r.width - gap) * split) / 100;
+    const rightStart = left && right && left.width && right.width ? right.left : leftEnd + gap;
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, leftEnd, rightStart, mid: (leftEnd + rightStart) / 2, gap };
+  }
+
+  /** The other top-level boxes in page order, where they are drawn now. */
+  private classicItems(id: string): ArrangeItem[] {
+    const doc = this.doc;
+    const l = structuredClone(this.store.layout);
+    toSections(l);
+    const out: ArrangeItem[] = [];
+    for (const b of l.containers) {
+      const r = b.id !== id ? doc?.getElementById(`u-${b.id}`)?.getBoundingClientRect() : null;
+      if (r) out.push({ id: b.id, column: columnOf(b), top: r.top, bottom: r.bottom });
+    }
+    return out;
+  }
+
+  /** The lines between the columns, one for each section, to drag. */
+  private splitBars() {
+    const doc = this.doc, g = this.classicGeometry();
+    if (!doc || !g) return;
+    const spans: { top: number; height: number }[] = [];
+    const sections = Array.from(doc.querySelectorAll<HTMLElement>(".sc-cols"));
+    if (sections.length) for (const sec of sections) {
+      const r = sec.getBoundingClientRect();
+      spans.push({ top: r.top, height: r.height });
+    }
+    else {
+      const cols = Array.from(doc.querySelectorAll<HTMLElement>(".column")).map((c) => c.getBoundingClientRect());
+      if (cols.length) {
+        const top = Math.min(...cols.map((c) => c.top)), bottom = Math.max(...cols.map((c) => c.bottom));
+        spans.push({ top, height: bottom - top });
+      }
+    }
+    for (const sp of spans) {
+      if (sp.height < 8) continue;
+      const bar = document.createElement("div");
+      bar.className = "ov-split" + (this.drag?.arrange?.split !== undefined ? " on" : "");
+      bar.dataset.handle = "split";
+      bar.title = "Drag to change how wide the columns are";
+      Object.assign(bar.style, { left: `${g.mid}px`, top: `${sp.top}px`, height: `${sp.height}px` });
+      this.els.overlay.append(bar);
+    }
+  }
+
+  /**
+   * The group under the pointer that a dragged box would go into, and the box it would go before.
+   * Near a group's edges the pointer still means "next to the group", so the middle counts only.
+   */
+  private groupDrop(id: string, px: number, py: number): GroupDrop | null {
+    const doc = this.doc;
+    const dragged = doc?.getElementById(`u-${id}`);
+    if (!doc || !dragged) return null;
+    for (const node of doc.elementsFromPoint(px, py)) {
+      if (!(node instanceof doc.defaultView!.HTMLElement) || !node.matches('section.sc-box[data-type="group"]')) continue;
+      if (dragged.contains(node)) continue;
+      const gid = node.id.replace(/^u-/, "");
+      if (!canNest(this.store.layout, id, gid)) continue;
+      const inner = node.querySelector<HTMLElement>(":scope > .content > .group-inner") ?? node;
+      const ir = inner.getBoundingClientRect(), nr = node.getBoundingClientRect();
+      const edge = Math.min(10, nr.width / 4, nr.height / 4);
+      if (px < nr.left + edge || px > nr.right - edge || py < nr.top + edge || py > nr.bottom - edge) continue;
+      const group = findBox(this.store.layout.containers, gid)?.box;
+      const row = group?.props?.direction === "row";
+      const kids = Array.from(inner.children).filter((c): c is HTMLElement => c instanceof doc.defaultView!.HTMLElement && c.matches("section.sc-box") && c !== dragged);
+      const before = kids.find((c) => {
+        const r = c.getBoundingClientRect();
+        return row ? px < r.left + r.width / 2 : py < r.top + r.height / 2;
+      });
+      this.mark(nr.left, nr.top, nr.width, nr.height, "ov-drop");
+      const last = kids[kids.length - 1]?.getBoundingClientRect();
+      if (row) {
+        const x = before ? before.getBoundingClientRect().left - 4 : last ? last.right + 4 : ir.left + 2;
+        this.mark(x - 2, ir.top, 4, Math.max(16, ir.height), "ov-drop line");
+      } else {
+        const y = before ? before.getBoundingClientRect().top - 4 : last ? last.bottom + 4 : ir.top + 2;
+        this.mark(ir.left, y - 2, ir.width, 4, "ov-drop line");
+      }
+      return { id: gid, before: before ? before.id.replace(/^u-/, "") : null };
+    }
+    return null;
   }
 
   /** A grid box's cells: its stored ones, or where the grid put it. */
@@ -612,6 +864,23 @@ export class Editor {
       const old = (hit.box.placement ?? {}) as FreePlacement;
       hit.box.placement = { x: p.x, y: p.y, w: p.w, h: p.h, ...(old.z || p.z ? { z: p.z ?? old.z } : {}), ...(old.rotate || p.rotate ? { rotate: p.rotate ?? old.rotate } : {}) };
     }, "design", key ? `${key}:${id}` : undefined);
+  }
+
+  /** Puts a box from a group back on the page, just after the top-level box that held it. */
+  moveOutOfGroup(id: string) {
+    const top = this.store.layout.containers.find((b) => b.id !== id && !!findBox(b.children ?? [], id));
+    if (!top) return;
+    const el = this.doc?.getElementById(`u-${id}`), canvas = this.doc?.querySelector(".sc-free");
+    let placement: Placement | undefined;
+    if (this.free && el && canvas) {
+      const r = el.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+      placement = { x: Math.max(0, Math.round(r.left - c.left)), y: Math.max(0, Math.round(r.top - c.top)), w: Math.max(24, Math.round(r.width)), h: Math.max(24, Math.round(r.height)), z: this.topZ() + 1 };
+    } else if (this.classic) placement = { column: this.columnOfBox(top.id) === "full" ? "left" : this.columnOfBox(top.id) };
+    this.store.update((l) => {
+      const at = l.containers.findIndex((b) => b.id === top.id);
+      moveToPage(l, id, placement, at + 1);
+    }, "design");
+    this.select(id);
   }
 
   /** Measure where every top-level box is drawn now and switch the layout to free placement. */
@@ -813,7 +1082,10 @@ export class Editor {
       theme.addEventListener("toggle", () => { if (theme.isConnected) this.themeOpen = theme.open; });
       parts.push(theme);
       if (!this.free) {
-        parts.push(section("Placement", note("Boxes follow the current layout. Free placement allows precise positioning and resizing on desktop."),
+        const how = this.classic
+          ? "Drag boxes to rearrange them, or onto a group to put them inside it. Drag a box's side handle across the middle line to make it full width, and drag the line between the columns to resize them."
+          : "Drag boxes to other cells, or onto a group to put them inside it. Drag a selected box's corner and side handles to resize it.";
+        parts.push(section("Placement", note(how), note("Free placement allows any position and size on desktop."),
           button("Switch to free placement", () => this.convertToFree(), "primary")));
       }
       if (this.free && this.stacked) parts.push(note("Phone-width previews stack boxes. Use a wider preview to position and resize them."));
@@ -839,6 +1111,14 @@ export class Editor {
         ),
       );
       rows.push(checkField("Snap to grid and other boxes", this.snap, (v) => (this.snap = v)));
+    }
+    if (this.classic) {
+      rows.push(
+        numberField("Left column width (%)", layout.canvas?.split ?? SPLIT_DEFAULT, SPLIT_MIN, SPLIT_MAX, (v) =>
+          this.store.update((l) => setSplit(l, v), "inspector", "canvas-split"),
+        ),
+        note("40% is the classic 2:3 split. You can also drag the line between the columns."),
+      );
     }
     return section("Page", ...rows);
   }
@@ -919,6 +1199,42 @@ export class Editor {
     turnRow.append(turn, straight);
     titleRows.push(turnRow, note("Or drag the round handle above the box. Shift turns in 15° steps; [ and ] turn it a degree at a time."));
     out.push(section("Box", ...titleRows));
+
+    // Shape and place in classic and grid layouts, and leaving a group.
+    if (depth === 0 && this.classic) {
+      out.push(section("Placement",
+        selectField("Width", this.columnOfBox(id), [["left", "Left column"], ["right", "Right column"], ["full", "Both columns (full width)"]], (v) =>
+          this.store.update((l) => setClassicColumn(l, id, v as ClassicColumn), "inspector", `${id}:column`)),
+        note("Or drag the handle on the box's side across the middle line. Drag a box up or down to move it; full-width boxes can go anywhere on the page."),
+      ));
+    }
+    if (depth === 0 && this.grid) {
+      const cell = this.gridCellOf(id);
+      if (cell) {
+        const cols = this.store.layout.canvas?.columns ?? 12;
+        const set = (k: keyof GridCell, v: number) => {
+          const now = this.gridCellOf(id);
+          if (!now) return;
+          const next = { ...now, [k]: v };
+          next.col = Math.min(next.col, cols);
+          next.colSpan = Math.min(next.colSpan, cols - next.col + 1);
+          this.setGridCell(id, next);
+        };
+        const pos = document.createElement("div");
+        pos.className = "pos-grid";
+        pos.append(
+          numberField("Column", cell.col, 1, cols, (v) => set("col", v)),
+          numberField("Row", cell.row, 1, 200, (v) => set("row", v)),
+          numberField("Width (cells)", cell.colSpan, 1, cols, (v) => set("colSpan", v)),
+          numberField("Height (cells)", cell.rowSpan, 1, 200, (v) => set("rowSpan", v)),
+        );
+        out.push(section("Placement", pos, note("Or drag the handles on the box's corners and sides.")));
+      }
+    }
+    if (depth > 0) {
+      out.push(section("Group", note("This box is inside a group. Drag it out onto the page, onto another group, or to another spot in this group."),
+        button("Move out of the group", () => this.moveOutOfGroup(id))));
+    }
 
     // Position
     if (this.free && depth === 0) {
@@ -1325,10 +1641,24 @@ export function resizeTilted(
 // -----------------------------------------------------------------------------------------
 // Rearranging in classic and grid layouts
 
-type ClassicColumn = ClassicPlacement["column"];
-/** Where a dragged box lands in a classic layout: a column, and the box it goes before (null: at the end). */
-export type ClassicDrop = { column: ClassicColumn; before: string | null };
 type GridCell = GridPlacement;
+/** Where a box dragged onto a group lands: the group, and the box it goes before (null: at the end). */
+type GroupDrop = { id: string; before: string | null };
+/** One rearranging or reshaping gesture outside free placement, and where it will land. */
+type Arrange = {
+  /** Classic: the box's column and the page's new box order. */
+  classic?: { column: ClassicColumn; order: string[] };
+  grid?: GridCell;
+  into?: GroupDrop;
+  /** A box leaving a group onto a free-placement page. */
+  page?: FreePlacement;
+  /** Classic side handle: the column the box will take, if the pointer crossed the middle. */
+  span?: { side: "e" | "w"; to: ClassicColumn | null };
+  /** Classic: the left column's share while dragging the line between the columns. */
+  split?: number;
+  /** Grid corner and edge handles. */
+  resize?: { handle: Handle; start: GridCell; now: GridCell };
+};
 
 /**
  * A profile grid's lines as drawn, in the frame's coordinates. Rows grow to fit their boxes, so
@@ -1358,33 +1688,3 @@ function gridMetrics(grid: HTMLElement, columns: number, rowHeight: number) {
   return { columns: cols, gap, colStart, rowStart, nearestCol, nearestRow };
 }
 
-const columnOf = (b: ContainerInstance): ClassicColumn => {
-  const c = (b.placement as Partial<ClassicPlacement> | undefined)?.column;
-  return c === "right" || c === "full" ? c : "left";
-};
-
-/**
- * Moves a box to a column of a classic layout, before another box (or to the end of that column).
- * Page order is the order of the box list, so any old `order` numbers are folded into it first.
- */
-export function moveInClassic(layout: Layout, id: string, drop: ClassicDrop): void {
-  const orderOf = (b: ContainerInstance, i: number) => {
-    const o = (b.placement as Partial<ClassicPlacement> | undefined)?.order;
-    return typeof o === "number" ? o : i;
-  };
-  const list = layout.containers.map((b, i) => ({ b, k: orderOf(b, i) })).sort((x, y) => x.k - y.k).map((x) => x.b);
-  for (const b of list) if (b.placement && "order" in b.placement) delete (b.placement as Partial<ClassicPlacement>).order;
-  const from = list.findIndex((b) => b.id === id);
-  if (from < 0) return;
-  const [box] = list.splice(from, 1);
-  box.placement = { column: drop.column };
-  let at = drop.before ? list.findIndex((b) => b.id === drop.before) : -1;
-  if (at < 0) {
-    // The end of that column: just after its last box, or at the very end if it has none.
-    let lastInColumn = -1;
-    list.forEach((b, i) => columnOf(b) === drop.column && (lastInColumn = i));
-    at = lastInColumn >= 0 ? lastInColumn + 1 : list.length;
-  }
-  list.splice(at, 0, box);
-  layout.containers = list;
-}

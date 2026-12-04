@@ -144,14 +144,43 @@ export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: 
       .map(box)
       .join("")}</main></div>`;
   }
-  const col = (name: "left" | "right" | "full") =>
-    profile.containers
-      .filter((c) => (c.column ?? "left") === name)
+  const { split, fullWidth, width } = profile.canvas;
+  // The column split only shows up in the page when it differs from the default 2:3.
+  const splitVars = split !== 40 ? `;--sc-left:${split}fr;--sc-right:${100 - split}fr` : "";
+  const columnOf = (c: CompiledContainer) => c.column ?? "left";
+  const col = (list: CompiledContainer[], name: "left" | "right" | "full") =>
+    list
+      .filter((c) => columnOf(c) === name)
       .map(box)
       .join("");
-  return `<div class="${ROOT_CLASS} profile mode-classic"><main class="sc-layout sc-classic" style="--sc-width:${profile.canvas.width}px"><div class="sc-full">${col(
+  if (fullWidth === "anywhere") {
+    // Page order: each run of full-width boxes is a strip, each run of column boxes a section.
+    const parts: string[] = [];
+    let run: CompiledContainer[] = [];
+    let runFull = false;
+    const flush = () => {
+      if (!run.length) return;
+      parts.push(
+        runFull
+          ? `<div class="sc-full">${run.map(box).join("")}</div>`
+          : `<div class="sc-cols"><div class="column left">${col(run, "left")}</div><div class="column right">${col(run, "right")}</div></div>`,
+      );
+      run = [];
+    };
+    for (const c of profile.containers) {
+      const full = columnOf(c) === "full";
+      if (run.length && full !== runFull) flush();
+      runFull = full;
+      run.push(c);
+    }
+    flush();
+    return `<div class="${ROOT_CLASS} profile mode-classic"><main class="sc-layout sc-classic sc-sections" style="--sc-width:${width}px${splitVars}">${parts.join("")}</main></div>`;
+  }
+  const all = profile.containers;
+  return `<div class="${ROOT_CLASS} profile mode-classic"><main class="sc-layout sc-classic" style="--sc-width:${width}px${splitVars}"><div class="sc-full">${col(
+    all,
     "full",
-  )}</div><div class="column left">${col("left")}</div><div class="column right">${col("right")}</div></main></div>`;
+  )}</div><div class="column left">${col(all, "left")}</div><div class="column right">${col(all, "right")}</div></main></div>`;
 }
 
 /** Platform default look, driven by theme tokens. Users override any of it. */
@@ -163,7 +192,10 @@ body{background:var(--page-bg,#e5e5e5)}
   min-height:100vh;background:var(--bg);color:var(--text);font:12px/1.4 var(--font);padding:12px}
 .sc-root a{color:var(--link)}
 .sc-layout{max-width:var(--sc-width);margin:0 auto}
-.sc-classic{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-areas:"full full" "left right";gap:12px}
+.sc-classic{display:grid;grid-template-columns:minmax(0,var(--sc-left,2fr)) minmax(0,var(--sc-right,3fr));grid-template-areas:"full full" "left right";gap:12px}
+.sc-classic.sc-sections{display:flex;flex-direction:column}
+.sc-cols{display:grid;grid-template-columns:minmax(0,var(--sc-left,2fr)) minmax(0,var(--sc-right,3fr));gap:12px}
+.sc-sections>.sc-full,.sc-cols>.column.left,.sc-cols>.column.right{grid-area:auto}
 .sc-full{grid-area:full;display:flex;flex-direction:column;gap:12px}
 .sc-full:empty{display:none}
 .column.left{grid-area:left;display:flex;flex-direction:column;gap:12px}
@@ -204,6 +236,6 @@ body{background:var(--page-bg,#e5e5e5)}
 .empty{opacity:.6;font-style:italic}
 @keyframes sc-blink{50%{visibility:hidden}}
 .sc-blink{animation:sc-blink 1s step-end infinite}
-@media (max-width:640px){.sc-classic{grid-template-columns:1fr;grid-template-areas:"full" "left" "right"}.sc-grid{grid-template-columns:1fr;grid-auto-rows:auto}.sc-grid>.box{grid-column:auto!important;grid-row:auto!important}.sc-free{width:auto;height:auto!important;display:flex;flex-direction:column;gap:12px}.sc-free>.box{position:static!important;width:auto!important;height:auto!important;transform:none!important}.sc-root .sc-box{rotate:none!important}.friends-grid{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:640px){.sc-classic{grid-template-columns:1fr;grid-template-areas:"full" "left" "right"}.sc-cols{grid-template-columns:1fr}.sc-grid{grid-template-columns:1fr;grid-auto-rows:auto}.sc-grid>.box{grid-column:auto!important;grid-row:auto!important}.sc-free{width:auto;height:auto!important;display:flex;flex-direction:column;gap:12px}.sc-free>.box{position:static!important;width:auto!important;height:auto!important;transform:none!important}.sc-root .sc-box{rotate:none!important}.friends-grid{grid-template-columns:repeat(2,1fr)}}
 @media (prefers-reduced-motion:reduce){.sc-root *{animation-duration:0s!important;animation-iteration-count:1!important}}
 `.trim();

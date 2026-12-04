@@ -117,6 +117,19 @@ small store with undo/redo (`playground/store.ts`), and every edit is compiled a
   (theme tokens), canvas width and the box palette.
 - Classic and grid layouts can be converted to free placement in one click; the editor
   measures where each box currently renders and keeps it there.
+- Classic layouts: drag boxes between columns and up or down the page. A box's side handle,
+  dragged across the middle line, makes it span both columns (or puts it back in one).
+  `canvas.fullWidth: "anywhere"` reads the box list in page order, so each full-width box
+  splits the page into sections; older layouts (no `fullWidth`) keep full-width boxes in one
+  strip on top, and the editor switches them over without changing how they look. The line
+  between the columns drags to set `canvas.split` (the left column's percent, 20 to 80,
+  default 40, the 2:3 MySpace split).
+- Grid layouts: drag boxes to other cells; corner and side handles change how many cells a
+  box covers.
+- Groups: drag a box onto a group to put it inside (a line shows where), drag boxes around
+  inside a group, or drag one out onto the page. Groups nest at most three deep, and a group
+  can't go inside itself. Logic lives in `playground/arrange.ts`, tested in
+  `test/arrange.test.ts`.
 - The preview frame is drawn at the profile's real width and full height, then scaled to fit
   (Fit), shown at actual size (100%) or at phone width (Phone). The page scrolls, never the
   frame, so the mouse wheel works normally. Preview hides the editor and shows the profile

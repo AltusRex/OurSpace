@@ -55,7 +55,8 @@ https://www.w3ctech.com/topic/2226`));let l=r(...o);return l.postcssPlugin=e,l.p
 <meta name="referrer" content="no-referrer">
 <title>${V(e.user.name)}</title>
 <style>${eT}</style>
-<style>${t.css}</style>
+<style>${t.css}</style>${n.straightenBoxes?`
+<style>.sc-root .sc-box{rotate:none!important}</style>`:""}
 </head>
 <body>
 ${i}${o}

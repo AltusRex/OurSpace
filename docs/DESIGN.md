@@ -92,7 +92,8 @@ Any box, in any layout mode and inside groups, can also be tilted with `rotate` 
 itself (whole degrees, -180 to 180; an older free placement's `rotate` still works when the box
 has none). It compiles to the CSS `rotate` property, not `transform`, so a script's moves and
 spins add to the tilt instead of replacing it. Phone-width layouts drop the tilt so turned
-boxes can't run off a narrow screen. In the editor, the round handle above a selected box turns
+boxes can't run off a narrow screen. Members can also turn tilts off for every profile they visit (Settings,
+Accessibility, "Straighten tilted boxes"); the site passes that to the profile frame as `r=0`. In the editor, the round handle above a selected box turns
 it (Shift for 15° steps), and `[` / `]` turn it a degree at a time. Boxes without a placement are stacked down the left edge. The canvas
 height is computed from the lowest box.
 

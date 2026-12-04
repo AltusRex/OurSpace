@@ -96,4 +96,6 @@ export interface ProfileData {
 export interface Viewer {
   /** Visitor's own "Allow autoplay" setting (on by default on the site). When not true, nothing plays on load. */
   allowAutoplay?: boolean;
+  /** Visitor's own "Straighten tilted boxes" setting (Settings, Accessibility): boxes show unturned. */
+  straightenBoxes?: boolean;
 }

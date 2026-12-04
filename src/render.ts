@@ -113,7 +113,7 @@ export function renderProfileDocument(profile: CompiledProfile, data: ProfileDat
 <meta name="referrer" content="no-referrer">
 <title>${esc(data.user.name)}</title>
 <style>${BASE_CSS}</style>
-<style>${profile.css}</style>
+<style>${profile.css}</style>${viewer.straightenBoxes ? `\n<style>.sc-root .sc-box{rotate:none!important}</style>` : ""}
 </head>
 <body>
 ${body}${script}

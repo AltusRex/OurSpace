@@ -10,7 +10,7 @@ export interface ScriptStarter {
   label: string;
   description: string;
   boxes: ContainerInstance[];
-  /** The box the script is attached to. */
+  /** The box the script is attached to, or "" for a whole-profile script. */
   scriptBox: string;
   script: string;
 }
@@ -214,6 +214,67 @@ self:on("click", function(b)
   turn = turn + 360
   b:spin(turn, 0.6)
   b:set_text(fortunes[random(#fortunes)])
+end)
+`,
+  },
+
+  // Whole-profile scripts: they work on whatever boxes the profile has, through all_boxes().
+
+  "hover-wiggle": {
+    label: "Whole profile: boxes wiggle on hover",
+    description: "Every box on the profile tilts a little when the mouse moves over it.",
+    boxes: [],
+    scriptBox: "",
+    script: `-- Hover wiggle: every box tilts a little when the mouse is over it.
+-- This is a whole-profile script: all_boxes() is every box on the profile.
+
+for _, b in ipairs(all_boxes()) do
+  b:on("hover", function() b:spin(random(-3, 3), 0.15) end)
+  b:on("leave", function() b:spin(0, 0.3) end)
+end
+`,
+  },
+
+  "slide-in": {
+    label: "Whole profile: boxes slide in",
+    description: "When the profile opens, the boxes slide up into place one after another.",
+    boxes: [],
+    scriptBox: "",
+    script: `-- Slide in: boxes start a little lower and invisible, then slide up into
+-- place one after another, top to bottom.
+
+for i, b in ipairs(all_boxes()) do
+  b:fade(0, 0)
+  b:move_by(0, 30)
+  after(0.1 + i * 0.12, function()
+    b:fade(1, 0.5)
+    b:move_by(0, -30, { time = 0.5, ease = "ease-out" })
+  end)
+end
+`,
+  },
+
+  "secret-word": {
+    label: "Whole profile: secret word",
+    description: "Typing the secret word anywhere on the profile makes every box do a spin.",
+    boxes: [],
+    scriptBox: "",
+    script: `-- Secret word: type it anywhere on the profile and every box spins.
+-- Change the word to your own (letters and numbers only).
+local secret = "rawr"
+local typed = ""
+
+on_key(function(key)
+  typed = (typed .. key:lower()):sub(-#secret)
+  if typed == secret then
+    typed = ""
+    for i, b in ipairs(all_boxes()) do
+      after(i * 0.05, function()
+        b:spin(360, 0.8)
+        after(0.8, function() b:spin(0, 0) end)
+      end)
+    end
+  end
 end)
 `,
   },

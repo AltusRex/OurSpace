@@ -154,6 +154,14 @@ math.randomseed = function() end
 function now() return now_() end
 function mouse() return mx, my end
 function page_size() return pw, ph end
+-- Every box on the profile, top to bottom, then left to right.
+function all_boxes()
+  local list = {}
+  for name, b in pairs(bounds) do list[#list + 1] = { name = name, x = b.x, y = b.y } end
+  table.sort(list, function(p, q) if p.y ~= q.y then return p.y < q.y end return p.x < q.x end)
+  for i, p in ipairs(list) do list[i] = box(p.name) end
+  return list
+end
 function on_key(fn)
   if type(fn) ~= "function" then error("on_key() needs a function to run", 2) end
   handlers["\0key"] = fn

@@ -390,7 +390,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
           <ul>
             <li><code>local b = box("name")</code> then <code>b:move_to(x, y, { time = 0.5, ease = "bounce" })</code>, <code>b:move_by(dx, dy)</code>, <code>b:spin(deg, time)</code>, <code>b:scale(n, time)</code>, <code>b:fade(to, time)</code>, <code>b:show()</code>, <code>b:hide()</code></li>
             <li><code>b:set_text("hi")</code>, <code>b:set_image(2)</code> (shows the 2nd picture in the box), <code>b:set_style("color", "hotpink")</code>, <code>b:bounds()</code></li>
-            <li><code>b:on("click" | "hover" | "leave", function(b) ... end)</code>, <code>on_key(function(key) ... end)</code>, <code>mouse()</code>, <code>page_size()</code></li>
+            <li><code>b:on("click" | "hover" | "leave", function(b) ... end)</code>, <code>on_key(function(key) ... end)</code>, <code>mouse()</code>, <code>page_size()</code>, <code>all_boxes()</code> (every box on the profile, top to bottom)</li>
             <li><code>after(seconds, fn)</code>, <code>every(seconds, fn)</code>, <code>cancel(id)</code>, <code>random(a, b)</code>, <code>now()</code>, <code>print(...)</code></li>
             <li><code>scores.submit(n)</code> sends a score to your High scores box; <code>scores.on_update(fn)</code>, <code>scores.top()</code></li>
             <li>Start a script with <code>--@interactable</code> to make visitors press Play first. On a box's script, the Play button covers that box; add a box name, like <code>--@interactable game</code>, to put it on another box.</li>

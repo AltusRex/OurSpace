@@ -16,8 +16,14 @@ describe("script starters", () => {
     for (const base of [classic, free]) {
       const c = await compileLayout(withStarter(base, key), { hooks: fakeHooks, mediaOrigin: MEDIA });
       expect(c.diagnostics).toEqual([]);
-      expect(c.script).toBeUndefined();
-      expect(c.boxScripts).toEqual([{ box: SCRIPT_STARTERS[key].scriptBox, script: SCRIPT_STARTERS[key].script }]);
+      const s = SCRIPT_STARTERS[key];
+      if (s.scriptBox) {
+        expect(c.script).toBeUndefined();
+        expect(c.boxScripts).toEqual([{ box: s.scriptBox, script: s.script }]);
+      } else {
+        expect(c.script).toBe(s.script);
+        expect(c.boxScripts).toBeUndefined();
+      }
     }
   });
 

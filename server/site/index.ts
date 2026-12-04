@@ -24,6 +24,8 @@ import * as views from "./views.js";
 import * as invites from "./invites.js";
 import * as feedback from "./feedback.js";
 import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
+import { canScript, loadSettings, saveSettings, SETTINGS } from "../shared/settings.js";
+import * as scores from "./scores.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
@@ -91,6 +93,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   const friendsOf = /^\/friends\/of\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const convo = /^\/messages\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete)?$/.exec(path);
+  const scorePost = /^\/u\/([a-z0-9_]{3,20})\/scores$/.exec(path);
 
   if (method === "GET") {
     if (path === "/") return page(views.homePage(ctx.user, ctx.user ? await social.newMembersPanel(ctx, ctx.user) : undefined));
@@ -100,7 +103,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/settings") return requireUser(ctx, (u) => page(views.settingsPage(u, base32Encode(newTotpSecret()))));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
-    if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
+    if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u, new URL(env.CONTENT_ORIGIN).origin), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
     if (path === "/api/profile") return ctx.user ? profileGet(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
     if (addFriend) return requireUser(ctx, (u) => friends.addFriendPage(ctx, u, addFriend[1]));
@@ -127,6 +130,9 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/admin/invites") return requireAdmin(ctx, (u) => createInvite(ctx, u));
     if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
     if (path === "/admin/inviter") return requireAdmin(ctx, () => invites.setInviter(ctx));
+    if (path === "/admin/settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u));
+    if (scorePost) return ctx.user ? scores.submit(ctx, ctx.user, scorePost[1]) : json({ error: "Sign in first." }, 401);
+    if (path === "/scores/clear") return requireUser(ctx, (u) => scores.clear(ctx, u));
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
     if (path === "/invites/revoke") return requireInviter(ctx, (u) => invites.revokePost(ctx, u));
     if (path === "/feedback") return requireUser(ctx, (u) => feedback.feedbackPost(ctx, u));
@@ -366,7 +372,7 @@ async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
 /* ---------------------------------------------------------------- admin */
 
 async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
-  const [inviteRows, users, stats] = await Promise.all([
+  const [inviteRows, users, stats, settings] = await Promise.all([
     ctx.db
       .prepare(
         `SELECT i.id, i.note, i.created_at, i.expires_at, i.used_at, u.username AS used_by_name, c.username AS created_by_name
@@ -383,8 +389,18 @@ async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: str
       .prepare("SELECT name, SUM(count) AS count FROM daily_stats WHERE day >= ? GROUP BY name ORDER BY count DESC LIMIT 40")
       .bind(statDay(ctx.now - 6 * 86400))
       .all<{ name: string; count: number }>(),
+    loadSettings(ctx.db),
   ]);
-  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, ctx.now, newLink, error), status);
+  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, newLink, error), status);
+}
+
+async function saveAdminSettings(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return adminView(ctx, u, undefined, "That form didn't come through.", 400);
+  const values: Record<string, unknown> = {};
+  for (const spec of SETTINGS) values[spec.key] = spec.kind === "boolean" ? (form.get(spec.key) === "1" ? 1 : 0) : form.get(spec.key) ?? spec.default;
+  await saveSettings(ctx.db, values, ctx.now);
+  return redirect("/admin#settings");
 }
 
 async function createInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
@@ -414,12 +430,16 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string, commentErr
   const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
   const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}`;
   let frameOrigins: string[] = [];
+  let hasScript = false;
   try {
-    frameOrigins = owner.compiled_json ? ((JSON.parse(owner.compiled_json) as { frameOrigins?: string[] }).frameOrigins ?? []) : [];
+    const compiled = owner.compiled_json ? (JSON.parse(owner.compiled_json) as { frameOrigins?: string[]; script?: string }) : {};
+    frameOrigins = compiled.frameOrigins ?? [];
+    hasScript = typeof compiled.script === "string" && compiled.script.length > 0;
   } catch {}
+  const scripted = hasScript && (await loadSettings(ctx.db)).scriptingEnabled;
   const [rel, list] = await Promise.all([friends.relation(ctx.db, u.id, owner.id), social.loadComments(ctx.db, owner.id)]);
   const below = social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft);
-  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }), friends.friendButton(rel, owner), below), commentError ? 400 : 200);
+  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }, scripted), friends.friendButton(rel, owner), below, scripted), commentError ? 400 : 200);
 }
 
 async function commentPost(ctx: Ctx, u: SessionUser, name: string): Promise<Response> {
@@ -453,10 +473,17 @@ async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {
   } catch {
     return json({ ok: false, error: "That wasn't valid JSON." }, 400);
   }
+  const settings = await loadSettings(ctx.db);
+  const script = (body as { layout?: { layout?: { script?: unknown }; script?: unknown } } | null)?.layout;
+  const hasScript = [script?.script, script?.layout?.script].some((s) => typeof s === "string" && s.trim() !== "");
+  if (hasScript && !(await canScript(ctx.db, u, settings))) {
+    return json({ ok: false, error: `Profile scripts unlock once you have ${settings.scriptUnlockFriends} friends. Remove the script to save the rest of your layout.` }, 403);
+  }
   const result = await saveProfile(
     { db: ctx.db, keys: await ctx.keys(), contentOrigin: ctx.env.CONTENT_ORIGIN, fetch: ctx.env.FETCH ?? ((url, init) => fetch(url, init)), now: ctx.now },
     u.id,
     body,
+    { maxScriptBytes: settings.scriptLimits.maxBytes },
   );
   ctx.track(result.ok ? "profile-saved" : "profile-rejected");
   if (!result.ok) return json({ ok: false, error: result.error }, result.status);

@@ -500,6 +500,34 @@ export class Editor {
     titleRows.push(
       textField("Title", box.title ?? defaultTitle, 120, (v) => edit((b) => (b.title = v), "title"), "Shown in the box's title bar. {name} is your name."),
     );
+    // The box's name is its id: scripts find it with box("name"), CSS with #name.
+    const nameInput = document.createElement("input");
+    nameInput.id = fieldId();
+    nameInput.value = id;
+    nameInput.maxLength = 32;
+    nameInput.spellcheck = false;
+    const nameRow = labelled("Name", nameInput, `Scripts find this box with box("${id}"), CSS with #${id}. Lowercase letters, numbers and dashes.`);
+    nameInput.addEventListener("change", () => {
+      const next = nameInput.value.trim().toLowerCase();
+      if (next === id) return;
+      const hint = nameRow.querySelector("small");
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(next)) {
+        if (hint) hint.textContent = "Start with a letter; use only lowercase letters, numbers and dashes.";
+        nameInput.value = id;
+        return;
+      }
+      if (allIds(this.store.layout.containers).has(next)) {
+        if (hint) hint.textContent = `Another box is already called "${next}".`;
+        nameInput.value = id;
+        return;
+      }
+      this.store.update((l) => {
+        const found = findBox(l.containers, id);
+        if (found) found.box.id = next;
+      }, "inspector", `${id}:rename`);
+      this.select(next);
+    });
+    titleRows.push(nameRow);
     out.push(section("Box", ...titleRows));
 
     // Position

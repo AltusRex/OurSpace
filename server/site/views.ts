@@ -5,6 +5,7 @@ import { otpauthUri } from "../shared/totp.js";
 import { qrSvg } from "./qr.js";
 import type { SessionUser } from "./session.js";
 import { inviteTable, newLinkPanel } from "./invites.js";
+import { SETTINGS } from "../shared/settings.js";
 
 export const ASSET_VERSION = "1";
 
@@ -230,6 +231,7 @@ export function adminPage(
   invites: InviteRow[],
   users: UserRow[],
   stats: { name: string; count: number }[],
+  settings: Record<string, number>,
   now: number,
   newLink?: string,
   error?: string,
@@ -260,6 +262,13 @@ ${panel("Invites", inviteTable(invites, now, "/admin/invites/revoke", true))}
       : html`<form method="post" action="/admin/inviter"><input type="hidden" name="username" value="${u.username}"><input type="hidden" name="on" value="${u.can_invite ? "0" : "1"}"><button class="secondary small" type="submit">${u.can_invite ? "Inviter: turn off" : "Make inviter"}</button></form>`
   }</td></tr>`,
 )}</tbody></table></div></section>
+<section class="panel" id="settings"><h1>Profile scripts</h1><div class="body">
+<p class="muted">Limits for Lua profile scripts and games. Changes apply to the next page view; every value is kept within a safe range.</p>
+<form method="post" action="/admin/settings" class="settings-form">${SETTINGS.map((s) =>
+  s.kind === "boolean"
+    ? html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`
+    : html`<label for="set-${s.key}">${s.label}</label><input type="number" id="set-${s.key}" name="${s.key}" value="${settings[s.key]}" min="${s.min}" max="${s.max}"><p class="hint">${s.hint}</p>`,
+)}<button type="submit">Save settings</button></form></div></section>
 ${panel(
   "Last 7 days",
   stats.length
@@ -270,7 +279,15 @@ ${panel(
   );
 }
 
-export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string, sandbox: string, friend: Html, below: Html): Html {
+export function profilePage(
+  user: SessionUser,
+  owner: { username: string; display_name: string },
+  frameSrc: string,
+  sandbox: string,
+  friend: Html,
+  below: Html,
+  scripted = false,
+): Html {
   const mine = user.username === owner.username;
   return page(
     owner.display_name,
@@ -279,15 +296,16 @@ export function profilePage(user: SessionUser, owner: { username: string; displa
 ${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
 <a href="/friends/of/${owner.username}">Friends</a> <a href="#comments">Comments</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
-  sandbox="${sandbox}"
+  sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
   referrerpolicy="no-referrer" loading="eager"></iframe>
 ${below}`,
+    { script: scripted },
   );
 }
 
 /** The live editor. Same layout and element ids as playground/template.html; the app is server/site/editor/app.ts. */
-export function editorPage(user: SessionUser): Html {
+export function editorPage(user: SessionUser, contentOrigin = ""): Html {
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -297,7 +315,7 @@ export function editorPage(user: SessionUser): Html {
 <link rel="stylesheet" href="/static/editor.css?v=${ASSET_VERSION}">
 <script src="/static/editor.js?v=${ASSET_VERSION}" defer></script>
 </head>
-<body class="editor-page">
+<body class="editor-page" data-content-origin="${contentOrigin}">
 <nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/friends">Friends</a><a href="/settings">Settings</a><a href="/feedback">Feedback</a></nav>
 <header class="band">
   <div class="head">
@@ -326,12 +344,34 @@ export function editorPage(user: SessionUser): Html {
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
         <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
+        <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
         <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
       </div>
       <div id="pane-design" role="tabpanel"><div id="design-panel" class="design-panel"></div></div>
       <div id="pane-css" role="tabpanel" hidden><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+      <div id="pane-script" role="tabpanel" hidden>
+        <div class="script-bar">
+          <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>
+          <button type="button" id="script-run" title="Run your script in the preview, the way visitors will see it">▶ Run in preview</button>
+        </div>
+        <textarea id="script" spellcheck="false" aria-label="Your Lua script" placeholder="-- Your Lua script goes here. Pick a starter above to see how it works."></textarea>
+        <p id="script-status" class="panel-note" role="status"></p>
+        <details class="script-help panel-note"><summary>What scripts can do</summary>
+          <p>Scripts are written in <a href="https://www.lua.org/pil/contents.html" target="_blank" rel="noopener">Lua</a> and can only touch your own boxes, found by their Name (in the Design tab).</p>
+          <ul>
+            <li><code>local b = box("name")</code> then <code>b:move_to(x, y, { time = 0.5, ease = "bounce" })</code>, <code>b:move_by(dx, dy)</code>, <code>b:spin(deg, time)</code>, <code>b:scale(n, time)</code>, <code>b:fade(to, time)</code>, <code>b:show()</code>, <code>b:hide()</code></li>
+            <li><code>b:set_text("hi")</code>, <code>b:set_image(2)</code> (shows the 2nd picture in the box), <code>b:set_style("color", "hotpink")</code>, <code>b:bounds()</code></li>
+            <li><code>b:on("click" | "hover" | "leave", function(b) ... end)</code>, <code>on_key(function(key) ... end)</code>, <code>mouse()</code>, <code>page_size()</code></li>
+            <li><code>after(seconds, fn)</code>, <code>every(seconds, fn)</code>, <code>cancel(id)</code>, <code>random(a, b)</code>, <code>now()</code>, <code>print(...)</code></li>
+            <li><code>scores.submit(n)</code> sends a score to your High scores box; <code>scores.on_update(fn)</code>, <code>scores.top()</code></li>
+            <li>Start the script with <code>--@interactable</code> to make visitors press Play first.</li>
+          </ul>
+          <p>Scripts can't reach the internet, other pages or anyone's account, and one that runs too long is paused.</p>
+        </details>
+        <form method="post" action="/scores/clear" class="panel-note"><button type="submit" class="secondary">Clear my high scores</button></form>
+      </div>
       <div id="pane-boxes" role="tabpanel" hidden>
         <p class="panel-note">The boxes on your profile: type, placement, settings and styles.</p>
         <textarea id="boxes" spellcheck="false" aria-label="Boxes"></textarea>
@@ -360,6 +400,8 @@ export function editorPage(user: SessionUser): Html {
           <iframe id="preview" sandbox="allow-same-origin" scrolling="no" title="Profile preview"></iframe>
           <div id="overlay" class="overlay" aria-hidden="true"></div>
         </div>
+        <!-- The script preview runs scripts, so it gets its own opaque-origin frame (no allow-same-origin). -->
+        <iframe id="script-preview" sandbox="allow-scripts" title="Profile preview with your script running" hidden></iframe>
       </div>
     </section>
   </div>

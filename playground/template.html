@@ -107,6 +107,11 @@ dialog h2{margin:0 0 8px;font-size:20px}
 .dialog-actions button{font:inherit;font-size:14px;padding:8px 14px;border-radius:4px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
 .dialog-actions button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:bold}
 @media(max-width:900px){.work{grid-template-columns:1fr}.editor{position:static}.stage{order:-1}textarea,#messages,#output,.design-panel{height:60vh}}
+.script-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px 0}
+#script{height:calc(var(--pane-h) - 60px)}
+.panel-note.bad{color:#b00020;font-weight:bold}
+.script-help summary{cursor:pointer;font-weight:bold}
+.script-help code{white-space:nowrap}
 </style>
 
 <header class="band">
@@ -135,6 +140,7 @@ dialog h2{margin:0 0 8px;font-size:20px}
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
         <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
+        <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
         <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
@@ -144,6 +150,14 @@ dialog h2{margin:0 0 8px;font-size:20px}
       </div>
       <div id="pane-css" role="tabpanel" hidden>
         <textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
+      </div>
+      <div id="pane-script" role="tabpanel" hidden>
+        <div class="script-bar">
+          <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>
+        </div>
+        <textarea id="script" spellcheck="false" aria-label="Your Lua script" placeholder="-- Your Lua script goes here. Pick a starter above to see how it works."></textarea>
+        <p id="script-status" class="panel-note" role="status"></p>
+        <p class="panel-note">Scripts run on the OurSpace site, inside your profile only. They can move, change and listen to your own boxes, by name. This playground saves the script but doesn't run it.</p>
       </div>
       <div id="pane-boxes" role="tabpanel" hidden>
         <p class="panel-note">The boxes on your profile, as a drag-and-drop editor would save them: type, placement, settings and styles.</p>

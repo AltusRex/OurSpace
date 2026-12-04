@@ -65,6 +65,11 @@ export interface Layout {
   containers: ContainerInstance[];
   /** Hand-written SpaceCSS (normal CSS plus aliases). */
   css?: string;
+  /**
+   * A Lua profile script (see src/script/). It can only move, change and listen to this
+   * profile's own boxes, by their ids. Runs in a worker inside the sandboxed profile frame.
+   */
+  script?: string;
 }
 
 /** Per-render data supplied by the platform (never by the layout author). */
@@ -72,6 +77,8 @@ export interface ProfileData {
   user: { name: string; picture?: string; headline?: string; mood?: string; status?: string; online?: boolean };
   friends?: { name: string; url: string; picture?: string }[];
   comments?: { author: string; authorUrl: string; picture?: string; date: string; text: string }[];
+  /** Best scores from this profile's script game, highest first (High scores box). */
+  scores?: { name: string; url: string; score: number }[];
   /** Platform-generated links for the contact box (add friend, message, ...). */
   actions?: { label: string; url: string }[];
 }

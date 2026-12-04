@@ -8,6 +8,7 @@ import { Viewport, type ViewMode } from "./viewport.js";
 import { Store, type Source } from "./store.js";
 import { autosave, checkLayout, downloadLayout, readAutosave, type CheckReport } from "./storage.js";
 import { SPACECSS_VERSION } from "../src/version.js";
+import { setupScriptTab } from "./script-tab.js";
 import { FRIEND_NAMES, UPLOADS, friendPics, me, placeholder } from "./samples.js";
 
 const MEDIA = "https://media.ourspace.example";
@@ -94,6 +95,7 @@ for (const [key, p] of Object.entries(PRESETS)) {
 }
 
 const store = new Store(structuredClone(PRESETS.free.layout));
+setupScriptTab(store);
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
 const viewport = new Viewport(
   { outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") },
@@ -108,7 +110,7 @@ for (const b of viewButtons)
   });
 
 function boxesJson(l: Layout) {
-  const { css: _css, ...rest } = l;
+  const { css: _css, script: _script, ...rest } = l;
   return JSON.stringify(rest, null, 2);
 }
 
@@ -120,7 +122,7 @@ store.on((layout, source: Source) => {
   undoBtn.disabled = !store.canUndo;
   redoBtn.disabled = !store.canRedo;
   autosave(layout);
-  schedule(source === "css" || source === "boxes" || source === "inspector" ? 200 : 0);
+  schedule(source === "css" || source === "script" || source === "boxes" || source === "inspector" ? 200 : 0);
 });
 
 let seq = 0;
@@ -193,7 +195,7 @@ boxesBox.addEventListener("input", () => {
   try {
     const parsed = JSON.parse(boxesBox.value);
     boxesBox.classList.remove("bad");
-    store.set({ ...parsed, css: store.layout.css }, "boxes", "boxes-typing");
+    store.set({ ...parsed, css: store.layout.css, script: store.layout.script }, "boxes", "boxes-typing");
   } catch (e) {
     boxesBox.classList.add("bad");
     status.textContent = `Boxes: ${(e as Error).message}`;

@@ -9,6 +9,9 @@ export type { ContainerType, PropSpec, EmbedProvider, EmbedRef } from "./contain
 export { compileLayout } from "./compile.js";
 export type { CompileOptions, CompiledProfile, CompiledContainer } from "./compile.js";
 export { renderProfileDocument, renderBody, contentSecurityPolicy, profileHeaders, profileSandbox, BASE_CSS } from "./render.js";
+export type { RenderOptions, ScriptRender } from "./render.js";
+export { DEFAULT_SCRIPT_LIMITS, normalizeLimits, isInteractable } from "./script/limits.js";
+export type { ScriptLimits } from "./script/limits.js";
 export { SPACECSS_VERSION } from "./version.js";
 export { toLayoutFile, readLayoutFile, compareVersions, LAYOUT_FILE_FORMAT } from "./layoutfile.js";
 export type { LayoutFile, ReadResult } from "./layoutfile.js";

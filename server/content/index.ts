@@ -16,13 +16,19 @@ import { escapeHtml } from "../shared/html.js";
 import { MEDIA_KINDS, mediaTypeOk, verifyMediaPath } from "../shared/media.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import { STICKERS } from "../shared/stickers.js";
+import { loadSettings } from "../shared/settings.js";
 
 export interface ContentEnv {
   DB: D1Database;
   AUTH_SECRET: string;
   /** Origin of the main site, the only page allowed to frame profiles. */
   SITE_ORIGIN: string;
+  /** Static files: the Lua script runtime at /rt/lua-runtime.js (built by scripts/build-runtime.mjs). */
+  ASSETS?: { fetch(req: Request): Promise<Response> };
 }
+
+/** Where profile scripts' runtime is served. The CSP of scripted profiles names exactly this path. */
+const RUNTIME_PATH = "/rt/lua-runtime.js";
 
 interface ProfileRow extends ProfileOwner {
   compiled_json: string | null;
@@ -80,6 +86,7 @@ async function handle(req: Request, env: ContentEnv, deps: ContentDeps): Promise
     return new Response(svg, { headers: { ...MEDIA_HEADERS, "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
   }
   if (path.startsWith("/m/")) return media(req, env, deps);
+  if (path === RUNTIME_PATH) return runtime(req, env);
 
   const match = /^\/([a-z0-9_]{3,20})$/.exec(path);
   if (!match) return plain(404, "Not found");
@@ -117,10 +124,27 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
     });
   }
   const compiled = JSON.parse(row.compiled_json) as CompiledProfile;
-  const data = await loadProfileData(env.DB, row, siteOrigin);
-  const doc = renderProfileDocument(compiled, data, { mediaOrigin });
+  const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin), compiled.script ? loadSettings(env.DB) : null]);
+  const script = settings?.scriptingEnabled ? { runtimeUrl: `${mediaOrigin}${RUNTIME_PATH}`, limits: settings.scriptLimits } : null;
+  const doc = renderProfileDocument(compiled, data, { mediaOrigin, script });
   return new Response(doc, {
-    headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },
+    headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin, script), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
+/** The script runtime. Loaded by sandboxed (opaque-origin) profile frames and the editor preview. */
+async function runtime(req: Request, env: ContentEnv): Promise<Response> {
+  if (!env.ASSETS) return plain(404, "Not built. Run npm run build:runtime.");
+  const res = await env.ASSETS.fetch(new Request(new URL(RUNTIME_PATH, req.url)));
+  if (!res.ok) return plain(404, "Not found");
+  return new Response(res.body, {
+    headers: {
+      ...BASE_HEADERS,
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Cache-Control": "public, max-age=300",
+    },
   });
 }
 

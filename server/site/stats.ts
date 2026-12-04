@@ -18,7 +18,8 @@ export type StatEvent =
   | "friend-request"
   | "friend-accepted"
   | "invite-created"
-  | "feedback";
+  | "feedback"
+  | "score";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
@@ -26,11 +27,13 @@ const ROUTES: [RegExp, string][] = [
   [/^\/join\/[^/]+$/, "/join/:invite"],
   [/^\/u\/[^/]+$/, "/u/:name"],
   [/^\/u\/[^/]+\/comments(\/delete)?$/, "/u/:name/comments"],
+  [/^\/u\/[^/]+\/scores$/, "/u/:name/scores"],
   [/^\/friends\/(add|of)\/[^/]+$/, "/friends/$1/:name"],
   [/^\/friends\/(respond|remove|top8)$/, ""],
   [/^\/messages\/[^/]+$/, "/messages/:name"],
   [/^\/settings\/[a-z-]+$/, ""],
   [/^\/admin\/[a-z/-]+$/, ""],
+  [/^\/scores\/clear$/, ""],
   [/^\/invites\/revoke$/, ""],
   [/^\/api\/profile$/, ""],
 ];

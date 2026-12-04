@@ -4,3 +4,4 @@ scratch
 .wrangler
 .dev.vars
 server/site/public
+server/content/public

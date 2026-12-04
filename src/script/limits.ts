@@ -1,0 +1,59 @@
+/**
+ * Limits for Lua profile scripts. These are the defaults; the site keeps its own copy in the
+ * site_settings table so an admin can loosen or tighten them without a code change, and passes
+ * them to the profile frame at render time.
+ */
+export interface ScriptLimits {
+  /** Largest script source, in bytes. Checked when a profile is saved. */
+  maxBytes: number;
+  /** Lua instructions one callback (start-up, a timer, a click) may run before it's stopped. */
+  instructionsPerCall: number;
+  /** Callbacks that may run out of budget before the whole script is paused. */
+  strikes: number;
+  /** Timers that may be waiting at once. */
+  maxTimers: number;
+  /** Shortest timer interval, in seconds (about 30 frames a second). */
+  minInterval: number;
+  /** Commands (moves, text changes, ...) a script may send per second. Extra ones are dropped. */
+  commandsPerSecond: number;
+  /** Times per second one box may flash: show/hide, fade, or a colour change. Protects visitors from strobing. */
+  flashesPerSecond: number;
+  /** Longest text a script may put in a box. */
+  maxText: number;
+  /** Seconds between high-score submissions from one visit. */
+  scoreInterval: number;
+}
+
+export const DEFAULT_SCRIPT_LIMITS: ScriptLimits = {
+  maxBytes: 32 * 1024,
+  instructionsPerCall: 200_000,
+  strikes: 3,
+  maxTimers: 50,
+  minInterval: 0.03,
+  commandsPerSecond: 600,
+  flashesPerSecond: 3,
+  maxText: 500,
+  scoreInterval: 2,
+};
+
+/** Clamps untrusted limit values (from settings or the page) into ranges that stay safe. */
+export function normalizeLimits(raw: Partial<Record<keyof ScriptLimits, unknown>> | null | undefined): ScriptLimits {
+  const out = { ...DEFAULT_SCRIPT_LIMITS };
+  const clamp = (k: keyof ScriptLimits, min: number, max: number) => {
+    const v = Number(raw?.[k]);
+    if (Number.isFinite(v)) out[k] = Math.min(max, Math.max(min, v));
+  };
+  clamp("maxBytes", 1024, 256 * 1024);
+  clamp("instructionsPerCall", 10_000, 5_000_000);
+  clamp("strikes", 1, 20);
+  clamp("maxTimers", 1, 500);
+  clamp("minInterval", 0.016, 10);
+  clamp("commandsPerSecond", 10, 5000);
+  clamp("flashesPerSecond", 1, 10);
+  clamp("maxText", 10, 5000);
+  clamp("scoreInterval", 0.5, 600);
+  return out;
+}
+
+/** A script that starts with a `--@interactable` line waits for the visitor to press Play. */
+export const isInteractable = (source: string) => /^\s*--\s*@interactable\b/m.test(source);

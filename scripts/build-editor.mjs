@@ -11,7 +11,7 @@ const out = "server/site/public/static";
 mkdirSync(out, { recursive: true });
 
 const empty = { name: "empty-node-builtins", setup(b) {
-  b.onResolve({ filter: /^(fs|path|url|source-map-js|nanoid\/non-secure)$/ }, (a) => ({ path: a.path, namespace: "empty" }));
+  b.onResolve({ filter: /^(fs|path|url|os|child_process|crypto|tmp|readline-sync|source-map-js|nanoid\/non-secure)$/ }, (a) => ({ path: a.path, namespace: "empty" }));
   b.onLoad({ filter: /.*/, namespace: "empty" }, () => ({ contents: "export default {}; export const join = () => ''; export const resolve = () => ''; export const nanoid = () => 'x';", loader: "js" }));
 } };
 
@@ -25,7 +25,8 @@ await build({
   target: "es2022",
   minify: true,
   legalComments: "none",
-  define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
+  // Fengari (the Lua syntax check) reads process.env.FENGARICONF when it loads.
+  define: { "process.env.NODE_ENV": '"production"', "process.env.FENGARICONF": "undefined", global: "globalThis" },
   plugins: [empty],
   logLevel: "warning",
 });
@@ -41,6 +42,10 @@ body.editor-page{margin:0}
 .save-state{font-size:13px;color:#dbe6ff}
 .save-state.unsaved{color:#ffcc66;font-weight:bold}
 .controls a.button-link{color:#fff;font-size:14px}
+#script-preview{display:block;width:100%;height:75vh;border:0;background:#fff}
+.frame-outer.running{height:auto!important;overflow:visible}
+.script-help ul{margin:6px 0;padding-left:20px}
+.script-help li{margin:3px 0}
 `;
 writeFileSync(`${out}/editor.css`, css + extra);
 console.log(`${out}/editor.js + editor.css`);

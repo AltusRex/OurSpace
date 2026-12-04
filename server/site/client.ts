@@ -66,6 +66,30 @@ export const CLIENT_JS = `"use strict";
   // Coming back with the Back button restores a page whose buttons were disabled.
   addEventListener("pageshow", () => document.querySelectorAll("form[data-derive] button").forEach((b) => (b.disabled = false)));
 })();
+
+// Profile games: a profile script's scores.submit() arrives as a message from the profile frame.
+// Only that frame is listened to; the score is saved as the signed-in visitor and the new board
+// is sent back so the High scores box updates without a reload.
+(() => {
+  const frame = document.querySelector("iframe.profile-frame[data-scores]");
+  if (!frame) return;
+  window.addEventListener("message", async (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data;
+    if (!m || m.type !== "ourspace:score" || typeof m.score !== "number" || !isFinite(m.score)) return;
+    try {
+      const res = await fetch(frame.dataset.scores, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ score: m.score }),
+      });
+      if (!res.ok) return;
+      const body = await res.json();
+      if (Array.isArray(body.top)) frame.contentWindow.postMessage({ type: "ourspace:scores", list: body.top }, "*");
+    } catch {}
+  });
+})();
 `;
 
 export const SITE_CSS = `

@@ -16,15 +16,31 @@ import type { CompiledContainer, CompiledProfile } from "./compile.js";
 import { CONTAINER_TYPES, esc } from "./containers.js";
 import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
 import type { ProfileData, Viewer } from "./model.js";
+import type { ScriptLimits } from "./script/limits.js";
 
 export interface RenderOptions {
   mediaOrigin: string;
   viewer?: Viewer;
+  /**
+   * Run the profile's Lua script, if it has one: the exact URL of the script runtime and the
+   * limits to run it under. Leave out to render the profile without its script.
+   */
+  script?: ScriptRender | null;
 }
 
-export function contentSecurityPolicy(profile: CompiledProfile, mediaOrigin: string): string {
+export interface ScriptRender {
+  runtimeUrl: string;
+  limits: ScriptLimits;
+}
+
+/** The runtime URL when this profile's script will run, else null. */
+const scriptRuntime = (profile: Pick<CompiledProfile, "script">, script?: ScriptRender | null): string | null =>
+  profile.script && script ? script.runtimeUrl : null;
+
+export function contentSecurityPolicy(profile: CompiledProfile, mediaOrigin: string, script?: ScriptRender | null): string {
   const media = new URL(mediaOrigin).origin;
   const frames = profile.frameOrigins.length ? profile.frameOrigins.join(" ") : "'none'";
+  const runtime = scriptRuntime(profile, script);
   return [
     "default-src 'none'",
     `img-src ${media}`,
@@ -32,7 +48,10 @@ export function contentSecurityPolicy(profile: CompiledProfile, mediaOrigin: str
     `font-src ${media}`,
     "style-src 'unsafe-inline'",
     `frame-src ${frames}`,
-    "script-src 'none'",
+    // A scripted profile loads exactly one file, the runtime, which starts the script in a
+    // worker made from a blob. Neither can fetch anything: connect-src stays 'none'.
+    runtime ? `script-src ${runtime.split("?")[0]}` : "script-src 'none'",
+    ...(runtime ? ["worker-src blob:"] : []),
     "connect-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",
@@ -51,14 +70,17 @@ const BASE_SANDBOX = "allow-popups allow-popups-to-escape-sandbox allow-top-navi
  * whatever the sandbox says, it lives on the cookieless user-content origin, and all of its
  * HTML went through the sanitizer. Profiles without embeds keep the full script-free sandbox.
  */
-export function profileSandbox(profile: Pick<CompiledProfile, "frameOrigins">): string {
-  return profile.frameOrigins.length ? `${BASE_SANDBOX} allow-scripts allow-same-origin allow-presentation` : BASE_SANDBOX;
+export function profileSandbox(profile: Pick<CompiledProfile, "frameOrigins">, scripted = false): string {
+  if (profile.frameOrigins.length) return `${BASE_SANDBOX} allow-scripts allow-same-origin allow-presentation`;
+  // A script alone gets scripts but keeps the opaque origin: no storage, no same-origin anything.
+  return scripted ? `${BASE_SANDBOX} allow-scripts` : BASE_SANDBOX;
 }
 
 /** HTTP headers for the user-content origin. `frame-ancestors` and `sandbox` only work as headers. */
-export function profileHeaders(profile: CompiledProfile, mediaOrigin: string, mainSiteOrigin: string): Record<string, string> {
+export function profileHeaders(profile: CompiledProfile, mediaOrigin: string, mainSiteOrigin: string, script?: ScriptRender | null): Record<string, string> {
+  const scripted = scriptRuntime(profile, script) !== null;
   return {
-    "Content-Security-Policy": `${contentSecurityPolicy(profile, mediaOrigin)}; frame-ancestors ${mainSiteOrigin}; sandbox ${profileSandbox(profile)}`,
+    "Content-Security-Policy": `${contentSecurityPolicy(profile, mediaOrigin, script)}; frame-ancestors ${mainSiteOrigin}; sandbox ${profileSandbox(profile, scripted)}`,
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-site",
@@ -70,19 +92,26 @@ export function profileHeaders(profile: CompiledProfile, mediaOrigin: string, ma
 export function renderProfileDocument(profile: CompiledProfile, data: ProfileData, opts: RenderOptions): string {
   const viewer = opts.viewer ?? {};
   const body = renderBody(profile, data, viewer);
+  const runtime = scriptRuntime(profile, opts.script);
+  // The script travels as an escaped data attribute: the runtime reads it as text.
+  const script = runtime
+    ? `\n<div id="sc-script" hidden data-src="${esc(profile.script)}" data-interactable="${profile.interactable ? "1" : "0"}" data-limits="${esc(
+        JSON.stringify(opts.script!.limits),
+      )}"></div>\n<script src="${esc(runtime)}" defer></script>`
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${esc(contentSecurityPolicy(profile, opts.mediaOrigin))}">
+<meta http-equiv="Content-Security-Policy" content="${esc(contentSecurityPolicy(profile, opts.mediaOrigin, opts.script))}">
 <meta name="referrer" content="no-referrer">
 <title>${esc(data.user.name)}</title>
 <style>${BASE_CSS}</style>
 <style>${profile.css}</style>
 </head>
 <body>
-${body}
+${body}${script}
 </body>
 </html>`;
 }
@@ -160,6 +189,9 @@ body{background:var(--page-bg,#e5e5e5)}
 .sc-t-music-player audio{width:100%}
 .embed-gate summary{cursor:pointer;font-weight:bold;padding:6px;background:var(--label-bg)}
 .embed-frame{width:100%;border:0;display:block;margin-top:6px}
+.high-scores{margin:0;padding-left:28px}
+.high-scores li{padding:2px 0}
+.high-scores .score{float:right;font-weight:bold;color:var(--accent)}
 .sc-blocked-link{text-decoration:line-through;opacity:.7}
 .empty{opacity:.6;font-style:italic}
 @keyframes sc-blink{50%{visibility:hidden}}

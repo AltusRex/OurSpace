@@ -9,6 +9,7 @@ import { Diagnostics, type Diagnostic } from "./diagnostics.js";
 import { ResolveCache, type Hooks } from "./hooks.js";
 import { sanitizeUserHtml, type HtmlEnv } from "./html.js";
 import { LAYOUT_VERSION, type Canvas, type ContainerInstance, type Layout } from "./model.js";
+import { isInteractable } from "./script/limits.js";
 
 export interface CompileOptions {
   hooks: Hooks;
@@ -18,6 +19,8 @@ export interface CompileOptions {
   outbound?: (finalUrl: string) => string;
   limits?: Partial<CssLimits>;
   maxContainers?: number;
+  /** Largest profile script in bytes (default 32 KB). */
+  maxScriptBytes?: number;
 }
 
 /** A normalized container: every prop is safe to print (after escaping text). */
@@ -38,6 +41,10 @@ export interface CompiledProfile {
   css: string;
   /** Third-party origins that embeds may frame (used for the CSP frame-src). */
   frameOrigins: string[];
+  /** The profile's Lua script, if it has one. Rendered as data, never as HTML or JavaScript. */
+  script?: string;
+  /** The script starts with `--@interactable`: visitors press Play to start it. */
+  interactable?: boolean;
   diagnostics: Diagnostic[];
 }
 
@@ -239,6 +246,10 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
     if (r.css) cssParts.push(r.css);
   }
 
+  // The script is stored as text. It only ever reaches visitors as a data attribute that the
+  // script runtime reads, so nothing in it can become HTML or JavaScript.
+  const script = normalizeScript(layout.script, opts.maxScriptBytes ?? 32 * 1024, d);
+
   return {
     pending,
     profile: {
@@ -247,6 +258,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       containers,
       css: cssParts.join("\n"),
       frameOrigins: [...frameOrigins].sort(),
+      ...(script ? { script, interactable: isInteractable(script) } : {}),
       diagnostics: d.items,
     },
   };
@@ -357,7 +369,20 @@ function validateShape(input: unknown, d: Diagnostics): Layout {
     canvas: l.canvas && typeof l.canvas === "object" ? l.canvas : undefined,
     containers: Array.isArray(l.containers) ? l.containers : [],
     css: typeof l.css === "string" ? l.css : "",
+    script: typeof l.script === "string" ? l.script : "",
   };
+}
+
+function normalizeScript(raw: string | undefined, maxBytes: number, d: Diagnostics): string | null {
+  // Control characters other than tabs and newlines have no business in a script.
+  const script = (raw ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+  if (!script.trim()) return null;
+  const bytes = new TextEncoder().encode(script).length;
+  if (bytes > maxBytes) {
+    d.error("script", `Your script is ${Math.ceil(bytes / 1024)} KB; the limit is ${Math.floor(maxBytes / 1024)} KB. It wasn't saved.`);
+    return null;
+  }
+  return script;
 }
 
 export interface CompiledCanvas extends Required<Canvas> {

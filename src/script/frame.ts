@@ -7,7 +7,7 @@
  */
 import { allowFlash, EASE_CSS, isFlash, safeStyle } from "./commands.js";
 import type { BoxBounds, Command } from "./engine.js";
-import { normalizeLimits } from "./limits.js";
+import { normalizeLimits, playBox } from "./limits.js";
 
 declare const WORKER_SOURCE: string;
 
@@ -249,13 +249,31 @@ declare const WORKER_SOURCE: string;
   const play = document.createElement("button");
   play.type = "button";
   play.id = "sc-script-play";
-  play.textContent = "▶ Play";
+  play.textContent = "\u25B6 Play";
   play.setAttribute("aria-label", calm ? "Play the profile's animations" : "Play");
   play.style.cssText =
-    "position:fixed;right:12px;bottom:12px;z-index:2147483647;font:bold 16px Verdana,sans-serif;padding:8px 18px;background:#f60;color:#fff;border:2px solid #fff;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer";
-  play.addEventListener("click", () => {
-    play.remove();
+    "font:bold 18px Verdana,sans-serif;padding:10px 22px;background:#f60;color:#fff;border:2px solid #fff;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer";
+
+  // "--@interactable game" covers the game box with the Play button, so visitors see where the
+  // game is and can't click into it before it starts. Otherwise the button floats at the bottom.
+  const hostName = playBox(source);
+  const host = hostName ? findBox(hostName) : null;
+  let cover: HTMLElement;
+  if (host) {
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    cover = document.createElement("div");
+    cover.id = "sc-script-cover";
+    cover.style.cssText =
+      "position:absolute;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);cursor:pointer";
+    cover.appendChild(play);
+    host.appendChild(cover);
+  } else {
+    cover = play;
+    play.style.cssText += ";position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647";
+    document.body.appendChild(play);
+  }
+  cover.addEventListener("click", () => {
+    cover.remove();
     start();
   });
-  document.body.appendChild(play);
 })();

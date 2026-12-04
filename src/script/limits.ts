@@ -57,3 +57,6 @@ export function normalizeLimits(raw: Partial<Record<keyof ScriptLimits, unknown>
 
 /** A script that starts with a `--@interactable` line waits for the visitor to press Play. */
 export const isInteractable = (source: string) => /^\s*--\s*@interactable\b/m.test(source);
+
+/** `--@interactable game` puts the Play button on the box named "game". Null when no box is named. */
+export const playBox = (source: string): string | null => /^\s*--\s*@interactable[ \t]+([a-z][a-z0-9-]{0,31})\b/m.exec(source)?.[1] ?? null;

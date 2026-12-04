@@ -134,6 +134,8 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   and every command is checked again in the frame. Each callback has an instruction budget,
   strings are capped at 1 MB, and a script that keeps failing is paused with a note.
 - **`--@interactable`.** A script with this comment line waits for the visitor to press Play.
+  `--@interactable game` covers the box named `game` with the Play button; without a name the
+  button sits at the bottom centre of the window.
   Scripts also wait for Play when the visitor prefers reduced motion.
 - **High scores.** `scores.submit(n)` goes frame → profile page → `POST /u/<name>/scores` as
   the signed-in visitor. Each visitor keeps their best score per profile, under their display

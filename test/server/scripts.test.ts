@@ -159,3 +159,25 @@ describe("admin settings", () => {
     expect(page).toContain('id="settings"');
   });
 });
+
+describe("site assets after a deploy", () => {
+  it("tags the site script with its content, so a new deploy is never served from an old cache", async () => {
+    const { ASSET_VERSION } = await import("../../server/site/views.js");
+    expect(ASSET_VERSION).not.toBe("1");
+    const page = await (await call(env, "GET", "/edit", { cookie: admin })).text();
+    expect(page).toContain(`/static/editor.js?v=${ASSET_VERSION}`);
+  });
+
+  it("makes browsers check for a new editor bundle every time", async () => {
+    let seen: Headers | undefined;
+    env.siteEnv.ASSETS = {
+      fetch: async (r: Request) => {
+        seen = r.headers;
+        return new Response("x", { headers: { ETag: '"abc"', "Content-Type": "text/javascript" } });
+      },
+    };
+    const res = await site.fetch(new Request(`${SITE}/static/editor.js?v=1`, { headers: { "If-None-Match": '"abc"' } }), env.siteEnv);
+    expect(res.headers.get("Cache-Control")).toBe("no-cache");
+    expect(seen?.get("If-None-Match")).toBe('"abc"');
+  });
+});

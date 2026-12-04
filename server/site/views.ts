@@ -6,8 +6,16 @@ import { qrSvg } from "./qr.js";
 import type { SessionUser } from "./session.js";
 import { inviteTable, newLinkPanel } from "./invites.js";
 import { SETTINGS } from "../shared/settings.js";
+import { CLIENT_JS, SITE_CSS } from "./client.js";
 
-export const ASSET_VERSION = "1";
+/** Changes whenever the site's own CSS or script changes, so browsers never keep an old copy. */
+export const ASSET_VERSION = contentHash(SITE_CSS + CLIENT_JS);
+
+function contentHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
 
 export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean } = {}): Html {
   return html`<!doctype html>

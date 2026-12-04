@@ -115,6 +115,27 @@ describe("feedback", () => {
     expect(await (await call(env, "GET", "/feedback", { cookie: pal })).text()).toContain('href="https://github.com/AltusRex/OurSpace/issues/9"');
   });
 
+  it("pushes stored feedback immediately without identity information",async()=>{
+    env.siteEnv.FEEDBACK_PUSH_TOKEN="test-token";
+    let calls=0;
+    env.siteEnv.FETCH=async(url,init)=>{
+      calls++;expect(url).toBe("https://api.github.com/repos/AltusRex/OurSpace/issues");
+      expect(init.method).toBe("POST");
+      const issue=JSON.parse(String(init.body));
+      expect(issue.body).toContain("Test push");
+      expect(issue.body).not.toContain("pal");expect(issue.body).toContain("ourspace-feedback:");
+      return new Response(JSON.stringify({html_url:"https://github.com/AltusRex/OurSpace/issues/99"}),{status:201});
+    };
+    expect((await send({kind:"bug",body:"Test push"})).status).toBe(303);
+    expect(calls).toBe(1);
+    expect(q("SELECT issue_url FROM feedback")).toEqual([{issue_url:"https://github.com/AltusRex/OurSpace/issues/99"}]);
+  });
+  it("keeps failed pushes queued for recovery",async()=>{
+    env.siteEnv.FEEDBACK_PUSH_TOKEN="test-token";
+    env.siteEnv.FETCH=async()=>new Response("unavailable",{status:503});
+    expect((await send({kind:"idea",body:"Try later"})).status).toBe(303);
+    expect(q("SELECT exported_at, issue_url, export_claimed_at IS NOT NULL AS claimed FROM feedback")).toEqual([{exported_at:null,issue_url:null,claimed:1}]);
+  });
   it("is deleted with the account", async () => {
     await send({ kind: "idea", body: "x" });
     env.DB.raw.prepare("DELETE FROM users WHERE username = 'pal'").run();

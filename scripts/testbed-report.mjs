@@ -7,6 +7,7 @@
  * workflow's GITHUB_TOKEN. Needs GITHUB_REPOSITORY, and WRANGLER (the wrangler command).
  */
 import { execFileSync } from "node:child_process";
+import { CLAIM_SECONDS, keyOk, deliverIssue, FEEDBACK_REPO } from "../server/shared/feedback-delivery.mjs";
 import { feedbackIssue, markExportedSql, reportIssue } from "./testbed-report-lib.mjs";
 
 const mode = process.argv[2];
@@ -46,15 +47,24 @@ const now = Math.floor(Date.now() / 1000);
 const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 
 if (mode === "feedback") {
-  const rows = d1("SELECT id, kind, body, page, created_at FROM feedback WHERE exported_at IS NULL ORDER BY id LIMIT 20");
+  if (repo !== FEEDBACK_REPO) throw new Error("Unexpected feedback repository");
+  d1("UPDATE feedback SET export_key = lower(hex(randomblob(16))) WHERE export_key IS NULL AND exported_at IS NULL");
+  const rows = d1(`SELECT id, kind, body, page, created_at, export_key, export_claimed_at FROM feedback WHERE exported_at IS NULL AND (export_claimed_at IS NULL OR export_claimed_at <= ${now - CLAIM_SECONDS}) ORDER BY id LIMIT 20`);
+  let filed = 0, failed = 0;
   if (rows.length) await ensureLabels(["feedback", "bug", "idea", "other"]);
   for (const row of rows) {
-    const issue = await gh("POST", "/issues", feedbackIssue(row));
-    if (!issue.html_url) throw new Error(`issue not created: ${JSON.stringify(issue)}`);
-    d1(markExportedSql(row.id, issue.html_url, now));
-    console.log(`feedback ${row.id} -> ${issue.html_url}`);
+    if (!Number.isInteger(row.id) || !keyOk(row.export_key)) { failed++; continue; }
+    const claimTime = Math.floor(Date.now() / 1000);
+    const claim = d1(`UPDATE feedback SET export_claimed_at = ${claimTime} WHERE id = ${row.id} AND export_key = '${row.export_key}' AND exported_at IS NULL AND (export_claimed_at IS NULL OR export_claimed_at <= ${claimTime - CLAIM_SECONDS}) RETURNING id`);
+    if (!claim.length) continue;
+    try {
+      const url = await deliverIssue({...row,retry:true},feedbackIssue(row),token);
+      d1(markExportedSql(row.id,url,claimTime,row.export_key));
+      console.log(`feedback ${row.id} -> ${url}`); filed++;
+    } catch { failed++; console.error(`feedback ${row.id}: delivery deferred`); }
   }
-  console.log(`${rows.length} feedback notes filed.`);
+  console.log(`${filed} feedback notes filed; ${failed} deferred.`);
+  if (failed) process.exitCode = 1;
 } else {
   const since = day(now - 6 * 86400), prevSince = day(now - 13 * 86400);
   const week = d1(`SELECT name, SUM(count) AS count FROM daily_stats WHERE day >= '${since}' GROUP BY name`);

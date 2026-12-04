@@ -18,6 +18,7 @@ import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import { STICKERS } from "../shared/stickers.js";
 import { loadSettings } from "../shared/settings.js";
 import { PHOTO_PATH, type R2Bucket } from "../shared/r2.js";
+import { AUDIO_PATH, audioRange } from "../shared/audio.js";
 
 export interface ContentEnv {
   DB: D1Database;
@@ -91,6 +92,8 @@ async function handle(req: Request, env: ContentEnv, deps: ContentDeps): Promise
   if (path.startsWith("/m/")) return media(req, env, deps);
   const photo = PHOTO_PATH.exec(path);
   if (photo) return photoFile(env, photo[1]);
+  const audio = AUDIO_PATH.exec(path);
+  if (audio) return audioFile(req, env, audio[1]);
   if (path === RUNTIME_PATH) return runtime(req, env);
 
   const match = /^\/([a-z0-9_]{3,20})$/.exec(path);
@@ -186,6 +189,18 @@ async function photoFile(env: ContentEnv, name: string): Promise<Response> {
   return new Response(obj.body, {
     headers: { ...MEDIA_HEADERS, "Content-Type": type, "Content-Length": String(obj.size), ETag: obj.etag, "Cache-Control": "private, max-age=3600" },
   });
+}
+
+async function audioFile(req: Request, env: ContentEnv, name: string): Promise<Response> {
+  const key = `audio/${name}`;
+  const row = await env.DB.prepare("SELECT bytes FROM audio_tracks WHERE object_key = ? AND ready = 1").bind(key).first<{ bytes: number }>();
+  if (!row || !env.PHOTOS) return plain(404, "Not found");
+  const range = audioRange(req.headers.get("Range"), row.bytes);
+  if (range === false) return new Response(null, { status: 416, headers: { ...MEDIA_HEADERS, "Content-Range": `bytes */${row.bytes}`, "Cache-Control": "no-store" } });
+  const obj = await env.PHOTOS.get(key, range ? { range } : undefined);
+  if (!obj || obj.httpMetadata?.contentType !== "audio/mpeg") { await obj?.body.cancel().catch(() => {}); return plain(404, "Not found"); }
+  const headers = { ...MEDIA_HEADERS, "Content-Type": "audio/mpeg", "Content-Length": String(range ? range.length : row.bytes), "Accept-Ranges": "bytes", "Cache-Control": "no-store", ...(range ? { "Content-Range": `bytes ${range.offset}-${range.offset + range.length - 1}/${row.bytes}` } : {}) };
+  return new Response(obj.body, { status: range ? 206 : 200, headers });
 }
 
 /* ---------------------------------------------------------------- media proxy */

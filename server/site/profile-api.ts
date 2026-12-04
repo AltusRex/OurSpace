@@ -13,6 +13,7 @@ import { checkLink, DEFAULT_BLOCKED_DOMAINS, hostBlocked } from "../shared/links
 import { isProxyableUrl, mediaTypeOk, signMediaUrl } from "../shared/media.js";
 import { STICKERS, stickerUrl } from "../shared/stickers.js";
 import { photoUrl } from "../shared/r2.js";
+import { audioUrl } from "../shared/audio.js";
 
 export const MAX_LAYOUT_BYTES = 256 * 1024;
 /** Workers allow 50 subrequests per request; keep a few spare. */
@@ -38,6 +39,12 @@ export function makeHooks(deps: SaveDeps, blocked: Set<string>, stats: Map<strin
     async rehostAsset(url, kind) {
       if (url.startsWith("media:")) {
         const key = url.slice("media:".length);
+        const audio = /^audio-(\d{1,12})$/.exec(key);
+        if (audio) {
+          if (kind !== "audio" || userId === undefined) return null;
+          const row = await deps.db.prepare("SELECT object_key FROM audio_tracks WHERE id = ? AND user_id = ? AND ready = 1").bind(Number(audio[1]), userId).first<{ object_key: string }>();
+          return row ? audioUrl(deps.contentOrigin, row.object_key) : null;
+        }
         // The member's own uploaded photos, by id.
         const photo = /^photo-(\d{1,12})$/.exec(key);
         if (photo) {

@@ -11,6 +11,7 @@ export type StatEvent =
   | "login"
   | "login-failed"
   | "profile-saved"
+  | "profile-details-saved"
   | "profile-rejected"
   | "comment"
   | "comment-hustle"
@@ -26,6 +27,7 @@ export type StatEvent =
   | "comment-approved"
   | "account-deleted"
   | "photo-upload"
+  | "audio-upload"
   | "box-saved";
 
 const ROUTES: [RegExp, string][] = [
@@ -39,6 +41,8 @@ const ROUTES: [RegExp, string][] = [
   [/^\/u\/[^/]+\/scores$/, "/u/:name/scores"],
   [/^\/u\/[^/]+\/photos$/, "/u/:name/photos"],
   [/^\/photos\/upload$/, ""],
+  [/^\/audio(?:\/upload)?$/, ""],
+  [/^\/audio\/\d+\/delete$/, "/audio/:id/delete"],
   [/^\/photos\/\d+(\/[a-z/]+)?$/, "/photos/:id$1"],
   [/^\/albums$/, ""],
   [/^\/albums\/\d+\/(rename|delete)$/, "/albums/:id/$1"],
@@ -50,6 +54,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/scores\/clear$/, ""],
   [/^\/invites\/revoke$/, ""],
   [/^\/api\/profile$/, ""],
+  [/^\/api\/audio$/, ""],
   [/^\/api\/boxes(?:\/\d+\/delete)?$/, "/api/boxes"],
 ];
 

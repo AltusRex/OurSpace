@@ -161,6 +161,27 @@ prevent any report. Cloudflare Worker logs remain a separate source for server e
 The site Worker also records caught server exceptions as anonymous error-class and fixed-route
 groups; if D1 is unavailable or the Worker is terminated, this cannot persist the error.
 
+## Profile management and audio library
+
+Settings → Profile management (`/settings/profile`) lets members edit display name, headline and
+mood independently of layout publishing. The username stays stable for login, links and recovery.
+The editor's Your HTML tab edits existing Custom box and Blurbs fields using the same layout,
+undo history, preview and save-time sanitizer. The profile shell and existing allowlists are unchanged.
+
+Migration `0010_audio_tracks.sql` adds member-owned tracks in the existing R2 bucket under `audio/`.
+Members upload from My audio (`/audio`), attest sharing rights, then refresh the editor audio library
+and choose a track in a Music player box. The upload accepts only bounded MPEG Layer III frame
+streams, removes ID3v1/v2 tags, and serves audio with a fixed MIME type and single-range support.
+The defaults are five tracks of up to 8 MiB per member and 512 MiB aggregate audio reservations.
+Admins can change these under Admin → Media limits: 1–20 tracks, 1–16 MiB per original file,
+1–2048 MiB shared audio budget, and a new-upload switch. These are deliberately bounded,
+separate from photo limits. The admin display reports D1-reserved and ready bytes, not total
+R2 consumption. Lowering limits stops subsequent uploads without deleting existing tracks or
+disabling playback. Failed or interrupted reservations remain visible
+for removal; account deletion also removes audio objects. No additional bucket is required.
+Frame validation is not a full audio decoder or copyright verification; some valid but unusual MP3
+files may be refused. The system relies on members to upload only recordings they can share.
+
 ## Profile scripts (Lua)
 
 - **What runs where.** A profile's Lua script runs in a Web Worker inside the sandboxed profile

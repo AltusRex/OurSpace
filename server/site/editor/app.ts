@@ -24,6 +24,7 @@ import { STICKER_LABELS } from "../../shared/stickers.js";
 import { checkSyntax } from "../../../src/script/engine.js";
 import { DEFAULT_SCRIPT_LIMITS } from "../../../src/script/limits.js";
 import { setupScriptTab } from "../../../playground/script-tab.js";
+import { setupHtmlTab } from "../../../playground/html-tab.js";
 import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
 
 interface ProfileApi {
@@ -32,6 +33,7 @@ interface ProfileApi {
   updatedAt: number | null;
   data: ProfileData;
   photos?: { ref: string; url: string; caption: string }[];
+  audio?: { ref: string; url: string; title: string }[];
 }
 
 const editorStarted = performance.now();
@@ -39,12 +41,15 @@ reportUX("ux-editor-start");
 
 /** The member's own uploaded photos: `media:photo-<id>` -> its address, filled in on load. */
 const PHOTO_URLS: Record<string, string> = {};
+const AUDIO_URLS: Record<string, string> = {};
 
 const PREVIEW = "https://preview.invalid";
 const BLOCKED = new Set(DEFAULT_BLOCKED_DOMAINS);
 
 // The picker offers built-in art, the member's own photos (added on load) and any web address.
 MEDIA_PICKER.labels = { ...STICKER_LABELS };
+MEDIA_PICKER.audioLabels = {};
+MEDIA_PICKER.audioLibrary = "/audio";
 MEDIA_PICKER.hint = "Paste a link to a picture or song file (it must end up at an actual file, like .png or .mp3). OurSpace fetches it and serves it itself, so visitors never contact that site.";
 STARTERS["music-player"] = { ...STARTERS["music-player"], props: { track: "", song: "Song title", artist: "Artist" } };
 STARTERS.image = { ...STARTERS.image, props: { src: "media:stars", alt: "" } };
@@ -57,7 +62,7 @@ function livePreset(layout: Layout): Layout {
 
 const hooks: Hooks = {
   async rehostAsset(url, kind) {
-    if (url.startsWith("media:")) return (url in STICKER_LABELS || url in PHOTO_URLS) && kind === "image" ? `${PREVIEW}/${kind}/${encodeURIComponent(url)}` : null;
+    if (url.startsWith("media:")) return ((kind === "image" && (Object.hasOwn(STICKER_LABELS, url) || Object.hasOwn(PHOTO_URLS, url))) || (kind === "audio" && Object.hasOwn(AUDIO_URLS, url))) ? `${PREVIEW}/${kind}/${encodeURIComponent(url)}` : null;
     if (!/^https?:\/\//i.test(url)) return null;
     return `${PREVIEW}/${kind}/${encodeURIComponent(url)}`;
   },
@@ -87,7 +92,7 @@ function forPreview(doc: string): string {
   );
   return doc.replace(/https:\/\/preview\.invalid\/[a-z]+\/([^"')\s]+)/g, (_m, rest: string) => {
     const original = decodeURIComponent(rest);
-    return attr(UPLOADS[original] ?? PHOTO_URLS[original] ?? original);
+    return attr(UPLOADS[original] ?? PHOTO_URLS[original] ?? AUDIO_URLS[original] ?? original);
   });
 }
 
@@ -117,9 +122,29 @@ let username = "";
 let savedJson = "";
 let ready = false;
 
+function loadAudio(tracks: ProfileApi["audio"] = []) {
+  for (const key of Object.keys(AUDIO_URLS)) delete AUDIO_URLS[key];
+  MEDIA_PICKER.audioLabels = {};
+  for (const t of tracks) {
+    if (!/^media:audio-\d+$/.test(t.ref) || !/^https?:\/\//.test(t.url)) continue;
+    AUDIO_URLS[t.ref] = t.url;
+    MEDIA_PICKER.audioLabels[t.ref] = t.title;
+  }
+}
+
 const store = new Store(livePreset(structuredClone(PRESETS.free.layout)));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
+$("refresh-audio").addEventListener("click", async () => {
+  try {
+    const res = await fetch("/api/audio", { credentials: "same-origin" });
+    if (!res.ok) throw new Error("Could not refresh audio");
+    loadAudio(await res.json() as ProfileApi["audio"]);
+    editor.renderPanel(); schedule(0);
+    status.textContent = "Audio library refreshed. Choose a track in your Music player box.";
+  } catch (e) { reportDiagnostic("load", e); status.textContent = "Could not refresh your audio library. Try again."; }
+});
 setupScriptTab(store, editor, { checkSyntax });
+setupHtmlTab(store);
 setupMyBoxes(store, editor, apiLibrary());
 const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
@@ -146,7 +171,7 @@ function boxesJson(l: Layout) {
 store.on((layout, source: Source) => {
   if (source !== "css") cssBox.value = layout.css ?? "";
   if (source !== "boxes") boxesBox.value = boxesJson(layout);
-  if (source !== "inspector") editor.renderPanel();
+  if (source !== "inspector" && (source !== "css" || editor.active)) editor.renderPanel();
   if (editor.selected && !JSON.stringify(layout.containers).includes(`"id":"${editor.selected}"`)) editor.select(null);
   undoBtn.disabled = !store.canUndo;
   redoBtn.disabled = !store.canRedo;
@@ -158,7 +183,7 @@ store.on((layout, source: Source) => {
   }
   showSaveState();
   if (runningScript && source !== "script") stopScript();
-  schedule(source === "css" || source === "script" || source === "boxes" || source === "inspector" ? 200 : 0);
+  schedule(source === "css" || source === "html" || source === "script" || source === "boxes" || source === "inspector" ? 200 : 0);
 });
 
 /* ---------------------------------------------------------------- script preview */
@@ -449,6 +474,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   }
   username = api.username;
   data = api.data;
+  loadAudio(api.audio);
   for (const p of api.photos ?? []) {
     if (!/^media:photo-\d+$/.test(p.ref) || !/^https?:\/\//.test(p.url)) continue;
     PHOTO_URLS[p.ref] = p.url;

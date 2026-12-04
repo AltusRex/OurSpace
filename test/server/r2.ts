@@ -9,10 +9,11 @@ export function createTestR2(): R2Bucket & { objects: Map<string, { bytes: Uint8
       objects.set(key, { bytes: new Uint8Array(value instanceof ArrayBuffer ? value : value.slice().buffer), type: opts?.httpMetadata?.contentType });
       return {};
     },
-    async get(key): Promise<R2Object | null> {
+    async get(key, opts): Promise<R2Object | null> {
       const o = objects.get(key);
       if (!o) return null;
-      return { body: new Blob([o.bytes as Uint8Array<ArrayBuffer>]).stream(), size: o.bytes.length, etag: `"${o.bytes.length}"`, httpMetadata: { contentType: o.type } };
+      const bytes = opts ? o.bytes.slice(opts.range.offset, opts.range.offset + opts.range.length) : o.bytes;
+      return { body: new Blob([bytes as Uint8Array<ArrayBuffer>]).stream(), size: o.bytes.length, etag: `"${o.bytes.length}"`, httpMetadata: { contentType: o.type } };
     },
     async delete(keys) {
       for (const k of Array.isArray(keys) ? keys : [keys]) objects.delete(k);

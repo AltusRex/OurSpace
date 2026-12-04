@@ -102,6 +102,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
 .field.check{display:flex;align-items:center;gap:8px}.field.check input{width:auto}
 .field.color{grid-template-columns:1fr auto auto auto;align-items:center;gap:8px}
 .field.color input{width:44px;height:32px;padding:2px}
+.css-value-tools{display:flex;gap:6px;align-items:center}.css-value-tools input[type=color]{width:44px;height:32px;padding:2px}.css-value-tools input[type=number],.css-value-tools select{flex:1;min-width:0}.insp-section>summary{font-weight:bold;cursor:pointer;margin-bottom:10px}
 .pos-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
 .link-row{display:grid;grid-template-columns:1fr 1.4fr auto;gap:6px;margin-bottom:6px}
 dialog{border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);max-width:min(560px,92vw);padding:20px 22px}
@@ -147,6 +148,7 @@ dialog h2{margin:0 0 8px;font-size:20px}
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
         <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
+        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">Your HTML</button>
         <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
@@ -156,8 +158,17 @@ dialog h2{margin:0 0 8px;font-size:20px}
         <div id="design-panel" class="design-panel"></div>
       </div>
       <div id="pane-css" role="tabpanel" hidden>
+        <p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p>
         <textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
       </div>
+        <div id="pane-html" role="tabpanel" hidden>
+          <p class="panel-note">Edit the HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
+          <label for="html-field">HTML field</label><select id="html-field"></select>
+          <div class="script-bar" id="html-tools"></div>
+          <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
+          <p id="html-hint" class="panel-note" role="status"></p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the same safe CSS rules. See Messages for removed or changed content.</p>
+        </div>
       <div id="pane-script" role="tabpanel" hidden>
         <div class="script-bar">
           <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>

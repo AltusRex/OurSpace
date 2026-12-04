@@ -9,6 +9,7 @@ import { Store, type Source } from "./store.js";
 import { autosave, checkLayout, downloadLayout, readAutosave, type CheckReport } from "./storage.js";
 import { SPACECSS_VERSION } from "../src/version.js";
 import { setupScriptTab } from "./script-tab.js";
+import { setupHtmlTab } from "./html-tab.js";
 import { localLibrary, setupMyBoxes } from "./my-boxes.js";
 import { FRIEND_NAMES, UPLOADS, friendPics, me, placeholder } from "./samples.js";
 
@@ -98,6 +99,7 @@ for (const [key, p] of Object.entries(PRESETS)) {
 const store = new Store(withName(structuredClone(PRESETS.free.layout), data.user.name));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
 setupScriptTab(store, editor);
+setupHtmlTab(store);
 setupMyBoxes(store, editor, localLibrary());
 const viewport = new Viewport(
   { outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") },
@@ -119,12 +121,12 @@ function boxesJson(l: Layout) {
 store.on((layout, source: Source) => {
   if (source !== "css") cssBox.value = layout.css ?? "";
   if (source !== "boxes") boxesBox.value = boxesJson(layout);
-  if (source !== "inspector") editor.renderPanel();
+  if (source !== "inspector" && (source !== "css" || editor.active)) editor.renderPanel();
   if (editor.selected && !JSON.stringify(layout.containers).includes(`"id":"${editor.selected}"`)) editor.select(null);
   undoBtn.disabled = !store.canUndo;
   redoBtn.disabled = !store.canRedo;
   autosave(layout);
-  schedule(source === "css" || source === "script" || source === "boxes" || source === "inspector" ? 200 : 0);
+  schedule(source === "css" || source === "html" || source === "script" || source === "boxes" || source === "inspector" ? 200 : 0);
 });
 
 let seq = 0;

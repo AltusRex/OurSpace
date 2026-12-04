@@ -5,7 +5,8 @@ import { otpauthUri } from "../shared/totp.js";
 import { qrSvg } from "./qr.js";
 import type { SessionUser } from "./session.js";
 import { inviteTable, newLinkPanel } from "./invites.js";
-import { SETTINGS } from "../shared/settings.js";
+import { SCRIPT_SETTINGS, MEDIA_SETTINGS } from "../shared/settings.js";
+import type { AudioUsage } from "./audio.js";
 import { CLIENT_JS, SITE_CSS } from "./client.js";
 
 /** Changes whenever the site's own CSS or script changes, so browsers never keep an old copy. */
@@ -181,6 +182,7 @@ export function settingsPage(user: SessionUser, newSecretB32: string, msg: Setti
     "Settings",
     user,
     html`${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}${errorLine(msg.error)}
+${panel("Profile management", html`<p>Change the name, headline and mood that other members see, or manage your profile picture and design.</p><p><a class="button" href="/settings/profile">Edit profile details</a> <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a></p>`, "narrow")}
 ${panel(
   "Change password",
   html`<form method="post" action="/settings/password" data-derive data-username="${user.username}">
@@ -237,6 +239,20 @@ ${panel(
   );
 }
 
+export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, error?: string, saved = false): Html {
+  return page("Profile details", user, panel("Profile management", html`
+    <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a></p>
+    ${errorLine(error)}${saved && !error ? html`<p class="ok" role="status">Your profile details are saved.</p>` : ""}
+    <p>Your username <b>${user.username}</b> is your permanent sign-in name and profile address. Your display name can be anything within the site rules.</p>
+    <form method="post" action="/settings/profile">
+      <label for="display-name">Display name</label><input id="display-name" name="display_name" value="${fields.displayName}" maxlength="40" required>
+      <label for="headline">Headline <span class="hint">(optional, 160 characters)</span></label><input id="headline" name="headline" value="${fields.headline}" maxlength="160">
+      <label for="mood">Mood <span class="hint">(optional, 60 characters)</span></label><input id="mood" name="mood" value="${fields.mood}" maxlength="60">
+      <p class="hint">These details are plain text and are visible to members. They update the profile header without changing your design. Leave optional fields blank to clear them.</p>
+      <button type="submit">Save details</button>
+    </form><p><a href="/u/${user.username}">View your profile</a></p>`, "narrow"));
+}
+
 export interface InviteRow {
   id: number;
   note: string;
@@ -264,9 +280,13 @@ export function adminPage(
   stats: { name: string; count: number }[],
   settings: Record<string, number>,
   now: number,
+  audio: AudioUsage,
+  audioStorageAvailable: boolean,
   newLink?: string,
   error?: string,
 ): Html {
+  const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
+  const audioPct = audio.bytes / (settings.audio_budget_mib * 1024 * 1024) * 100;
   return page(
     "Admin",
     user,
@@ -296,11 +316,19 @@ ${panel("Invites", inviteTable(invites, now, "/admin/invites/revoke", true))}
 )}</tbody></table></div></section>
 <section class="panel" id="settings"><h1>Profile scripts</h1><div class="body">
 <p class="muted">Limits for Lua profile scripts and games. Changes apply to the next page view; every value is kept within a safe range.</p>
-<form method="post" action="/admin/settings" class="settings-form">${SETTINGS.map((s) =>
+<form method="post" action="/admin/settings" class="settings-form">${SCRIPT_SETTINGS.map((s) =>
   s.kind === "boolean"
     ? html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`
     : html`<label for="set-${s.key}">${s.label}</label><input type="number" id="set-${s.key}" name="${s.key}" value="${settings[s.key]}" min="${s.min}" max="${s.max}"><p class="hint">${s.hint}</p>`,
 )}<button type="submit">Save settings</button></form></div></section>
+<section class="panel" id="media-settings"><h1>Media limits</h1><div class="body">
+<p><b>Audio storage:</b> ${mib(audio.bytes)} / ${settings.audio_budget_mib} MiB reserved (${audioPct.toFixed(1)}%). ${audio.tracks - audio.pending} ready tracks (${mib(audio.readyBytes)} MiB); ${audio.pending} pending reservations.</p>
+<progress aria-label="Audio budget reserved" value="${Math.min(100, Math.max(0, audioPct))}" max="100"></progress>
+${audioPct >= 100 ? html`<p class="error" role="status">The configured audio budget is full or exceeded. New uploads will be blocked; existing tracks are not deleted.</p>` : ""}
+<p class="hint">${audioStorageAvailable ? "R2 is available." : "R2 is not available; uploads are unavailable regardless of the settings below."} Counts reflect D1 reservations, not measured total R2 storage or photo usage. MP3 only. Lower limits never remove existing tracks.</p>
+<form method="post" action="/admin/media-settings" class="settings-form">${MEDIA_SETTINGS.map(s => s.kind === "boolean"
+  ? html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`
+  : html`<label for="set-${s.key}">${s.label}</label><input type="number" id="set-${s.key}" name="${s.key}" value="${settings[s.key]}" min="${s.min}" max="${s.max}" required><p class="hint">${s.hint}</p>`)}<button type="submit">Save media settings</button></form></div></section>
 ${panel(
   "Last 7 days",
   stats.length
@@ -356,7 +384,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
 <script src="/static/editor.js?v=${ASSET_VERSION}" defer></script>
 </head>
 <body class="editor-page" data-content-origin="${contentOrigin}">
-<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/friends">Friends</a><a href="/settings">Settings</a><a href="/feedback">Feedback</a></nav>
+<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/settings/profile">Profile details</a><a href="/audio" target="_blank" rel="noopener">My audio</a><a href="/friends">Friends</a><a href="/settings">Settings</a><a href="/feedback">Feedback</a></nav>
 <header class="band">
   <div class="head">
     <div>
@@ -369,6 +397,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
       <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
       <button type="button" id="save" class="primary" title="Publish (Ctrl+S)">Save profile</button>
+        <button type="button" id="refresh-audio" class="edit-only">Refresh audio library</button>
       <span id="save-state" class="save-state" role="status">Loading your profile…</span>
       <button type="button" id="download" class="edit-only" title="Download a copy of this layout as a file">Download file</button>
       <button type="button" id="load" class="edit-only">Open file</button>
@@ -384,13 +413,21 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
         <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
+        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">Your HTML</button>
         <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
         <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
       </div>
       <div id="pane-design" role="tabpanel"><div id="design-panel" class="design-panel"></div></div>
-      <div id="pane-css" role="tabpanel" hidden><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+        <div id="pane-css" role="tabpanel" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+        <div id="pane-html" role="tabpanel" hidden>
+          <p class="panel-note">Edit HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
+          <label for="html-field">HTML field</label><select id="html-field"></select><div class="script-bar" id="html-tools"></div>
+          <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
+          <p id="html-hint" class="panel-note" role="status"></p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the safe CSS rules. See Messages for removed or changed content.</p>
+        </div>
       <div id="pane-script" role="tabpanel" hidden>
         <div class="script-bar">
           <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>

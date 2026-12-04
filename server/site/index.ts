@@ -13,7 +13,8 @@ import { EMBED_PROVIDERS, layoutHasScript, profileSandbox } from "../../src/inde
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import * as friends from "./friends.js";
 import * as social from "./social.js";
-import { MAX_LAYOUT_BYTES, saveProfile } from "./profile-api.js";
+import { MAX_LAYOUT_BYTES, saveProfile, loadBlocklist } from "./profile-api.js";
+import { hustleCheck } from "../shared/hustle.js";
 import { DUMMY_RECORD, hashForStorage, normalizeUsername, parseClientKey, PASSWORD_SCHEME, USERNAME_RE, verifyPassword } from "../shared/passwords.js";
 import { clearFailures, isLocked, pruneThrottle, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
 import { base32Decode, base32Encode, newTotpSecret, totpContext, verifyTotp } from "../shared/totp.js";
@@ -25,11 +26,13 @@ import * as invites from "./invites.js";
 import * as feedback from "./feedback.js";
 import { collectEditorDiagnostic, editorDiagnosticsPage, recordServerDiagnostic } from "./editor-diagnostics.js";
 import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
-import { canScript, loadSettings, saveSettings, SETTINGS } from "../shared/settings.js";
+import { canScript, loadSettings, saveSettings, SCRIPT_SETTINGS, MEDIA_SETTINGS } from "../shared/settings.js";
 import * as scores from "./scores.js";
 import * as safety from "./safety.js";
 import * as bulletins from "./bulletins.js";
 import * as photos from "./photos.js";
+import * as audio from "./audio.js";
+import { audioUrl } from "../shared/audio.js";
 import * as savedBoxes from "./boxes.js";
 import * as legal from "./legal.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
@@ -113,6 +116,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   const blockPath = /^\/u\/([A-Za-z0-9_]{3,20})\/(block|unblock)$/.exec(path);
   const scorePost = /^\/u\/([a-z0-9_]{3,20})\/scores$/.exec(path);
   const boxDelete = /^\/api\/boxes\/(\d{1,12})\/delete$/.exec(path);
+  const audioDelete = /^\/audio\/(\d{1,12})\/delete$/.exec(path);
 
   if (method === "GET") {
     if (path === "/") return homeView(ctx);
@@ -122,6 +126,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/terms") return page(views.legalPage(ctx.user, legal.terms));
     if (join) return joinGet(ctx, join[1]);
     if (path === "/settings") return requireUser(ctx, async (u) => page(await settingsHtml(ctx, u, base32Encode(newTotpSecret()))));
+    if (path === "/settings/profile") return requireUser(ctx, (u) => profileSettings(ctx, u));
+    if (path === "/audio") return requireUser(ctx, (u) => audio.audioPage(ctx, u));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.boardPage(ctx, u));
     if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
     if (photoPath && !photoPath[2]) return requireUser(ctx, (u) => photos.photoPage(ctx, u, Number(photoPath[1])));
@@ -132,6 +138,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
     if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u, new URL(env.CONTENT_ORIGIN).origin), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
     if (path === "/api/profile") return ctx.user ? profileGet(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/api/audio") return ctx.user ? json((await audio.ownTracks(ctx.db, ctx.user.id)).map(t => ({ ref: `media:audio-${t.id}`, url: audioUrl(env.CONTENT_ORIGIN, t.object_key), title: t.title }))) : json({ error: "Sign in first." }, 401);
     if (path === "/api/boxes") return ctx.user ? savedBoxes.list(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
     if (addFriend) return requireUser(ctx, (u) => friends.addFriendPage(ctx, u, addFriend[1]));
@@ -146,6 +153,9 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/recover") return recoverPost(ctx);
     if (join) return joinPost(ctx, join[1]);
     if (path === "/settings/password") return requireUser(ctx, (u) => changePassword(ctx, u));
+    if (path === "/settings/profile") return requireUser(ctx, (u) => updateProfileSettings(ctx, u));
+    if (path === "/audio/upload") return requireUser(ctx, (u) => audio.uploadAudio(ctx, u));
+    if (audioDelete) return requireUser(ctx, (u) => audio.deleteAudio(ctx, u, Number(audioDelete[1])));
     if (path === "/settings/authenticator") return requireUser(ctx, (u) => changeAuthenticator(ctx, u));
     if (path === "/settings/autoplay") return requireUser(ctx, (u) => changeAutoplay(ctx, u));
     if (path === "/settings/accessibility") return requireUser(ctx, (u) => changeAccessibility(ctx, u));
@@ -187,6 +197,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
     if (path === "/admin/inviter") return requireAdmin(ctx, () => invites.setInviter(ctx));
     if (path === "/admin/settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u));
+    if (path === "/admin/media-settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u, true));
     if (scorePost) return ctx.user ? scores.submit(ctx, ctx.user, scorePost[1]) : json({ error: "Sign in first." }, 401);
     if (path === "/scores/clear") return requireUser(ctx, (u) => scores.clear(ctx, u));
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
@@ -474,6 +485,34 @@ async function settingsHtml(ctx: Ctx, u: SessionUser, newSecretB32: string, msg:
   return views.settingsPage(u, newSecretB32, msg, safety.settingsPanels(u, privacy, ctx.url.searchParams.get("saved") === "comments"));
 }
 
+async function profileSettings(ctx: Ctx, u: SessionUser, draft?: { displayName: string; headline: string; mood: string }, error?: string, status = 200): Promise<Response> {
+  const profile = await ctx.db.prepare("SELECT headline, mood FROM profiles WHERE user_id = ?").bind(u.id).first<{ headline: string; mood: string }>();
+  return page(views.profileSettingsPage(u, draft ?? { displayName: u.display_name, headline: profile?.headline ?? "", mood: profile?.mood ?? "" }, error, ctx.url.searchParams.has("saved")), status);
+}
+
+async function updateProfileSettings(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return profileSettings(ctx, u, undefined, "That form didn't come through. Try again.", 400);
+  const draft = { displayName: form.get("display_name") ?? "", headline: form.get("headline") ?? "", mood: form.get("mood") ?? "" };
+  const fail = (error: string) => profileSettings(ctx, u, draft, error, 400);
+  const name = cleanDisplayName(draft.displayName);
+  if (!name) return fail("Choose a display name of 1 to 40 characters.");
+  const clean = (s: string) => s.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim();
+  const headline = clean(draft.headline), mood = clean(draft.mood);
+  if ([...headline].length > 160 || [...mood].length > 60) return fail("Headlines can have up to 160 characters and moods up to 60.");
+  const blocked = await loadBlocklist(ctx.db);
+  for (const [label, value] of [["Display name", name], ["Headline", headline], ["Mood", mood]]) {
+    const why = hustleCheck(value, blocked);
+    if (why) return fail(`${label} ${why}. OurSpace is hustle-free.`);
+  }
+  await ctx.db.batch([
+    ctx.db.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(name, u.id),
+    ctx.db.prepare("INSERT INTO profiles (user_id, headline, mood, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET headline = excluded.headline, mood = excluded.mood").bind(u.id, headline, mood, ctx.now),
+  ]);
+  ctx.track("profile-details-saved");
+  return redirect("/settings/profile?saved=1");
+}
+
 /** Instant delete-everything: one row delete, and every table that holds personal data cascades. */
 async function deleteAccount(ctx: Ctx, u: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
@@ -488,6 +527,7 @@ async function deleteAccount(ctx: Ctx, u: SessionUser): Promise<Response> {
   }
   // Photo files live in R2, outside the database's cascade: remove them first.
   await photos.deleteAllPhotoFiles(ctx.db, ctx.env.PHOTOS, u.id);
+  await audio.deleteAllAudio(ctx.db, ctx.env.PHOTOS, u.id);
   await ctx.db.prepare("DELETE FROM users WHERE id = ?").bind(u.id).run();
   ctx.track("account-deleted");
   return page(views.messagePage(null, "Account deleted", "Your account and everything in it are gone. Thanks for being part of OurSpace."), 200, { "Set-Cookie": clearSessionCookie() });
@@ -501,7 +541,7 @@ async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
 /* ---------------------------------------------------------------- admin */
 
 async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
-  const [inviteRows, users, stats, settings] = await Promise.all([
+  const [inviteRows, users, stats, settings, audioUsage] = await Promise.all([
     ctx.db
       .prepare(
         `SELECT i.id, i.note, i.created_at, i.expires_at, i.used_at, u.username AS used_by_name, c.username AS created_by_name
@@ -519,17 +559,18 @@ async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: str
       .bind(statDay(ctx.now - 6 * 86400))
       .all<{ name: string; count: number }>(),
     loadSettings(ctx.db),
+    audio.audioUsage(ctx.db),
   ]);
-  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, newLink, error), status);
+  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, audioUsage, !!ctx.env.PHOTOS, newLink, error), status);
 }
 
-async function saveAdminSettings(ctx: Ctx, u: SessionUser): Promise<Response> {
+async function saveAdminSettings(ctx: Ctx, u: SessionUser, media = false): Promise<Response> {
   const form = await readForm(ctx.req);
   if (!form) return adminView(ctx, u, undefined, "That form didn't come through.", 400);
   const values: Record<string, unknown> = {};
-  for (const spec of SETTINGS) values[spec.key] = spec.kind === "boolean" ? (form.get(spec.key) === "1" ? 1 : 0) : form.get(spec.key) ?? spec.default;
+  for (const spec of media ? MEDIA_SETTINGS : SCRIPT_SETTINGS) values[spec.key] = spec.kind === "boolean" ? (form.get(spec.key) === "1" ? 1 : 0) : form.get(spec.key) ?? spec.default;
   await saveSettings(ctx.db, values, ctx.now);
-  return redirect("/admin#settings");
+  return redirect(media ? "/admin#media-settings" : "/admin#settings");
 }
 
 async function createInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
@@ -601,13 +642,14 @@ async function profileGet(ctx: Ctx, u: SessionUser): Promise<Response> {
     .bind(u.id)
     .first<ProfileOwner & { layout_json: string | null; updated_at: number | null }>();
   if (!row) return json({ error: "Not found" }, 404);
-  const [data, own] = await Promise.all([
+  const [data, own, tracks] = await Promise.all([
     loadProfileData(ctx.db, row, ctx.url.origin, ctx.env.CONTENT_ORIGIN),
     ctx.db.prepare("SELECT id, object_key, caption FROM photos WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 300").bind(u.id).all<{ id: number; object_key: string; caption: string }>(),
+    audio.ownTracks(ctx.db, u.id),
   ]);
   // The member's own photos, for the editor's picture picker (`media:photo-<id>`).
   const photoList = own.results.map((p) => ({ ref: `media:photo-${p.id}`, url: photos.pictureUrl(ctx, p.object_key), caption: p.caption }));
-  return json({ username: row.username, layout: row.layout_json ? JSON.parse(row.layout_json) : null, updatedAt: row.updated_at, data, photos: photoList });
+  return json({ username: row.username, layout: row.layout_json ? JSON.parse(row.layout_json) : null, updatedAt: row.updated_at, data, photos: photoList, audio: tracks.map(t => ({ ref: `media:audio-${t.id}`, url: audioUrl(ctx.env.CONTENT_ORIGIN, t.object_key), title: t.title })) });
 }
 
 async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {

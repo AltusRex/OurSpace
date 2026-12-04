@@ -7,6 +7,7 @@ import type { ContainerInstance } from "../src/model.js";
 import { READY_BOXES } from "../src/script/ready-boxes.js";
 import { button, note, section, type Editor } from "./editor.js";
 import { findBox, type Store } from "./store.js";
+import { snapshotBoxStyles } from "./css-bridge.js";
 
 export interface SavedBox {
   id: string;
@@ -98,7 +99,9 @@ export function setupMyBoxes(store: Store, editor: Editor, lib: BoxLibrary) {
       const name = prompt("Name this box so you can find it in My boxes:", hit.box.title || hit.box.id)?.trim();
       if (!name) return;
       try {
-        await lib.save(name.slice(0, 60), hit.box);
+        const portable = snapshotBoxStyles(store.layout, hit.box);
+        if (!portable) throw new Error("Finish Your CSS before saving this box so its visual styles can be preserved.");
+        await lib.save(name.slice(0, 60), portable);
         message = `Saved "${name.slice(0, 60)}" to My boxes. Add it again from the "Add a box" panel.`;
       } catch (e) {
         message = (e as Error).message;

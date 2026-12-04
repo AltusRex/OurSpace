@@ -16,7 +16,7 @@ export interface SettingSpec {
   default: number;
 }
 
-export const SETTINGS: SettingSpec[] = [
+export const SCRIPT_SETTINGS: SettingSpec[] = [
   { key: "scripting_enabled", label: "Profile scripts run", hint: "Turn off to stop every Lua script on the site at once.", kind: "boolean", min: 0, max: 1, default: 1 },
   { key: "script_unlock_friends", label: "Friends needed to unlock scripting", hint: "For regular members. Admins and inviters can always script. 0 = everyone.", kind: "number", min: 0, max: 500, default: 0 },
   { key: "script_max_kb", label: "Script space per profile (KB)", hint: "All of a profile's scripts together. Checked when a profile is saved.", kind: "number", min: 1, max: 256, default: DEFAULT_SCRIPT_LIMITS.maxBytes / 1024 },
@@ -28,11 +28,22 @@ export const SETTINGS: SettingSpec[] = [
   { key: "score_submits_per_hour", label: "Score submissions per hour", hint: "Per visitor, per profile.", kind: "number", min: 1, max: 1000, default: 30 },
 ];
 
+export const MEDIA_SETTINGS: SettingSpec[] = [
+  { key: "audio_uploads_enabled", label: "Audio uploads enabled", hint: "Stops new uploads; existing tracks remain playable and removable.", kind: "boolean", min: 0, max: 1, default: 1 },
+  { key: "audio_max_tracks", label: "Tracks per member", hint: "Includes pending reservations. Reducing the limit never deletes tracks.", kind: "number", min: 1, max: 20, default: 5 },
+  { key: "audio_max_mib", label: "Maximum MP3 upload (MiB)", hint: "Maximum original file size, before metadata removal. Hard ceiling: 16 MiB.", kind: "number", min: 1, max: 16, default: 8 },
+  { key: "audio_budget_mib", label: "Shared audio storage budget (MiB)", hint: "Includes pending reservations. Hard ceiling: 2048 MiB; photos share the R2 bucket but have separate limits.", kind: "number", min: 1, max: 2048, default: 512 },
+];
+export const SETTINGS = [...SCRIPT_SETTINGS, ...MEDIA_SETTINGS];
+
+export interface AudioSettings { enabled: boolean; maxTracks: number; maxMiB: number; budgetMiB: number; maxBytes: number; budgetBytes: number }
+
 export interface SiteSettings {
   scriptingEnabled: boolean;
   scriptUnlockFriends: number;
   scriptLimits: ScriptLimits;
   scoreSubmitsPerHour: number;
+  audio: AudioSettings;
   raw: Record<string, number>;
 }
 
@@ -42,11 +53,12 @@ export function clampSetting(spec: SettingSpec, value: unknown): number {
   return Math.min(spec.max, Math.max(spec.min, spec.kind === "boolean" ? (n ? 1 : 0) : Math.round(n)));
 }
 
-export async function loadSettings(db: D1Database): Promise<SiteSettings> {
+export async function loadSettings(db: D1Database, strict = false): Promise<SiteSettings> {
   let rows: { key: string; value: string }[] = [];
   try {
     rows = (await db.prepare("SELECT key, value FROM site_settings").all<{ key: string; value: string }>()).results;
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     // Before migration 0004 runs, everything is at its default.
   }
   const stored = new Map(rows.map((r) => [r.key, r.value]));
@@ -64,6 +76,7 @@ export async function loadSettings(db: D1Database): Promise<SiteSettings> {
       flashesPerSecond: raw.script_flashes,
     }),
     scoreSubmitsPerHour: raw.score_submits_per_hour,
+    audio: { enabled: raw.audio_uploads_enabled === 1, maxTracks: raw.audio_max_tracks, maxMiB: raw.audio_max_mib, budgetMiB: raw.audio_budget_mib, maxBytes: raw.audio_max_mib * 1024 * 1024, budgetBytes: raw.audio_budget_mib * 1024 * 1024 },
     raw,
   };
 }

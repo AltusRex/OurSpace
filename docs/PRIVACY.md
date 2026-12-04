@@ -26,6 +26,12 @@ mood), photos and albums, saved boxes, comments, bulletins, private messages, fr
 comment-approval setting, your autoplay setting, high scores you set in profile games, invites
 you create (with any note you add), and feedback you send.
 
+**Audio uploads.** Your audio library stores the recordings you choose, your track labels,
+file sizes and upload dates. We remove common ID3 tags and do not retain the original filename.
+Audio is served from the separate content origin at random addresses, like photos; anyone given
+an audio address can open it. Only you can manage your library. Deleting a track or account removes
+its stored audio, though copies others have already made may remain.
+
 **Sign-in cookie.** One cookie that keeps you signed in for up to 30 days. It holds a random
 value; we store only a hash of it. We use no other cookies, and profiles are shown in a
 separate, cookieless frame.

@@ -62,6 +62,12 @@ export interface EmbedProvider {
   origin: string;
   url: (kind: string, id: string) => string;
   height: number;
+  /**
+   * Referrer policy for the player frame. Default "no-referrer". YouTube refuses to play without
+   * a referrer (Error 153), so it gets "strict-origin": only the user-content origin is sent,
+   * never the profile's path, and only once a visitor clicks play.
+   */
+  referrer?: "no-referrer" | "strict-origin";
 }
 
 const YT_VIDEO = /^[A-Za-z0-9_-]{11}$/;
@@ -75,6 +81,7 @@ export const EMBED_PROVIDERS: Record<string, EmbedProvider> = {
     origin: "https://www.youtube-nocookie.com",
     url: (k, id) => (k === "playlist" ? `https://www.youtube-nocookie.com/embed/videoseries?list=${id}` : `https://www.youtube-nocookie.com/embed/${id}`),
     height: 280,
+    referrer: "strict-origin",
   },
   vimeo: {
     label: "Vimeo",
@@ -300,7 +307,7 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
       // opens it, so nobody contacts YouTube & co. just by viewing a profile. No script needed.
       return `<details class="embed-gate"><summary class="play-button">${esc(p.label || "Click to play")}</summary><iframe class="embed-frame" src="${esc(
         p.src,
-      )}" height="${prov.height}" loading="lazy" referrerpolicy="no-referrer" allow="encrypted-media; picture-in-picture; fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title="${esc(
+      )}" height="${prov.height}" loading="lazy" referrerpolicy="${prov.referrer ?? "no-referrer"}" allow="encrypted-media; picture-in-picture; fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title="${esc(
         prov.label,
       )} player"></iframe></details>`;
     },

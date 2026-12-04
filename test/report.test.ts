@@ -38,6 +38,11 @@ describe("feedback issues", () => {
 
 describe("weekly report", () => {
   const members = { total: 6, new7: 2, active7: 4 };
+  it("uses the combined request denominator when failures are not method-specific", () => {
+    const week = [{ name: "view:/api/profile", count: 30 }, { name: "post:/api/profile", count: 20 }, { name: "status:4xx /api/profile", count: 12 }];
+    const found = flags(week, [], members).filter((f: string) => f.includes("/api/profile"));
+    expect(found).toEqual(["24% of requests to `/api/profile` failed (12 of 50). People may be hitting a confusing error."]);
+  });
   it("flags errors, friction and unused features", () => {
     const week = [
       { name: "view:/edit", count: 30 },

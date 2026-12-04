@@ -4,12 +4,16 @@ import { build } from "esbuild";
 import { LICENSE_BANNER } from "./license-banner.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 // Wrangler runs this from wherever it was started, so work from the repo root.
 const root = fileURLToPath(new URL("..", import.meta.url));
 process.chdir(root);
 const out = "server/site/public/static";
 mkdirSync(out, { recursive: true });
+let revision = process.env.GITHUB_SHA;
+if (!revision) { try { revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(); } catch {} }
+const buildId = /^[a-f0-9]{40}$/.test(revision ?? "") ? revision : "unknown";
 
 const empty = { name: "empty-node-builtins", setup(b) {
   b.onResolve({ filter: /^(fs|path|url|os|child_process|crypto|tmp|readline-sync|source-map-js|nanoid\/non-secure)$/ }, (a) => ({ path: a.path, namespace: "empty" }));
@@ -28,7 +32,7 @@ await build({
   legalComments: "none",
   banner: { js: LICENSE_BANNER },
   // Fengari (the Lua syntax check) reads process.env.FENGARICONF when it loads.
-  define: { "process.env.NODE_ENV": '"production"', "process.env.FENGARICONF": "undefined", global: "globalThis" },
+  define: { "process.env.NODE_ENV": '"production"', "process.env.FENGARICONF": "undefined", global: "globalThis", __OURSPACE_BUILD__: JSON.stringify(buildId) },
   plugins: [empty],
   logLevel: "warning",
 });

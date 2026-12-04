@@ -23,6 +23,7 @@ import { loadSession, newSession, type SessionUser } from "./session.js";
 import * as views from "./views.js";
 import * as invites from "./invites.js";
 import * as feedback from "./feedback.js";
+import { collectEditorDiagnostic, editorDiagnosticsPage, recordServerDiagnostic } from "./editor-diagnostics.js";
 import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
 import { canScript, loadSettings, saveSettings, SETTINGS } from "../shared/settings.js";
 import * as scores from "./scores.js";
@@ -53,6 +54,11 @@ export default {
       } else {
         console.error(err);
         res = new Response("Something went wrong on our end. Try again in a minute.", { status: 500 });
+      }
+      if (env.DB && new URL(req.url).pathname !== "/api/editor-diagnostics") {
+        const diagnostic = recordServerDiagnostic(env.DB, nowSeconds(), new URL(req.url).pathname, err).catch(() => {});
+        if (exec) exec.waitUntil(diagnostic);
+        else await diagnostic;
       }
     }
     const headers = new Headers(res.headers);
@@ -120,6 +126,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
     if (photoPath && !photoPath[2]) return requireUser(ctx, (u) => photos.photoPage(ctx, u, Number(photoPath[1])));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
+    if (path === "/admin/diagnostics") return requireAdmin(ctx, (u) => editorDiagnosticsPage(ctx, u));
     if (path === "/admin/trace") return requireAdmin(ctx, (u) => photos.tracePage(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
@@ -144,6 +151,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/settings/accessibility") return requireUser(ctx, (u) => changeAccessibility(ctx, u));
     if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
     if (path === "/api/profile") return ctx.user ? profilePost(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/api/editor-diagnostics") return ctx.user ? collectEditorDiagnostic(ctx) : json({ ok: false }, 401);
     if (path === "/api/boxes") return ctx.user ? savedBoxes.save(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (boxDelete) return ctx.user ? savedBoxes.remove(ctx, ctx.user, boxDelete[1]) : json({ error: "Sign in first." }, 401);
     if (addFriend) return requireUser(ctx, (u) => friends.addFriend(ctx, u, addFriend[1]));

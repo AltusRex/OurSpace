@@ -308,6 +308,7 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
       { key: "kind", label: "Type", kind: "select", options: ["video", "track", "album", "playlist"], default: "video" },
       { key: "id", label: "Link or id (paste the address or the Share/Embed code)", kind: "text", maxLength: 600, default: "" },
       { key: "label", label: "Button text", kind: "text", maxLength: 80, default: "Click to play" },
+      { key: "open", label: "Show the player when the profile loads (contacts the site on every visit)", kind: "boolean", default: false },
     ],
     frameOrigins: (p) => (p.src ? [EMBED_PROVIDERS[p.provider].origin] : []),
     render: (p) => {
@@ -317,8 +318,12 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
       // opens it, so nobody contacts YouTube & co. just by viewing a profile. No script needed.
       // That click is also the visitor's go-ahead, so the player starts playing as soon as it opens
       // (the provider's autoplay flag plus allow="autoplay" for this one frame).
-      const src = prov.autoplay ? prov.autoplay(p.src) : p.src;
-      return `<details class="embed-gate"><summary class="play-button">${esc(p.label || "Click to play")}</summary><iframe class="embed-frame" src="${esc(
+      // The owner can ask for the player to show from the start ("open"). Then the frame loads with
+      // the page (so the provider is contacted on every visit) and never gets the autoplay flag:
+      // there was no click, so nothing plays until the visitor presses the player's own button.
+      const open = yes(p.open);
+      const src = !open && prov.autoplay ? prov.autoplay(p.src) : p.src;
+      return `<details class="embed-gate"${open ? " open" : ""}><summary class="play-button">${esc(p.label || "Click to play")}</summary><iframe class="embed-frame" src="${esc(
         src,
       )}" height="${prov.height}" loading="lazy" referrerpolicy="${prov.referrer ?? "no-referrer"}" allow="encrypted-media; picture-in-picture; fullscreen; autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title="${esc(prov.label)} player"></iframe></details>`;
     },

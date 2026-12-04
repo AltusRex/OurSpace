@@ -160,3 +160,9 @@ export function snapshotBoxStyles(layout: Layout, box: ContainerInstance): Conta
   });
   return ok ? copy : null;
 }
+
+/** Exact top-level direct-rule range; navigation never rewrites authored CSS. */
+export function directCssRange(source: string, target: VisualTarget): { start: number; end: number } | null {
+  const rule = indexSource(source, target)?.rules.at(-1);
+  return rule?.loc ? { start: rule.loc.start.offset, end: rule.loc.end.offset } : null;
+}

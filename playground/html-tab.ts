@@ -4,7 +4,7 @@ import type { ContainerInstance, Layout } from "../src/model.js";
 import { findBox, type Store } from "./store.js";
 
 interface HtmlField { id: string; key: string; label: string; value: string }
-export function htmlFields(layout: Layout): HtmlField[] {
+export function htmlFields(layout: Layout, scope: string | null = null): HtmlField[] {
   const fields: HtmlField[] = [];
   function visit(boxes: ContainerInstance[], depth: number) {
     if (!Array.isArray(boxes) || depth > 3) return;
@@ -18,22 +18,23 @@ export function htmlFields(layout: Layout): HtmlField[] {
     }
   }
   visit(layout.containers, 0);
-  return fields;
+  return scope ? fields.filter(f => f.id === scope) : fields;
 }
 
-export function setupHtmlTab(store: Store): void {
+export function setupHtmlTab(store: Store) {
   const select = document.getElementById("html-field") as HTMLSelectElement;
   const source = document.getElementById("html-source") as HTMLTextAreaElement;
   const toolbar = document.getElementById("html-tools")!;
   const hint = document.getElementById("html-hint")!;
   let fields: HtmlField[] = [];
+  let scope: string | null = null;
   const selected = () => fields[Number(select.value)];
   const keyOf = (f?: HtmlField) => f ? `${f.id}:${f.key}` : "";
   function refresh() {
     const previous = keyOf(selected());
-    fields = htmlFields(store.layout);
+    fields = htmlFields(store.layout, scope);
     select.replaceChildren(...fields.map((f, i) => Object.assign(document.createElement("option"), { value: String(i), textContent: f.label })));
-    if (!fields.length) select.append(Object.assign(document.createElement("option"), { textContent: "No HTML boxes yet", value: "-1" }));
+    if (!fields.length) select.append(Object.assign(document.createElement("option"), { textContent: scope ? "This box has no editable HTML" : "No HTML boxes yet", value: "-1" }));
     select.value = String(Math.max(0, fields.findIndex(f => keyOf(f) === previous)));
     if (!fields.length) select.value = "-1";
     sync();
@@ -42,7 +43,7 @@ export function setupHtmlTab(store: Store): void {
     const f = selected();
     select.disabled = source.disabled = !f;
     if (source.value !== (f?.value ?? "")) source.value = f?.value ?? "";
-    hint.textContent = f ? "HTML is sanitized in the preview and again when you save." : "Add a Custom box or Blurbs in Design to start writing HTML.";
+    hint.textContent = f ? "HTML is sanitized in the preview and again when you save." : scope ? "This stock box has structured settings, not editable HTML. Use CSS, Boxes or Design." : "Add a Custom box or Blurbs in Design to start writing HTML.";
     toolbar.querySelectorAll("button").forEach(b => b.disabled = !f);
   }
   function write() {
@@ -64,6 +65,7 @@ export function setupHtmlTab(store: Store): void {
     });
     toolbar.append(b);
   }
-  store.on((_layout, event) => { if (event === "html") { fields = htmlFields(store.layout); } else refresh(); });
+  store.on((_layout, event) => { if (event === "html") { fields = htmlFields(store.layout, scope); } else refresh(); });
   refresh();
+  return { selectBox(id: string | null) { scope = id; refresh(); } };
 }

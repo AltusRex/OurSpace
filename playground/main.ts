@@ -9,6 +9,7 @@ import { Store, type Source } from "./store.js";
 import { autosave, checkLayout, downloadLayout, readAutosave, type CheckReport } from "./storage.js";
 import { SPACECSS_VERSION } from "../src/version.js";
 import { setupScriptTab } from "./script-tab.js";
+import { setupEditorModes } from "./editor-modes.js";
 import { setupHtmlTab } from "./html-tab.js";
 import { localLibrary, setupMyBoxes } from "./my-boxes.js";
 import { FRIEND_NAMES, UPLOADS, friendPics, me, placeholder } from "./samples.js";
@@ -99,7 +100,7 @@ for (const [key, p] of Object.entries(PRESETS)) {
 const store = new Store(withName(structuredClone(PRESETS.free.layout), data.user.name));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
 setupScriptTab(store, editor);
-setupHtmlTab(store);
+const htmlTab = setupHtmlTab(store);
 setupMyBoxes(store, editor, localLibrary());
 const viewport = new Viewport(
   { outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") },
@@ -234,28 +235,7 @@ for (const ta of [cssBox, boxesBox]) {
   });
 }
 
-const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[role=tab]"));
-for (const tab of tabs) {
-  tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1;
-  tab.addEventListener("click", () => {
-    for (const t of tabs) {
-      const on = t === tab;
-      t.setAttribute("aria-selected", String(on));
-      t.tabIndex = on ? 0 : -1;
-      $(t.getAttribute("aria-controls")!).hidden = !on;
-    }
-    editor.setActive(tab.id === "tab-design" && !document.body.classList.contains("live"));
-  });
-  tab.addEventListener("keydown", (e) => {
-    const i = tabs.indexOf(tab);
-    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
-      e.key === "ArrowRight" ? (i + 1) % tabs.length : e.key === "ArrowLeft" ? (i + tabs.length - 1) % tabs.length : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    tabs[next].click();
-    tabs[next].focus();
-  });
-}
+const modes = setupEditorModes(store, editor, htmlTab, () => true);
 $("edit-design").addEventListener("click", () => {
   if (document.body.classList.contains("live")) setLive(false);
   $("tab-design").click();
@@ -268,8 +248,7 @@ function setLive(on: boolean) {
   document.body.classList.toggle("live", on);
   liveBtn.setAttribute("aria-pressed", String(on));
   liveBtn.textContent = on ? "Back to editing" : "Preview";
-  if (on) editor.select(null);
-  editor.setActive(!on && $("tab-design").getAttribute("aria-selected") === "true");
+  modes.syncActive();
   if (on && viewport.mode === "actual") {
     for (const o of viewButtons) o.setAttribute("aria-pressed", String(o.dataset.view === "fit"));
     viewport.mode = "fit";
@@ -310,11 +289,11 @@ function showCheck(report: CheckReport, open: (l: Layout) => void) {
       presetSel.value = "";
       // Only interrupt when the saved session came from a different version.
       if (report.lines.some((l) => l.level === "info")) showCheck({ ...report, headline: `Restored your last session. ${report.headline}` }, () => {});
-      editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
+      modes.syncActive();
       return;
     }
   }
   presetSel.value = "free";
   store.reset(withName(structuredClone(PRESETS.free.layout), data.user.name), "init");
-  editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
+  modes.syncActive();
 })();

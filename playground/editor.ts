@@ -20,6 +20,15 @@ type Handle = (typeof HANDLES)[number] | "move" | "rotate";
 const ANGLE_STOPS = [-180, -90, -45, 0, 45, 90, 180];
 const ANGLE_SNAP = 4;
 
+export const STYLE_MODIFIERS = [
+  { label: "Rounded corners", property: "border-radius", value: "12px" },
+  { label: "Soft shadow", property: "box-shadow", value: "0 4px 12px rgba(0,0,0,.2)" },
+  { label: "Outline", property: "border", value: "2px solid currentColor" },
+  { label: "Center text", property: "text-align", value: "center" },
+  { label: "Extra padding", property: "padding", value: "16px" },
+  { label: "Translucent", property: "opacity", value: "0.75" },
+] as const;
+
 const STYLE_FONTS = ["", "Verdana, sans-serif", "Arial, sans-serif", "Tahoma, sans-serif", "Trebuchet MS, sans-serif", "Georgia, serif", "Times New Roman, serif", "Courier New, monospace", "Comic Sans MS, cursive", "Impact, sans-serif"];
 const THEME_TOKENS: [string, string, string][] = [
   ["bg", "Page background", "#e5e5e5"],
@@ -66,6 +75,8 @@ export interface EditorEls {
 
 export class Editor {
   active = false;
+  designMode = true;
+  selectionListeners: ((id: string | null) => void)[] = [];
   /** Extra sections for the "Add a box" panel (e.g. My boxes). */
   paletteExtras: (() => HTMLElement | null)[] = [];
   /** Extra sections for a selected box's inspector (e.g. its script, Save to My boxes). */
@@ -73,8 +84,10 @@ export class Editor {
   selected: string | null = null;
   snap = true;
   private paletteDrag: string | null = null;
+  private modifierDrag: number | null = null;
   private toolboxOpen = true;
   private themeOpen = false;
+  private modifiersOpen = false;
   private drag: null | {
     id: string;
     handle: Handle;
@@ -96,7 +109,7 @@ export class Editor {
     ov.addEventListener("pointerup", (e) => this.onUp(e));
     ov.addEventListener("pointercancel", (e) => this.onUp(e));
     ov.addEventListener("dragover", (e) => {
-      if (!this.paletteDrag || !this.active || !this.free || this.stacked) return;
+      if (!this.active || !this.designMode || (this.modifierDrag === null && (!this.paletteDrag || !this.free || this.stacked))) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
       ov.classList.add("palette-drop");
@@ -104,9 +117,17 @@ export class Editor {
     ov.addEventListener("dragleave", () => ov.classList.remove("palette-drop"));
     ov.addEventListener("drop", (e) => {
       const type = this.paletteDrag;
+      const modifier = this.modifierDrag;
       this.paletteDrag = null;
+      this.modifierDrag = null;
       ov.classList.remove("palette-drop");
-      if (!type || !this.active || !this.free || this.stacked) return;
+      if (modifier !== null && this.active && this.designMode) {
+        e.preventDefault();
+        const id = this.boxAt(e.clientX, e.clientY);
+        if (id) this.applyModifier(id, modifier);
+        return;
+      }
+      if (!type || !this.active || !this.designMode || !this.free || this.stacked) return;
       e.preventDefault();
       const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
       if (!canvas) return;
@@ -137,12 +158,13 @@ export class Editor {
     return this.store.layout.canvas?.mode === "free";
   }
 
-  setActive(on: boolean) {
+  setActive(on: boolean, design = this.designMode) {
+    this.designMode = design;
     this.active = on;
     this.els.overlay.classList.toggle("on", on);
     const hint = document.getElementById("design-mode-hint");
-    if (hint) hint.textContent = on ? "Click an outlined box to edit it. Drag to move." : "Choose Edit boxes to enable visual editing.";
-    document.getElementById("edit-design")?.setAttribute("aria-pressed", String(on));
+    if (hint) hint.textContent = on ? (design ? "Click a box to edit; drag to move." : "Click a box to inspect its source.") : "Preview only.";
+    document.getElementById("edit-design")?.setAttribute("aria-pressed", String(on && design));
     this.refresh();
     this.renderPanel();
   }
@@ -157,6 +179,7 @@ export class Editor {
     this.selected = id;
     this.refresh();
     this.renderPanel();
+    for (const listener of this.selectionListeners) listener(id);
   }
 
   // ---------------------------------------------------------------------------------------
@@ -184,7 +207,7 @@ export class Editor {
         tag.className = top < 24 && !rot ? "ov-tag inside" : "ov-tag";
         tag.textContent = this.drag?.turn ? `${rot}°` : `#${id}`;
         o.append(tag);
-        if (this.free && this.isTopLevel(id) && !this.stacked) {
+        if (this.designMode && this.free && this.isTopLevel(id) && !this.stacked) {
           for (const h of HANDLES) {
             const hd = document.createElement("span");
             hd.className = `ov-h ov-${h}`;
@@ -192,7 +215,7 @@ export class Editor {
             o.append(hd);
           }
         }
-        if (!this.stacked) {
+        if (this.designMode && !this.stacked) {
           const turn = document.createElement("span");
           // Near the top of the preview there's no room above the box, so it goes below.
           turn.className = top < 36 ? "ov-rot below" : "ov-rot";
@@ -241,7 +264,8 @@ export class Editor {
     if (!this.active || e.button !== 0) return;
     const handle = (e.target as HTMLElement).dataset?.handle as Handle | undefined;
     const id = handle && this.selected ? this.selected : this.boxAt(e.clientX, e.clientY);
-    if (id !== this.selected) this.select(id);
+    if (id !== this.selected || !this.designMode) this.select(id);
+    if (!this.designMode) return;
     if (id && handle === "rotate") {
       // Turning works in every layout mode, on any box, nested ones too.
       const el = this.doc?.getElementById(`u-${id}`);
@@ -274,7 +298,7 @@ export class Editor {
     const d = this.drag;
     if (!d) {
       const over = this.active ? this.boxAt(e.clientX, e.clientY) : null;
-      this.els.overlay.style.cursor = over ? (this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
+      this.els.overlay.style.cursor = over ? (this.designMode && this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
       return;
     }
     const sc = this.scale;
@@ -387,6 +411,7 @@ export class Editor {
     }
     if (!this.active || typing || !this.selected) return;
     if (e.key === "Escape") return this.select(null);
+    if (!this.designMode) return;
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       return this.remove(this.selected);
@@ -631,6 +656,7 @@ export class Editor {
   // Side panel: page settings, add-a-box palette, and the selected box's inspector
 
   renderPanel() {
+    if (!this.designMode) return;
     const panel = this.els.panel;
     const layout = this.store.layout;
     const parts: HTMLElement[] = [];
@@ -660,7 +686,7 @@ export class Editor {
       // Only desktop free placement supports dropping at precise coordinates.
       b.draggable = this.free && !this.stacked;
       b.addEventListener("dragstart", (e) => {
-        if (!this.active || !this.free || this.stacked || !e.dataTransfer) { e.preventDefault(); return; }
+        if (!this.active || !this.designMode || !this.free || this.stacked || !e.dataTransfer) { e.preventDefault(); return; }
         this.paletteDrag = t.name;
         e.dataTransfer.effectAllowed = "copy";
         e.dataTransfer.setData("application/x-ourspace-box", t.name);
@@ -680,6 +706,34 @@ export class Editor {
     }
     toolbox.addEventListener("toggle", () => { if (toolbox.isConnected) this.toolboxOpen = toolbox.open; });
     parts.push(toolbox);
+
+    const modifiers = document.createElement("details");
+    modifiers.className = "design-toolbox";
+    modifiers.open = this.modifiersOpen;
+    modifiers.addEventListener("toggle", () => { if (modifiers.isConnected) this.modifiersOpen = modifiers.open; });
+    const modifierTitle = document.createElement("summary");
+    modifierTitle.textContent = "Style modifiers";
+    const modifierGrid = document.createElement("div");
+    modifierGrid.className = "palette";
+    STYLE_MODIFIERS.forEach((modifier, index) => {
+      const b = button(modifier.label, () => { if (this.selected) this.applyModifier(this.selected, index); });
+      b.draggable = true;
+      b.title = this.selected ? "Apply to selected box, or drag onto another box" : "Drag onto a box, or select a box first";
+      b.setAttribute("aria-label", modifier.label + " modifier");
+      b.addEventListener("dragstart", e => {
+        if (!this.active || !this.designMode || !e.dataTransfer) { e.preventDefault(); return; }
+        this.modifierDrag = index;
+        e.dataTransfer.effectAllowed = "copy";
+        e.dataTransfer.setData("application/x-ourspace-modifier", String(index));
+      });
+      b.addEventListener("dragend", () => {
+        this.modifierDrag = null;
+        this.els.overlay.classList.remove("palette-drop");
+      });
+      modifierGrid.append(b);
+    });
+    modifiers.append(modifierTitle, note("Drag onto a box, or select a box and click a modifier. Changes appear in CSS."), modifierGrid);
+    parts.push(modifiers);
 
     const hit = this.selected ? findBox(layout.containers, this.selected) : null;
     if (hit) parts.push(this.inspector(hit.box, hit.depth));
@@ -860,6 +914,16 @@ export class Editor {
       case "links":
         return linksField(spec.label, Array.isArray(v) ? (v as { label: string; url: string }[]) : [], spec.max, set);
     }
+  }
+
+  private applyModifier(id: string, index: number) {
+    const modifier = STYLE_MODIFIERS[index];
+    if (!modifier || !findBox(this.store.layout.containers, id)) return;
+    if (!this.editCss({ box: id }, modifier.property, modifier.value)) {
+      alert("Finish or repair your CSS before applying a visual modifier.");
+      return;
+    }
+    this.select(id);
   }
 
   private editCss(target: VisualTarget, property: string, value: string | null): boolean {

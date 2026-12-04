@@ -24,6 +24,7 @@ import { STICKER_LABELS } from "../../shared/stickers.js";
 import { checkSyntax } from "../../../src/script/engine.js";
 import { DEFAULT_SCRIPT_LIMITS } from "../../../src/script/limits.js";
 import { setupScriptTab } from "../../../playground/script-tab.js";
+import { setupEditorModes } from "../../../playground/editor-modes.js";
 import { setupHtmlTab } from "../../../playground/html-tab.js";
 import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
 
@@ -144,7 +145,7 @@ $("refresh-audio").addEventListener("click", async () => {
   } catch (e) { reportDiagnostic("load", e); status.textContent = "Could not refresh your audio library. Try again."; }
 });
 setupScriptTab(store, editor, { checkSyntax });
-setupHtmlTab(store);
+const htmlTab = setupHtmlTab(store);
 setupMyBoxes(store, editor, apiLibrary());
 const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
@@ -203,7 +204,7 @@ function stopScript() {
   frameWrap.hidden = false;
   $("frame-outer").classList.remove("running");
   runBtn.textContent = "\u25B6 Run in preview";
-  editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
+  modes.syncActive();
 }
 
 async function runScript() {
@@ -411,29 +412,7 @@ for (const ta of [cssBox, boxesBox]) {
   });
 }
 
-const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[role=tab]"));
-for (const tab of tabs) {
-  tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1;
-  tab.addEventListener("click", () => {
-    for (const t of tabs) {
-      const on = t === tab;
-      t.setAttribute("aria-selected", String(on));
-      t.tabIndex = on ? 0 : -1;
-      $(t.getAttribute("aria-controls")!).hidden = !on;
-    }
-    if (tab.id === "tab-design" && runningScript) stopScript();
-    editor.setActive(ready && tab.id === "tab-design" && !document.body.classList.contains("live"));
-  });
-  tab.addEventListener("keydown", (e) => {
-    const i = tabs.indexOf(tab);
-    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
-      e.key === "ArrowRight" ? (i + 1) % tabs.length : e.key === "ArrowLeft" ? (i + tabs.length - 1) % tabs.length : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    tabs[next].click();
-    tabs[next].focus();
-  });
-}
+const modes = setupEditorModes(store, editor, htmlTab, () => ready, () => { if (runningScript) stopScript(); });
 $("edit-design").addEventListener("click", () => {
   if (document.body.classList.contains("live")) setLive(false);
   $("tab-design").click();
@@ -445,8 +424,7 @@ function setLive(on: boolean) {
   document.body.classList.toggle("live", on);
   liveBtn.setAttribute("aria-pressed", String(on));
   liveBtn.textContent = on ? "Back to editing" : "Preview";
-  if (on) editor.select(null);
-  editor.setActive(ready && !on && $("tab-design").getAttribute("aria-selected") === "true");
+  modes.syncActive();
   if (on && viewport.mode === "actual") {
     for (const o of viewButtons) o.setAttribute("aria-pressed", String(o.dataset.view === "fit"));
     viewport.mode = "fit";
@@ -505,7 +483,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   ready = true;
   reportUX("ux-editor-ready", performance.now() - editorStarted);
   showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a template or start editing, then Save");
-  editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
+  modes.syncActive();
 
   let draft: string | null = null;
   try {

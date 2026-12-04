@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, snapshotBoxStyles } from "../playground/css-bridge.js";
+import { directCssRange, readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, snapshotBoxStyles } from "../playground/css-bridge.js";
+import { STYLE_MODIFIERS } from "../playground/editor.js";
 import { Store } from "../playground/store.js";
 import { compileLayout } from "../src/compile.js";
 import type { Layout } from "../src/model.js";
@@ -69,4 +70,26 @@ describe("visual CSS bridge", () => {
     const compiled=await compileLayout(layout,{mediaOrigin:"https://content.test",hooks:{rehostAsset:async()=>null,checkLink:async()=>({ok:false,reason:"blocked"})},outbound:u=>u});
     expect(compiled.css).not.toContain("javascript:"); expect(compiled.css).toContain("--bg:pink");
   });
+});
+
+describe("source navigation", () => {
+  it("locates the selected direct rule without rewriting the document", () => {
+    const source = "/* #about {} */\n#about:hover {color:red}\n#about { color: blue; }\n#other {color:green}";
+    const range = directCssRange(source, {box:"about"});
+    expect(range && source.slice(range.start, range.end)).toBe("#about { color: blue; }");
+    expect(directCssRange(source, {box:"missing"})).toBeNull();
+    expect(directCssRange("#about { color:", {box:"about"})).toBeNull();
+  });
+});
+
+it("stock modifiers are ordinary authored CSS and remain undoable", () => {
+  const store = new Store(make());
+  for (const modifier of STYLE_MODIFIERS) {
+    const next = structuredClone(store.layout);
+    expect(updateVisualCss(next, target, modifier.property, modifier.value)).toBe(true);
+    store.set(next, "design");
+    expect(readVisualCss(store.layout, target).direct.has(modifier.property)).toBe(true);
+  }
+  for (const _ of STYLE_MODIFIERS) store.undo();
+  expect(store.layout.css).toBe("");
 });

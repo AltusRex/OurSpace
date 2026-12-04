@@ -411,17 +411,23 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
 <main class="band">
   <div class="work">
     <section class="editor" aria-label="Editor">
-      <div class="tabs" role="tablist" aria-label="Editor tools">
-        <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
-        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">CSS</button>
+      <div class="mode-switch" role="group" aria-label="Editing mode">
+        <button type="button" id="tab-design" aria-pressed="true" aria-controls="pane-design">Design</button>
+        <button type="button" id="mode-code" aria-pressed="false">Code</button>
+      </div>
+      <div id="code-tools" hidden>
+        <label class="design-picker code-picker">Inspect source for <select id="code-target"><option value="">Whole profile</option></select></label>
+        <div class="tabs" role="tablist" aria-label="Code tools">
+        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="true">CSS</button>
         <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">HTML</button>
         <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Checks <span class="badge" id="msg-count" hidden>0</span></button>
         <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Output</button>
+        </div>
       </div>
-      <div id="pane-design" role="tabpanel" aria-labelledby="tab-design"><div id="design-panel" class="design-panel"><p class="insp-note">Loading visual editor…</p></div></div>
-        <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+      <div id="pane-design" role="region" aria-labelledby="tab-design"><div id="design-panel" class="design-panel"><p class="insp-note">Loading visual editor…</p></div></div>
+        <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
         <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
           <p class="panel-note">Edit HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
           <label for="html-field">HTML field</label><select id="html-field"></select><div class="script-bar" id="html-tools"></div>
@@ -468,7 +474,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <div class="stage-bar">
         <b>Preview</b>
         <button type="button" id="edit-design" class="edit-only">Edit boxes</button>
-        <span id="design-mode-hint" class="edit-only" aria-live="polite">Choose Design to edit boxes.</span>
+        <span id="design-mode-hint" class="edit-only" aria-live="polite">Click a box to edit.</span>
         <div class="views" role="group" aria-label="Preview size">
           <button type="button" data-view="fit" aria-pressed="true" title="Shrink the whole profile to fit">Fit</button>
           <button type="button" data-view="actual" aria-pressed="false" title="Actual size">100%</button>

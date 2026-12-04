@@ -48,6 +48,7 @@ export function setupHtmlComposer(store:Store,editor:Editor,options:{storageKey?
     const top=document.createElement("div"); top.className="insp-actions";
     top.append(btn("Edit source",()=>{ document.getElementById("tab-html")?.click(); const picker=document.getElementById("html-field") as HTMLSelectElement; if(!selected) { picker.value=String(fields.findIndex(f=>f.key===current.key)); picker.dispatchEvent(new Event("change")); } }),btn("Select box",()=>editor.select(box.id)));
     section.append(title,top);
+    if(current.key==="extraHtml")section.append(message("Add your own HTML below the box’s built-in content. Its original controls and information stay intact."));
     const select=document.createElement("select");
     for(const f of fields)select.add(new Option(f.label,f.key));
     select.value=current.key;

@@ -46,7 +46,7 @@ export function setupHtmlTab(store: Store, selectElement?: (id:string, inner:{fi
     const f = selected();
     select.disabled = source.disabled = !f;
     if (source.value !== (f?.value ?? "")) source.value = f?.value ?? "";
-    hint.textContent = f ? "HTML is sanitized in the preview and again when you save." : scope ? "This stock box has structured settings, not editable HTML. Use CSS, Boxes or Design." : "Add a Custom box or Blurbs in Design to start writing HTML.";
+    hint.textContent = f ? (f.key === "extraHtml" ? "Additional HTML appears below the built-in box content. It is sanitized when you preview and save." : "HTML is sanitized in the preview and again when you save.") : scope ? "Select a box to edit its HTML. Stock boxes have a separate additional HTML field." : "Select a box to start writing HTML.";
     toolbar.querySelectorAll("button").forEach(b => b.disabled = !f);
     syncNodes();
   }

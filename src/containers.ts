@@ -415,4 +415,13 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
   },
 };
 
+// Stock components retain their protected, generated content. Every component without
+// an existing HTML field also gets a separate optional, sanitizer-backed region.
+export const EXTRA_HTML_KEY = "extraHtml";
+for (const type of Object.values(CONTAINER_TYPES)) {
+  if (!type.props.some(spec => spec.kind === "html")) {
+    type.props.push({ key: EXTRA_HTML_KEY, label: "Additional HTML", kind: "html" });
+  }
+}
+
 export const CONTAINER_TYPE_NAMES: ReadonlySet<string> = new Set(Object.keys(CONTAINER_TYPES));

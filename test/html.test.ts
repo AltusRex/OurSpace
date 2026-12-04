@@ -83,7 +83,7 @@ describe("HTML sanitizer keeps the fun", () => {
     expect(clean(`<blink>!!</blink>`)).toBe(`<span class="sc-blink">!!</span>`);
   });
   it("prefixes ids and drops forged platform classes", () => {
-    expect(clean(`<div id="me" class="cool sc-box">x</div>`)).toBe(`<div id="u-me" class="cool">x</div>`);
+    expect(clean(`<div id="me" class="cool sc-box sc-extra-html">x</div>`)).toBe(`<div id="u-me" class="cool">x</div>`);
   });
   it("compiles inline styles and re-hosts images", () => {
     expect(clean(`<p style="color:red;background:url(https://pics.test/a.gif)">x</p>`)).toBe(

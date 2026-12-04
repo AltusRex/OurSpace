@@ -3,7 +3,7 @@
  * validates it, sanitizes every piece, resolves every URL through the hooks, and returns a
  * CompiledProfile that is safe to store and render many times.
  */
-import { CONTAINER_TYPES, CONTAINER_TYPE_NAMES, EMBED_PROVIDERS, parseEmbedLink, type PropSpec } from "./containers.js";
+import { CONTAINER_TYPES, CONTAINER_TYPE_NAMES, EXTRA_HTML_KEY, EMBED_PROVIDERS, parseEmbedLink, type PropSpec } from "./containers.js";
 import { compileDeclarations, compileStylesheet, DEFAULT_LIMITS, ID_PREFIX, ROOT_CLASS, type CssEnv, type CssLimits } from "./css.js";
 import { Diagnostics, type Diagnostic } from "./diagnostics.js";
 import { ResolveCache, type Hooks } from "./hooks.js";
@@ -311,6 +311,7 @@ function normalizeProps(
   const out: Record<string, unknown> = {};
   for (const spec of specs) {
     const v = raw[spec.key];
+    if (spec.key === EXTRA_HTML_KEY && (typeof v !== "string" || !v.trim())) continue;
     switch (spec.kind) {
       case "text": {
         let s = typeof v === "string" ? v.slice(0, spec.maxLength) : spec.default ?? "";

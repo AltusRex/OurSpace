@@ -38,6 +38,7 @@ ${
 <a class="nav" href="/edit">Edit</a>
 <a class="nav" href="/bulletins">Bulletins</a>
 <a class="nav" href="/u/${user.username}/blog">Blog</a>
+<a class="nav" href="/library">Blocks</a>
 <a class="nav" href="/u/${user.username}/photos">Photos</a>
 <a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
 <a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>

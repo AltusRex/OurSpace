@@ -28,6 +28,7 @@ import { setupEditorModes } from "../../../playground/editor-modes.js";
 import { setupHtmlComposer } from "../../../playground/html-composer.js";
 import { setupHtmlTab } from "../../../playground/html-tab.js";
 import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
+import { setupSharedBlocks } from "../../../playground/shared-blocks.js";
 
 interface ProfileApi {
   username: string;
@@ -149,6 +150,7 @@ setupScriptTab(store, editor, { checkSyntax });
 const htmlTab = setupHtmlTab(store,(id,inner)=>editor.select(id,inner));
 setupHtmlComposer(store,editor,{storageKey:()=>username?"ourspace.html-components."+username:null,event:e=>reportUX(("ux-html-"+e) as Extract<import("../../shared/editor-diagnostics.js").DiagnosticStage,`ux-${string}`>)});
 setupMyBoxes(store, editor, apiLibrary());
+const sharedBlocks = setupSharedBlocks(store, editor);
 const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
 for (const b of viewButtons)
@@ -491,6 +493,8 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   reportUX("ux-editor-ready", performance.now() - editorStarted);
   showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a template or start editing, then Save");
   modes.syncActive();
+  // Opened from "Add to my profile" in the block library.
+  await sharedBlocks.addFromAddress();
 
   let draft: string | null = null;
   try {

@@ -192,6 +192,15 @@ fieldset.birthday legend{font-weight:bold;padding:0;margin-bottom:4px}
 fieldset.birthday select{width:auto;display:inline-block;margin-right:6px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .private-profile img.avatar.big{width:120px;height:120px;display:block;margin:0 0 8px}
+.blocks{list-style:none;margin:0;padding:0}
+.block{border-bottom:1px solid var(--line);padding:10px 0}
+.block:last-child{border-bottom:0}
+.block-name{font-size:15px}
+.block-by{font-size:12px;color:var(--muted);margin:2px 0}
+.block-desc{margin:6px 0}
+.library-search{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.library-search input{flex:1 1 200px;width:auto}
+.library-search select{width:auto}
 .caught-up{color:var(--muted);text-align:center;border-top:1px dashed var(--line);padding-top:10px;margin-top:10px}
 button.danger{background:var(--bad)}
 details.inline-menu{display:inline-block}

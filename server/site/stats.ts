@@ -34,7 +34,8 @@ export type StatEvent =
   | "blog-comment"
   | "profile-private"
   | "profile-public"
-  | "birthday-saved";
+  | "birthday-saved"
+  | "block-shared";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
@@ -48,6 +49,9 @@ const ROUTES: [RegExp, string][] = [
   [/^\/u\/[^/]+\/photos$/, "/u/:name/photos"],
   [/^\/u\/[^/]+\/blog$/, "/u/:name/blog"],
   [/^\/blog$/, ""],
+  [/^\/library$/, ""],
+  [/^\/library\/\d+\/delete$/, "/library/:id/delete"],
+  [/^\/api\/library(?:\/\d+(\/use|\/delete)?)?$/, "/api/library$1"],
   [/^\/blog\/\d+(\/[a-z/]+)?$/, "/blog/:id$1"],
   [/^\/photos\/upload$/, ""],
   [/^\/audio(?:\/upload)?$/, ""],

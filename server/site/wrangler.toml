@@ -30,6 +30,17 @@ CONTENT_ORIGIN = "http://localhost:8788"
 
 # Secrets (wrangler secret put, or .dev.vars locally): AUTH_SECRET, optional BOOTSTRAP_INVITE.
 
+# Workers Logs: keeps what the Worker itself writes with console.error (crashes and failed
+# writes) for 7 days, so problems on the live site can be looked into. Per-request invocation
+# logs are off: they would record every visit's request details, and the privacy policy says we
+# don't log visits or IP addresses. Our own log lines never contain either.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+invocation_logs = false
+
 # docs/PRIVACY.md, docs/TERMS.md and THIRD_PARTY_NOTICES.md are bundled as text and served at
 # /privacy, /terms and /licenses (server/site/legal.ts).
 [[rules]]

@@ -29,6 +29,18 @@ to make the ordinary editing experience artificially restrictive.
 
 ## Recommended first implementation: structured visual styles
 
+Initial implementation: `playground/css-bridge.ts` indexes top-level direct `#box-id` rules and
+`profile`/`body`/`html` theme variables using the existing CSS parser and source offsets. The
+inspector edits source declarations in-place (or adds an exact rule), keeps unrelated source
+byte-for-byte and preserves existing `!important` precedence within matching direct rules.
+Visual changes migrate touched legacy style-map values into source; untouched values remain
+fallbacks. Reset removes that property's direct declarations and legacy value only. Unsupported
+or incomplete CSS blocks visual mutations rather than rewriting partially parsed markup. Complex
+selectors, conditional rules and shorthand interactions may still override direct styles and are
+explicitly not represented as a computed cascade. Direct rules follow rename and duplication;
+My boxes snapshots supported direct visual styles into portable style maps. Advanced selectors
+remain in the original stylesheet, including when a box is removed.
+
 Extend the existing inspector rather than replacing it. Add collapsible groups with explicit
 reset/inherit and a visible distinction between authored overrides and defaults:
 

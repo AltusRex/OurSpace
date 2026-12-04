@@ -102,6 +102,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
 .field.check{display:flex;align-items:center;gap:8px}.field.check input{width:auto}
 .field.color{grid-template-columns:1fr auto auto auto;align-items:center;gap:8px}
 .field.color input{width:44px;height:32px;padding:2px}
+.css-value-tools{display:flex;gap:6px;align-items:center}.css-value-tools input[type=color]{width:44px;height:32px;padding:2px}.css-value-tools input[type=number],.css-value-tools select{flex:1;min-width:0}.insp-section>summary{font-weight:bold;cursor:pointer;margin-bottom:10px}
 .pos-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
 .link-row{display:grid;grid-template-columns:1fr 1.4fr auto;gap:6px;margin-bottom:6px}
 dialog{border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);max-width:min(560px,92vw);padding:20px 22px}
@@ -157,6 +158,7 @@ dialog h2{margin:0 0 8px;font-size:20px}
         <div id="design-panel" class="design-panel"></div>
       </div>
       <div id="pane-css" role="tabpanel" hidden>
+        <p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p>
         <textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
       </div>
         <div id="pane-html" role="tabpanel" hidden>

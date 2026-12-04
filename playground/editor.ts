@@ -10,6 +10,7 @@ import { CONTAINER_TYPES, EMBED_PROVIDERS, type PropSpec } from "../src/containe
 import type { ClassicPlacement, ContainerInstance, FreePlacement, GridPlacement, Layout } from "../src/model.js";
 import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store } from "./store.js";
 import { UPLOAD_LABELS } from "./samples.js";
+import { readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, type VisualTarget } from "./css-bridge.js";
 
 const GRID = 8;
 const EDGE_SNAP = 6;
@@ -582,12 +583,15 @@ export class Editor {
     const hit = findBox(this.store.layout.containers, id);
     if (!hit) return;
     const copy = structuredClone(hit.box);
-    renameCopy(copy, allIds(this.store.layout.containers));
+    const renames = renameCopy(copy, allIds(this.store.layout.containers));
+    const css = duplicateDirectCss(this.store.layout.css ?? "", renames);
+    if (css === null) { alert("Finish or shorten Your CSS before duplicating this box, so its styles can be preserved."); return; }
     const p = copy.placement as FreePlacement | undefined;
     if (p && "x" in p) copy.placement = { ...p, x: p.x + 24, y: p.y + 24, z: this.topZ() + 1 };
     this.store.update((l) => {
       const h = findBox(l.containers, id)!;
       h.list.splice(h.list.indexOf(h.box) + 1, 0, copy);
+      l.css = css;
     }, "design");
     this.select(copy.id);
   }
@@ -639,18 +643,15 @@ export class Editor {
 
   private pageSettings(layout: Layout): HTMLElement {
     const rows: HTMLElement[] = [];
+    const target: VisualTarget = { page: true };
+    const styles = readVisualCss(layout, target);
     for (const [token, label, dflt] of THEME_TOKENS) {
-      const cur = layout.theme?.[token];
+      const prop = `--${token}`;
       rows.push(
-        colorField(label, cur, dflt, (v) =>
-          this.store.update((l) => {
-            l.theme ??= {};
-            if (v === null) delete l.theme[token];
-            else l.theme[token] = v;
-          }, "inspector", `theme:${token}`),
-        ),
+        cssValueField(label, prop, styles.values[prop], styles.direct.has(prop), styles.editable, v => this.editCss(target, prop, v), { color: dflt }),
       );
     }
+    rows.unshift(note(styles.editable ? "Theme controls write CSS variables into Your CSS. Direct profile, body or html rules synchronize here; other selectors may override them." : "Finish or repair Your CSS before changing visual styles. Your source is preserved."));
     if (this.free) {
       rows.push(
         numberField("Canvas width (px)", layout.canvas?.width ?? 960, 320, 2400, (v) =>
@@ -699,7 +700,7 @@ export class Editor {
     nameInput.value = id;
     nameInput.maxLength = 32;
     nameInput.spellcheck = false;
-    const nameRow = labelled("Name", nameInput, `Scripts find this box with box("${id}"), CSS with #${id}. Lowercase letters, numbers and dashes.`);
+    const nameRow = labelled("Name", nameInput, `Scripts find this box with box("${id}"), CSS with #${id}. Direct CSS rules follow a rename; complex selectors stay in source. Lowercase letters, numbers and dashes.`);
     nameInput.addEventListener("change", () => {
       const next = nameInput.value.trim().toLowerCase();
       if (next === id) return;
@@ -714,9 +715,12 @@ export class Editor {
         nameInput.value = id;
         return;
       }
+      const css = renameDirectCss(this.store.layout.css ?? "", id, next);
+      if (css === null) { if (hint) hint.textContent = "Finish Your CSS before renaming so the box styles can follow it."; nameInput.value = id; return; }
       this.store.update((l) => {
         const found = findBox(l.containers, id);
         if (found) found.box.id = next;
+        l.css = css;
         // Scripts that use the old name follow the box to its new name.
         const renames = new Map([[id, next]]);
         if (typeof l.script === "string") l.script = renameRefs(l.script, renames);
@@ -760,12 +764,7 @@ export class Editor {
     }
 
     // Style
-    out.push(section("Style", ...this.styleFields(box, (prop, v) => edit((b) => {
-      b.style ??= {};
-      if (v === null || v === "") delete b.style[prop];
-      else b.style[prop] = v;
-      if (!Object.keys(b.style).length) delete b.style;
-    }, `style:${prop}`))));
+    out.push(...this.styleFields(box));
     for (const extra of this.inspectorExtras) {
       const el = extra(box);
       if (el) out.push(el);
@@ -802,22 +801,24 @@ export class Editor {
     }
   }
 
-  private styleFields(box: ContainerInstance, set: (prop: string, v: string | null) => void): HTMLElement[] {
-    const s = box.style ?? {};
-    const px = (v: string | undefined) => (v && /^-?\d+(\.\d+)?px$/.test(v) ? parseFloat(v) : null);
+  private editCss(target: VisualTarget, property: string, value: string | null): boolean {
+    const next = structuredClone(this.store.layout);
+    if (!updateVisualCss(next, target, property, value)) return false;
+    this.store.set(next, "inspector", `css:${"box" in target ? target.box : "page"}:${property}`);
+    return true;
+  }
+
+  private styleFields(box: ContainerInstance): HTMLElement[] {
+    const target: VisualTarget = { box: box.id }, styles = readVisualCss(this.store.layout, target);
+    const field = (label: string, prop: string, options: CssFieldOptions = {}) => cssValueField(label, prop, styles.values[prop], styles.direct.has(prop), styles.editable, v => this.editCss(target, prop, v), options);
+    const px = (min: number, max: number): CssFieldOptions => ({ number: { min, max, step: 1, unit: "px" } });
     return [
-      colorField("Background", s["background-color"] ?? s.background, null, (v) => (set("background", null), set("background-color", v))),
-      colorField("Text color", s.color, null, (v) => set("color", v)),
-      colorField("Border color", s["border-color"], null, (v) => {
-        set("border-color", v);
-        if (v && !s["border-style"]) set("border-style", "solid");
-      }),
-      numberField("Border width (px)", px(s["border-width"]) ?? 1, 0, 40, (v) => set("border-width", `${v}px`)),
-      numberField("Corner rounding (px)", px(s["border-radius"]) ?? 0, 0, 400, (v) => set("border-radius", v ? `${v}px` : null)),
-      numberField("Opacity (%)", s.opacity ? Math.round(parseFloat(s.opacity) * 100) : 100, 0, 100, (v) => set("opacity", v >= 100 ? null : String(v / 100))),
-      selectField("Font", s["font-family"] ?? "", STYLE_FONTS.map((f) => [f, f ? f.split(",")[0] : "Default"] as [string, string]), (v) => set("font-family", v || null)),
-      numberField("Text size (px)", px(s["font-size"]) ?? 12, 8, 96, (v) => set("font-size", v === 12 ? null : `${v}px`)),
-      colorField("Glow", glowColor(s["box-shadow"]), null, (v) => set("box-shadow", v ? `0 0 14px ${v}` : null)),
+      section("Style · Your CSS", note(styles.editable ? `Edits write to #${box.id} in Your CSS. Direct declarations populate these controls. ${styles.complex ? "Other selectors, shorthand properties, and responsive rules may override these values; they remain in source." : "Shorthand properties may still affect the result."}` : "Your CSS is incomplete or unsupported for visual editing. Repair it in the CSS tab; no source is overwritten.")),
+      styleGroup("Typography", field("Text color", "color", { color: "#000000" }), field("Font", "font-family", { choices: STYLE_FONTS.filter(Boolean) }), field("Text size", "font-size", px(8, 96)), field("Weight", "font-weight", { choices: ["normal", "bold", "100", "300", "500", "700", "900"] }), field("Style", "font-style", { choices: ["normal", "italic", "oblique"] }), field("Alignment", "text-align", { choices: ["left", "center", "right", "justify"] }), field("Decoration", "text-decoration", { choices: ["none", "underline", "line-through", "overline"] }), field("Line height", "line-height", { choices: ["normal", "1", "1.25", "1.5", "2"] }), field("Letter spacing", "letter-spacing", px(-5, 30))),
+      styleGroup("Appearance", field("Background color", "background-color", { color: "#ffffff" }), field("Background image / gradient", "background-image", { choices: ["none", "linear-gradient(90deg, #ffd5e5, #a7c6ff)", "radial-gradient(circle, #fff, #99bbee)"] }), field("Background repeat", "background-repeat", { choices: ["repeat", "no-repeat", "repeat-x", "repeat-y"] }), field("Background size", "background-size", { choices: ["auto", "cover", "contain"] }), field("Border color", "border-color", { color: "#6699cc" }), field("Border style", "border-style", { choices: ["none", "solid", "dashed", "dotted", "double"] }), field("Border width", "border-width", px(0, 40)), field("Corner rounding", "border-radius", px(0, 400)), field("Opacity", "opacity", { number: { min: 0, max: 1, step: 0.05, unit: "" } })),
+      styleGroup("Spacing", field("Padding", "padding", px(0, 100)), field("Margin", "margin", px(-100, 100))),
+      styleGroup("Effects", field("Box shadow / glow", "box-shadow", { choices: ["none", "0 0 14px #ff77aa", "4px 4px 8px #00000066"] }), field("Text shadow", "text-shadow", { choices: ["none", "0 0 6px #ff77aa", "2px 2px #777777"] }), field("Filter", "filter", { choices: ["none", "grayscale(1)", "sepia(1)", "saturate(2)", "contrast(1.3)"] })),
+      styleGroup("CSS shorthands", field("Background", "background"), field("Border", "border"), field("Font", "font")),
     ];
   }
 
@@ -907,6 +908,49 @@ function numberField(label: string, value: number, min: number, max: number, set
     if (i.value !== "" && Number.isFinite(n)) set(Math.min(max, Math.max(min, Math.round(n))));
   });
   return labelled(label, i);
+}
+
+interface CssFieldOptions { color?: string; choices?: string[]; number?: { min: number; max: number; step: number; unit: string } }
+function styleGroup(title: string, ...fields: HTMLElement[]): HTMLElement {
+  const details = document.createElement("details"); details.className = "insp-section"; details.open = title === "Typography" || title === "Appearance";
+  const summary = document.createElement("summary"); summary.textContent = title; details.append(summary, ...fields); return details;
+}
+
+/** Every property has an exact authored-value input plus a visual shortcut when appropriate. */
+function cssValueField(label: string, property: string, value: string | undefined, direct: boolean, editable: boolean, set: (v: string | null) => boolean, options: CssFieldOptions): HTMLElement {
+  const row = document.createElement("div"); row.className = "field css-value-field";
+  const input = document.createElement("input"); input.id = fieldId(); input.value = value ?? ""; input.placeholder = "Default / inherited"; input.maxLength = 2048; input.spellcheck = false; input.disabled = !editable;
+  const l = document.createElement("label"); l.htmlFor = input.id; l.textContent = label;
+  const hint = document.createElement("small");
+  let current = value;
+  let origin = direct ? "Your CSS" : value === undefined ? "Default / inherited" : "Legacy visual style";
+  const show = () => { hint.textContent = `${property} · ${origin}`; };
+  const tools = document.createElement("div"); tools.className = "css-value-tools";
+  let syncShortcut = () => {};
+  function apply(next: string | null) {
+    const normalized = next?.trim() || null;
+    if (!set(normalized)) { hint.textContent = `${property} · Not changed: finish the CSS source or enter one complete CSS value.`; return; }
+    current = normalized ?? undefined; origin = normalized ? "Your CSS" : "Default / inherited";
+    input.value = current ?? ""; syncShortcut(); show();
+  }
+  if (options.color) {
+    const picker = document.createElement("input"); picker.type = "color"; picker.setAttribute("aria-label", `${label} color picker`); picker.disabled = !editable;
+    syncShortcut = () => { picker.value = toHex(current) ?? options.color!; picker.title = current && !toHex(current) ? "Custom CSS color: use the text field to see the actual value" : "Choose a color"; };
+    picker.addEventListener("input", () => apply(picker.value)); tools.append(picker);
+  } else if (options.number) {
+    const { min, max, step, unit } = options.number;
+    const n = document.createElement("input"); n.type = "number"; n.min = String(min); n.max = String(max); n.step = String(step); n.placeholder = unit || "number"; n.disabled = !editable; n.setAttribute("aria-label", `${label} numeric control${unit ? ` (${unit})` : ""}`);
+    syncShortcut = () => { const raw = current ?? "", match = /^-?\d+(?:\.\d+)?$/.test(unit && raw.endsWith(unit) ? raw.slice(0, -unit.length) : unit ? raw === "0" ? raw : "" : raw); n.value = match ? unit && raw.endsWith(unit) ? raw.slice(0, -unit.length) : raw : ""; };
+    n.addEventListener("change", () => { if (n.value && Number.isFinite(Number(n.value))) apply(`${Math.min(max, Math.max(min, Number(n.value)))}${unit}`); }); tools.append(n);
+  } else if (options.choices) {
+    const select = document.createElement("select"); select.disabled = !editable; select.setAttribute("aria-label", `${label} presets`);
+    syncShortcut = () => { select.replaceChildren(Object.assign(document.createElement("option"), { textContent: "Choose preset…", value: "" }), ...options.choices!.map(v => Object.assign(document.createElement("option"), { textContent: v, value: v }))); select.value = options.choices!.includes(current ?? "") ? current! : ""; };
+    select.addEventListener("change", () => { if (select.value) apply(select.value); }); tools.append(select);
+  }
+  const clear = button("Reset", () => apply(null)); clear.disabled = !editable; tools.append(clear);
+  input.addEventListener("change", () => apply(input.value));
+  input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); input.blur(); } });
+  syncShortcut(); show(); row.append(l, input, tools, hint); return row;
 }
 function checkField(label: string, value: boolean, set: (v: boolean) => void) {
   const row = document.createElement("div");

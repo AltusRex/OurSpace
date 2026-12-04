@@ -420,7 +420,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
         <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Safe output</button>
       </div>
       <div id="pane-design" role="tabpanel"><div id="design-panel" class="design-panel"></div></div>
-      <div id="pane-css" role="tabpanel" hidden><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+        <div id="pane-css" role="tabpanel" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
         <div id="pane-html" role="tabpanel" hidden>
           <p class="panel-note">Edit HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
           <label for="html-field">HTML field</label><select id="html-field"></select><div class="script-bar" id="html-tools"></div>

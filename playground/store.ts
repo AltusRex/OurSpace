@@ -130,7 +130,7 @@ export function eachBox(list: ContainerInstance[], fn: (b: ContainerInstance) =>
  * Gives a copied box (and its children) names nobody uses yet, and points the copy's own
  * scripts at the new names, so a copied game still finds its own star.
  */
-export function renameCopy(copy: ContainerInstance, taken: Set<string>): void {
+export function renameCopy(copy: ContainerInstance, taken: Set<string>): Map<string, string> {
   const renames = new Map<string, string>();
   eachBox([copy], (b) => {
     const next = uniqueId(b.id, taken);
@@ -141,4 +141,5 @@ export function renameCopy(copy: ContainerInstance, taken: Set<string>): void {
   eachBox([copy], (b) => {
     if (typeof b.script === "string") b.script = renameRefs(b.script, renames);
   });
+  return renames;
 }

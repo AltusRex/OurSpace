@@ -121,7 +121,7 @@ function boxesJson(l: Layout) {
 store.on((layout, source: Source) => {
   if (source !== "css") cssBox.value = layout.css ?? "";
   if (source !== "boxes") boxesBox.value = boxesJson(layout);
-  if (source !== "inspector") editor.renderPanel();
+  if (source !== "inspector" && (source !== "css" || editor.active)) editor.renderPanel();
   if (editor.selected && !JSON.stringify(layout.containers).includes(`"id":"${editor.selected}"`)) editor.select(null);
   undoBtn.disabled = !store.canUndo;
   redoBtn.disabled = !store.canRedo;

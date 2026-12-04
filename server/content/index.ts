@@ -46,9 +46,11 @@ const BASE_HEADERS = {
 };
 /** Media and art are never documents: no scripts, no framing, sandboxed if opened directly. */
 const MEDIA_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'" };
-/** Uploaded songs: the same, except that the browser's own player may load the file when a
- * member opens it directly ("Open audio"). Without media-src it shows a dead player. */
-const AUDIO_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'" };
+/** Uploaded songs: the browser's own player must be able to load the file when a member opens
+ * it directly ("Open audio"). A sandboxed document has an opaque origin, so its player can't
+ * load the song (checked in Chromium), and without media-src neither can it. An audio/mpeg
+ * response with nosniff is never parsed as a page, and script-src still falls back to 'none'. */
+const AUDIO_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'" };
 
 function plain(status: number, text: string): Response {
   return new Response(text, {

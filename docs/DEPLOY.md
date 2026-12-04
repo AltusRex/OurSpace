@@ -59,7 +59,8 @@ works and the photo pages say photos aren't switched on yet.
 
 Uploaded pictures have their location and camera details removed before they're stored
 (`server/shared/images.ts`), and get a fingerprint instead (`server/shared/fingerprint.ts`): an
-encrypted tag naming the account that first uploaded the picture to OurSpace. A re-uploaded
+encrypted tag naming the account that first uploaded the picture to OurSpace. Each photo gets its
+own tag, so two photos can't be matched to the same account by comparing them. A re-uploaded
 file keeps its original fingerprint. Admins read it at `/admin/trace`; it's derived from
 `AUTH_SECRET`, one more reason never to change that secret. Deleting an account deletes its
 photo files from R2 too.

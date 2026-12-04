@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import site from "../../server/site/index.js";
 import { deriveKeys } from "../../server/shared/crypto.js";
-import { makeFingerprint, readFingerprint } from "../../server/shared/fingerprint.js";
+import { readFingerprint } from "../../server/shared/fingerprint.js";
 import { findFingerprints } from "../../server/shared/images.js";
 import { BOOT, call, CONTENT, fetchContent, inviteLink, join, key, makeEnv, saveLayout, SITE, type Env } from "./harness.js";
 
@@ -224,14 +224,13 @@ describe("photo comments", () => {
 describe("fingerprints", () => {
   const storedFingerprint = (objectKey: string) => findFingerprints(env.PHOTOS.objects.get(objectKey)!.bytes, "image/jpeg");
 
-  it("give every upload by one account the same fingerprint, naming that account", async () => {
+  it("give every photo its own fingerprint, each naming the uploader", async () => {
     await upload(pal, [{ name: "a.jpg", bytes: JPEG }, { name: "b.jpg", bytes: JPEG }]);
     await upload(pal, [{ name: "c.png", bytes: PNG }]);
     const rows = photoRows();
-    const palFp = await makeFingerprint(await fpKey(), 2);
-    expect(rows.map((r) => r.fingerprint)).toEqual([palFp, palFp, palFp]);
-    expect(storedFingerprint(rows[0].object_key)).toEqual([palFp]);
-    expect(await readFingerprint(await fpKey(), palFp)).toBe(2);
+    expect(new Set(rows.map((r) => r.fingerprint)).size).toBe(3);
+    for (const r of rows) expect(await readFingerprint(await fpKey(), r.fingerprint)).toBe(2);
+    expect(storedFingerprint(rows[0].object_key)).toEqual([rows[0].fingerprint]);
   });
 
   it("keep the first uploader's fingerprint when someone re-uploads the same file", async () => {
@@ -251,7 +250,9 @@ describe("fingerprints", () => {
     const at = fake.indexOf(Buffer.from(photoRows()[0].fingerprint, "latin1"));
     fake.write("0123456789abcdef0123456789abcdef", at, "latin1");
     await upload(joey, [{ name: "forged.jpg", bytes: new Uint8Array(fake) }]);
-    expect(photoRows()[1].fingerprint).toBe(await makeFingerprint(await fpKey(), 3));
+    const replaced = photoRows()[1].fingerprint;
+    expect(replaced).not.toBe("0123456789abcdef0123456789abcdef");
+    expect(await readFingerprint(await fpKey(), replaced)).toBe(3);
   });
 
   it("can be traced by admins only", async () => {

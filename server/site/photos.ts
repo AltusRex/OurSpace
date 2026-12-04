@@ -291,7 +291,6 @@ export async function uploadPost(ctx: Ctx, me: SessionUser): Promise<Response> {
   if ((counts?.today ?? 0) + files.length > UPLOADS_PER_DAY) return fail(`That's a lot of photos for one day (the limit is ${UPLOADS_PER_DAY}). Try again tomorrow.`, 429);
 
   const fpKey = (await ctx.keys()).fingerprint;
-  const own = await makeFingerprint(fpKey, me.id);
   const ready: { key: string; type: string; bytes: Uint8Array; fingerprint: string }[] = [];
   for (const f of files) {
     if (f.size > MAX_PHOTO_BYTES) return fail(`"${f.name}" is bigger than 8 MB.`, 413);
@@ -299,14 +298,16 @@ export async function uploadPost(ctx: Ctx, me: SessionUser): Promise<Response> {
     const kind = sniffImage(raw);
     if (!kind) return fail(`"${f.name}" isn't a JPEG, PNG, GIF or WebP picture.`, 415);
     // A picture that already carries a real OurSpace fingerprint keeps it: it names whoever first
-    // uploaded it. Anything else (no fingerprint, or a made-up one) gets the uploader's own.
-    let fingerprint = own;
+    // uploaded it. Anything else (no fingerprint, or a made-up one) gets a new one of its own
+    // naming this uploader.
+    let fingerprint = "";
     for (const candidate of findFingerprints(raw, kind).slice(0, 4)) {
       if ((await readFingerprint(fpKey, candidate)) !== null) {
         fingerprint = candidate;
         break;
       }
     }
+    fingerprint ||= await makeFingerprint(fpKey, me.id);
     const clean = stripMetadata(raw, kind, fingerprint);
     if (!clean) return fail(`"${f.name}" looks damaged, so it wasn't saved.`, 415);
     ready.push({ key: newPhotoKey(IMAGE_EXT[kind]), type: kind, bytes: clean, fingerprint });

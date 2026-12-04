@@ -4,30 +4,37 @@
  *
  * The tag is one AES-256 block (keyed from AUTH_SECRET) over a fixed layout:
  *
- *   "OSFP" | version 1 | 3 zero bytes | user id (64-bit, big-endian)
+ *   "OSF" | version 2 | 6 random bytes | user id (48-bit, big-endian)
  *
- * - The same account always gets the same tag, so 50 photos from one phone share it.
+ * - Every photo gets its own tag (the random bytes), so two photos can't be linked to one
+ *   account by comparing tags. Admins can still read the account out of any of them.
  * - Without the key it's 16 random-looking bytes: nobody can tell which account it names.
- * - It proves itself: a tag only counts when it decrypts to the "OSFP" layout, which a made-up
- *   or edited tag does with odds of 1 in 2^64. A real tag in an uploaded file is kept as it is,
- *   so a photo saved and re-uploaded by someone else still names its first uploader.
+ * - It proves itself: a tag only counts when it decrypts to the "OSF" + version layout, which a
+ *   made-up or edited tag does with odds of 1 in 2^32, and the server also keeps every tag it
+ *   minted in the photos table. A real tag in an uploaded file is kept as it is, so a photo saved
+ *   and re-uploaded by someone else still names its first uploader.
  *
  * Single-block AES is used like ECB through WebCrypto's AES-CBC with a zero IV (only the first
- * output block is kept). That's safe here because each plaintext block is the same for an
- * account by design, and it's never longer than one block.
+ * output block is kept). That's safe here because each plaintext is one block that already
+ * carries 48 random bits.
  */
 import type { Bytes } from "./crypto.js";
 import { fromHex, toHex } from "./crypto.js";
 
-const MAGIC = [0x4f, 0x53, 0x46, 0x50]; // "OSFP"
-const VERSION = 1;
+const MAGIC = [0x4f, 0x53, 0x46]; // "OSF"
+const VERSION = 2;
+const MAX_ID = 2 ** 48 - 1;
 const ZERO_IV = new Uint8Array(16);
 
 export async function makeFingerprint(key: CryptoKey, userId: number): Promise<string> {
+  if (!Number.isSafeInteger(userId) || userId < 1 || userId > MAX_ID) throw new Error("bad user id");
   const block = new Uint8Array(16);
   block.set(MAGIC, 0);
-  block[4] = VERSION;
-  new DataView(block.buffer).setBigUint64(8, BigInt(userId));
+  block[3] = VERSION;
+  crypto.getRandomValues(block.subarray(4, 10));
+  const view = new DataView(block.buffer);
+  view.setUint16(10, Math.floor(userId / 2 ** 32));
+  view.setUint32(12, userId >>> 0);
   const out = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv: ZERO_IV }, key, block));
   return toHex(out.subarray(0, 16));
 }
@@ -44,9 +51,10 @@ export async function readFingerprint(key: CryptoKey, hex: string): Promise<numb
     both.set(c1, 0);
     both.set(c2, 16);
     const p = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv: ZERO_IV }, key, both as Bytes));
-    if (p.length !== 16 || MAGIC.some((m, i) => p[i] !== m) || p[4] !== VERSION || p[5] | p[6] | p[7]) return null;
-    const id = new DataView(p.buffer, p.byteOffset).getBigUint64(8);
-    return id > 0n && id <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(id) : null;
+    if (p.length !== 16 || MAGIC.some((m, i) => p[i] !== m) || p[3] !== VERSION) return null;
+    const view = new DataView(p.buffer, p.byteOffset);
+    const id = view.getUint16(10) * 2 ** 32 + view.getUint32(12);
+    return id > 0 ? id : null;
   } catch {
     return null;
   }

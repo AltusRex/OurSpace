@@ -5,12 +5,22 @@ import { makeFingerprint, readFingerprint } from "../server/shared/fingerprint.j
 const keys = () => deriveKeys("test-secret-".padEnd(48, "x"));
 
 describe("photo fingerprints", () => {
-  it("are the same for every upload by one account and different between accounts", async () => {
+  it("are different for every photo, yet all name the same account", async () => {
     const { fingerprint } = await keys();
-    const a1 = await makeFingerprint(fingerprint, 7);
-    expect(a1).toMatch(/^[0-9a-f]{32}$/);
-    expect(await makeFingerprint(fingerprint, 7)).toBe(a1);
-    expect(await makeFingerprint(fingerprint, 8)).not.toBe(a1);
+    const tags = await Promise.all(Array.from({ length: 20 }, () => makeFingerprint(fingerprint, 7)));
+    for (const t of tags) expect(t).toMatch(/^[0-9a-f]{32}$/);
+    expect(new Set(tags).size).toBe(20);
+    for (const t of tags) expect(await readFingerprint(fingerprint, t)).toBe(7);
+    expect(await readFingerprint(fingerprint, await makeFingerprint(fingerprint, 8))).toBe(8);
+  });
+
+  it("carry account ids up to 48 bits", async () => {
+    const { fingerprint } = await keys();
+    const big = 2 ** 48 - 1;
+    expect(await readFingerprint(fingerprint, await makeFingerprint(fingerprint, big))).toBe(big);
+    expect(await readFingerprint(fingerprint, await makeFingerprint(fingerprint, 2 ** 32 + 5))).toBe(2 ** 32 + 5);
+    await expect(makeFingerprint(fingerprint, 0)).rejects.toThrow();
+    await expect(makeFingerprint(fingerprint, 2 ** 48)).rejects.toThrow();
   });
 
   it("only the server can read them back", async () => {

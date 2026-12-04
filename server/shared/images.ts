@@ -4,10 +4,14 @@
  * The file type comes from the file's first bytes, never from its name or the browser's claim.
  * Only JPEG, PNG, GIF and WebP are accepted (no SVG: it can carry scripts).
  *
- * Phone photos carry EXIF data, often with the GPS position where they were taken. It is removed
- * before anything is stored: JPEG APP1 (EXIF, XMP), APP13 (IPTC) and comments; PNG text, time and
- * eXIf chunks; WebP EXIF and XMP chunks. A JPEG's orientation is the one EXIF field kept (in a
- * new, minimal EXIF block), so phone photos don't turn sideways.
+ * Phone photos carry EXIF data, often with the GPS position where they were taken, and edited
+ * pictures can carry XMP, IPTC or C2PA "content credentials" naming the author, device and edit
+ * history. Only what is needed to draw the picture is kept (an allowlist, so new kinds of metadata
+ * are dropped too): JPEG JFIF, ICC and Adobe segments plus the image data, nothing after the end
+ * marker (no appended motion-photo videos or extra pictures); PNG drawing and color chunks; WebP
+ * image, alpha, animation and ICC chunks; GIF images, frame timing and the loop setting. A JPEG's
+ * orientation is the one EXIF field kept (in a new, minimal EXIF block), so phone photos don't
+ * turn sideways.
  *
  * When given a fingerprint (server/shared/fingerprint.ts), the cleaned file carries it in that
  * new EXIF block (ImageUniqueID, with Software "OurSpace fingerprint"), or in a GIF comment.
@@ -177,7 +181,13 @@ function concat(parts: Uint8Array[]): Uint8Array {
 
 /* ---------------------------------------------------------------- JPEG */
 
-const DROP_JPEG = new Set([0xe1, 0xed, 0xfe]); // APP1 (EXIF, XMP), APP13 (IPTC), COM
+/** Application segments kept: APP0 (JFIF), APP2 only when it is an ICC profile, APP14 (Adobe color). */
+function keepJpegSegment(marker: number, seg: Uint8Array): boolean {
+  if (marker === 0xfe) return false; // COM
+  if (marker < 0xe0 || marker > 0xef) return true; // tables, frame and scan headers
+  if (marker === 0xe0 || marker === 0xee) return true;
+  return marker === 0xe2 && ascii(seg, 4, 12) === "ICC_PROFILE\0";
+}
 
 function stripJpeg(b: Uint8Array, fingerprint?: string): Uint8Array | null {
   const parts: Uint8Array[] = [b.subarray(0, 2)];
@@ -204,12 +214,16 @@ function stripJpeg(b: Uint8Array, fingerprint?: string): Uint8Array | null {
     if (len < 2 || i + 2 + len > b.length) return null;
     const seg = b.subarray(i, i + 2 + len);
     if (marker === 0xe1 && !orientation) orientation = exifOrientation(seg.subarray(4));
-    if (!DROP_JPEG.has(marker)) parts.push(seg);
+    if (keepJpegSegment(marker, seg)) parts.push(seg);
     i += 2 + len;
     if (marker === 0xda) {
-      // Start of scan: the compressed picture runs to the end of the file.
-      parts.push(b.subarray(i));
-      return withExif(parts, orientation, fingerprint);
+      // Start of scan: compressed data runs to the next real marker (0xFF not followed by a
+      // stuffed 0x00, a restart marker or fill). Progressive files have more segments and scans
+      // after it; anything after the end marker (appended videos, extra pictures) is dropped.
+      const start = i;
+      while (i + 1 < b.length && !(b[i] === 0xff && b[i + 1] !== 0x00 && b[i + 1] !== 0xff && (b[i + 1] < 0xd0 || b[i + 1] > 0xd7))) i++;
+      if (i + 1 >= b.length) return null;
+      parts.push(b.subarray(start, i));
     }
   }
   return null;
@@ -249,7 +263,8 @@ export function exifOrientation(p: Uint8Array): number {
 
 /* ---------------------------------------------------------------- PNG */
 
-const DROP_PNG = new Set(["tEXt", "zTXt", "iTXt", "eXIf", "tIME"]);
+/** Chunks needed to draw the picture (including color and APNG animation); all else is dropped. */
+const KEEP_PNG = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "sBIT", "bKGD", "pHYs", "cICP", "mDCV", "cLLI", "acTL", "fcTL", "fdAT"]);
 
 function stripPng(b: Uint8Array, fingerprint?: string): Uint8Array | null {
   const parts: Uint8Array[] = [b.subarray(0, 8)];
@@ -260,7 +275,7 @@ function stripPng(b: Uint8Array, fingerprint?: string): Uint8Array | null {
     const type = ascii(b, i + 4, 4);
     const end = i + 12 + len;
     if (end > b.length) return null;
-    if (!DROP_PNG.has(type)) parts.push(b.subarray(i, end));
+    if (KEEP_PNG.has(type)) parts.push(b.subarray(i, end));
     // The fingerprint goes in an eXIf chunk right after IHDR (it must come before the image data).
     if (first && fingerprint) parts.push(pngChunk("eXIf", buildExif(0, fingerprint)));
     first = false;
@@ -295,6 +310,9 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
 
 /* ---------------------------------------------------------------- WebP */
 
+/** Image, alpha, animation and color chunks; EXIF, XMP, C2PA and anything unknown are dropped. */
+const KEEP_WEBP = new Set(["VP8 ", "VP8L", "ALPH", "ANIM", "ANMF", "ICCP"]);
+
 function stripWebp(b: Uint8Array, fingerprint?: string): Uint8Array | null {
   const parts: Uint8Array[] = [];
   let vp8x: Uint8Array | null = null;
@@ -310,7 +328,7 @@ function stripWebp(b: Uint8Array, fingerprint?: string): Uint8Array | null {
       chunk[8] &= ~(0x08 | 0x04); // clear the EXIF and XMP flags
       vp8x = chunk;
       parts.push(chunk);
-    } else if (type !== "EXIF" && type !== "XMP ") {
+    } else if (KEEP_WEBP.has(type)) {
       if (!image && (type === "VP8 " || type === "VP8L")) image = { type, data: b.subarray(i + 8, i + 8 + len) };
       parts.push(b.subarray(i, Math.min(end, b.length)));
     }
@@ -358,7 +376,7 @@ function webpSize(type: string, d: Uint8Array): { width: number; height: number;
 /* ---------------------------------------------------------------- GIF */
 
 /**
- * GIF has no EXIF, but it can carry comments and XMP. Both are dropped; a fingerprint goes in a
+ * GIF has no EXIF, but it can carry comments, XMP and other application blocks. They are dropped; a fingerprint goes in a
  * new comment right after the header. Returns null for a file that doesn't parse as a GIF.
  */
 function stripGif(b: Uint8Array, fingerprint?: string): Uint8Array | null {
@@ -385,8 +403,10 @@ function stripGif(b: Uint8Array, fingerprint?: string): Uint8Array | null {
       const label = b[i + 1];
       const end = subBlocks(i + 2);
       if (end < 0) return null;
-      const xmp = label === 0xff && ascii(b, i + 3, 11) === "XMP DataXMP";
-      if (label !== 0xfe && !xmp) parts.push(b.subarray(start, end));
+      // Keep frame timing (0xF9), plain text (0x01) and the loop setting; drop comments, XMP and
+      // every other application block.
+      const app = label === 0xff ? ascii(b, i + 3, 11) : "";
+      if (label === 0xf9 || label === 0x01 || app === "NETSCAPE2.0" || app === "ANIMEXTS1.0") parts.push(b.subarray(start, end));
       i = end;
     } else if (b[i] === 0x2c) {
       if (i + 10 > b.length) return null;

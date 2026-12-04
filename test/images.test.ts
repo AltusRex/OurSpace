@@ -165,3 +165,86 @@ describe("fingerprints in files", () => {
     expect(stripMetadata(gif.subarray(0, gif.length - 6), "image/gif")).toBeNull();
   });
 });
+
+/** Metadata the original denylist let through: kept here so new kinds are caught too. */
+describe("metadata attack corpus (allowlist stripping)", () => {
+  const chunk = (type: string, data: number[] | string) => {
+    const d = typeof data === "string" ? [...bytes(data)] : data;
+    return [(d.length >>> 24) & 0xff, (d.length >> 16) & 0xff, (d.length >> 8) & 0xff, d.length & 0xff, ...bytes(type), ...d, 0, 0, 0, 0];
+  };
+  const seg = (marker: number, payload: number[] | string) => {
+    const d = typeof payload === "string" ? [...bytes(payload)] : payload;
+    return [0xff, marker, (d.length + 2) >> 8, (d.length + 2) & 0xff, ...d];
+  };
+  const sos = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0];
+
+  it("JPEG: drops C2PA (APP11), MPF, maker APP segments and anything after the end marker", () => {
+    const icc = seg(0xe2, "ICC_PROFILE\0\x01\x01colorprofile");
+    const jpeg = bytes(
+      [0xff, 0xd8],
+      seg(0xe0, "JFIF\0\x01\x01\0\0\x01\0\x01\0\0"),
+      seg(0xeb, "JP\0\0jumbc2pa author=Jane Doe"),
+      seg(0xe2, "MPF\0 secret thumbnail"),
+      icc,
+      seg(0xe3, "Kodak meta serial 1234"),
+      seg(0xec, "Ducky camera owner"),
+      seg(0xee, "Adobe\0\x64\0\0\0\0\x01"),
+      [0xff, 0xdb, 0, 4, 0, 1],
+      sos, [0x12, 0xff, 0x00, 0xff, 0xd0, 0x34], [0xff, 0xd9],
+      "MotionPhoto_Data ftypmp42 GPS 37.77N video bytes",
+    );
+    const out = stripMetadata(jpeg, "image/jpeg")!;
+    for (const leak of ["c2pa", "Jane", "MPF", "Kodak", "Ducky", "MotionPhoto", "GPS"]) expect(has(out, leak)).toBe(false);
+    expect(has(out, "ICC_PROFILE") && has(out, "Adobe") && has(out, "JFIF")).toBe(true);
+    expect([...out.slice(-8)]).toEqual([0x12, 0xff, 0x00, 0xff, 0xd0, 0x34, 0xff, 0xd9]);
+  });
+
+  it("JPEG: keeps every scan of a progressive picture", () => {
+    const dht = [0xff, 0xc4, 0, 4, 0, 0];
+    const jpeg = bytes([0xff, 0xd8], [0xff, 0xdb, 0, 4, 0, 1], sos, [1, 2, 3], dht, sos, [4, 5, 6], [0xff, 0xd9], "trailer");
+    const out = stripMetadata(jpeg, "image/jpeg")!;
+    expect([...out]).toEqual([...jpeg.subarray(0, jpeg.length - "trailer".length)]);
+  });
+
+  it("JPEG: a scan with no end marker is refused", () => {
+    expect(stripMetadata(bytes([0xff, 0xd8], sos, [1, 2, 3]), "image/jpeg")).toBeNull();
+  });
+
+  it("PNG: drops C2PA (caBX), private and unknown chunks and keeps color and animation chunks", () => {
+    const png = bytes(
+      [0x89], "PNG\r\n\x1a\n",
+      chunk("IHDR", new Array(13).fill(0)),
+      chunk("caBX", "jumbc2pa author=Jane Doe"),
+      chunk("iCCP", "profile\0\0zz"),
+      chunk("prVt", "private owner data"),
+      chunk("vpAg", "virtual page"),
+      chunk("iDOT", "apple"),
+      chunk("acTL", [0, 0, 0, 1, 0, 0, 0, 0]),
+      chunk("IDAT", [1, 2, 3]),
+      chunk("IEND", []),
+      "after IEND: GPS",
+    );
+    const out = stripMetadata(png, "image/png")!;
+    for (const leak of ["c2pa", "Jane", "private", "virtual", "apple", "after IEND"]) expect(has(out, leak)).toBe(false);
+    expect(has(out, "iCCP") && has(out, "acTL") && has(out, "IDAT")).toBe(true);
+  });
+
+  it("WebP: drops C2PA and unknown chunks", () => {
+    const wchunk = (type: string, d: number[]) => [...bytes(type), d.length & 0xff, (d.length >> 8) & 0xff, 0, 0, ...d, ...(d.length & 1 ? [0] : [])];
+    const body = [...wchunk("VP8X", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), ...wchunk("C2PA", [...bytes("author=Jane")]), ...wchunk("ICCP", [1, 2]), ...wchunk("ownr", [...bytes("owner data")]), ...wchunk("VP8L", [1, 2, 3, 4])];
+    const size = body.length + 4;
+    const out = stripMetadata(bytes("RIFF", [size & 0xff, size >> 8, 0, 0], "WEBP", body), "image/webp")!;
+    expect(has(out, "Jane")).toBe(false);
+    expect(has(out, "owner")).toBe(false);
+    expect(has(out, "ICCP") && has(out, "VP8L")).toBe(true);
+  });
+
+  it("GIF: keeps frame timing and the loop setting, drops other application blocks", () => {
+    const app = (id: string, data: string) => [0x21, 0xff, 11, ...bytes(id), data.length, ...bytes(data), 0];
+    const gif = bytes("GIF89a", [1, 0, 1, 0, 0, 0, 0], app("NETSCAPE2.0", "\x01\0\0"), app("ICCRGBG1012", "icc"), app("MGKIPTC0000", "owner Jane"), [0x21, 0xf9, 4, 0, 10, 0, 0, 0], [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0], [0x3b]);
+    const out = stripMetadata(gif, "image/gif")!;
+    expect(has(out, "Jane")).toBe(false);
+    expect(has(out, "NETSCAPE2.0")).toBe(true);
+    expect(Buffer.from(out).includes(Buffer.from([0x21, 0xf9]))).toBe(true);
+  });
+});

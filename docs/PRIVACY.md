@@ -61,7 +61,8 @@ Pictures, fonts and songs in a profile are loaded through OurSpace, so the sites
 never learn who viewed your profile.
 
 **Photo uploads.** When you upload a photo, we strip its hidden metadata (camera details, the
-GPS location and so on) before storing it. A JPEG keeps only its rotation, so it isn't sideways.
+GPS location, author and editing history, attached motion-photo videos and so on) before storing
+it, keeping only what is needed to draw the picture and its colors. A JPEG keeps only its rotation, so it isn't sideways.
 In its place we write an encrypted fingerprint that only OurSpace's servers can read. It names
 the account that first uploaded that picture to OurSpace, and it stays in the file if someone
 saves the photo and uploads it again, so admins can trace where a misused photo came from. Each

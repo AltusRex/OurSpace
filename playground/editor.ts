@@ -6,7 +6,7 @@
  * gesture into an edit of the Layout (placement, style, props). The compiler then re-checks it
  * like any other edit, so the visual editor can never produce something raw CSS couldn't.
  */
-import { CONTAINER_TYPES, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
+import { CONTAINER_TYPES, EXTRA_HTML_KEY, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
 import type { ClassicPlacement, ContainerInstance, FreePlacement, GridPlacement, Layout } from "../src/model.js";
 import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store } from "./store.js";
 import { htmlFields } from "./html-tab.js";
@@ -170,7 +170,7 @@ export class Editor {
     this.active = on;
     this.els.overlay.classList.toggle("on", on);
     const hint = document.getElementById("design-mode-hint");
-    if (hint) hint.textContent = on ? (design ? "Click content to select an element; Alt-click selects its box. Drag box titles or handles to move." : "Click a box or HTML element to inspect its source.") : "Preview only.";
+    if (hint) hint.textContent = on ? (design ? "Click content to select an element; Alt-click selects its box. Drag box titles or handles to move." : "Click a box or HTML element to inspect its source; drag a box to move it.") : "Preview only.";
     document.getElementById("edit-design")?.setAttribute("aria-pressed", String(on && design));
     this.refresh();
     this.renderPanel();
@@ -269,6 +269,7 @@ export class Editor {
     const box=Array.from(this.doc?.querySelectorAll("section.sc-box") ?? []).find(el=>el.id==="u-"+id);
     const content=box?.querySelector(":scope > .content");
     const type=findBox(this.store.layout.containers,id)?.box.type;
+    if(key===EXTRA_HTML_KEY) return content?.querySelector(":scope > .sc-extra-html") ?? null;
     if(type==="box" && key==="html") return content ?? null;
     if(type==="blurbs") return content?.querySelector(key==="aboutMe"?":scope > .about-me":":scope > .meet") ?? null;
     return null;
@@ -314,10 +315,13 @@ export class Editor {
     const handle = (e.target as HTMLElement).dataset?.handle as Handle | undefined;
     const id = handle && this.selected ? this.selected : this.boxAt(e.clientX, e.clientY);
     const inner = id && !handle && !e.altKey ? this.innerAt(id,e.clientX,e.clientY) : null;
-    if (inner) { this.select(id,inner); return; }
-    if (id !== this.selected || this.selectedHtml || !this.designMode) this.select(id);
-    if (!this.designMode) return;
-    if (id && handle === "rotate") {
+    if (inner) {
+      this.select(id,inner);
+      // Design continues to select content without moving its box. Code mode also
+      // allows a drag to become a box move, but a stationary click selects the HTML.
+      if (this.designMode) return;
+    } else if (id !== this.selected || this.selectedHtml || !this.designMode) this.select(id);
+    if (this.designMode && id && handle === "rotate") {
       // Turning works in every layout mode, on any box, nested ones too.
       const el = this.doc?.getElementById(`u-${id}`);
       if (!el) return;
@@ -340,7 +344,7 @@ export class Editor {
       return;
     }
     const p = this.placementOf(id);
-    this.drag = { id, handle: handle ?? "move", startX: e.clientX, startY: e.clientY, start: p, now: { ...p }, moved: false };
+    this.drag = { id, handle: this.designMode ? handle ?? "move" : "move", startX: e.clientX, startY: e.clientY, start: p, now: { ...p }, moved: false };
     this.els.overlay.setPointerCapture(e.pointerId);
     e.preventDefault();
   }
@@ -349,12 +353,13 @@ export class Editor {
     const d = this.drag;
     if (!d) {
       const over = this.active ? this.boxAt(e.clientX, e.clientY) : null;
-      this.els.overlay.style.cursor = over ? (this.designMode && this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
+      this.els.overlay.style.cursor = over ? (this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
       return;
     }
     const sc = this.scale;
     if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < 3) return;
     const dx = (e.clientX - d.startX) / sc, dy = (e.clientY - d.startY) / sc;
+    if (!d.moved && !this.designMode && this.selectedHtml) this.select(d.id);
     d.moved = true;
     if (d.arrange) return this.arrangeMove(d.id, d.arrange, e.clientX, e.clientY, dx, dy);
     if (d.turn) {

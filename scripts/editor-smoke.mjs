@@ -71,6 +71,38 @@ assert(q('#preview').contentDocument.querySelectorAll('#u-testgroup').length===1
 assert(q('#preview').contentDocument.querySelectorAll('section.sc-box[data-type=box] .content strong').length>=2,'reuse failed');
 q('#mode-code').click();q('#tab-css').click();q('#css-responsive').click();assert(q('#css').value.includes('@media (max-width: 640px)'),'responsive rule failed');
 q('#open-checks').click();assert(!q('#pane-msg').hidden,'checks shortcut failed');
+// Restore a real grid preset, then drag an existing box in Code mode.
+q('#preset').value='grid';q('#preset').dispatchEvent(new Event('change'));
+q('#mode-code').click();q('#tab-boxes').click();await wait(750);
+const overlay=q('#overlay'), gridFrame=q('#preview'), gridDoc=gridFrame.contentDocument;
+const moving=gridDoc.querySelector('#u-song'), grid=gridDoc.querySelector('.sc-grid');
+assert(moving&&grid,'grid preset not rendered');
+const start=moving.getBoundingClientRect(), gr=gridFrame.getBoundingClientRect(), sc=gr.width/gridFrame.offsetWidth;
+const before=JSON.parse(q('#boxes').value).containers.find(b=>b.id==='song').placement;
+const x=gr.left+(start.left+start.width/2)*sc,y=gr.top+(start.top+15)*sc;
+const dy=grid.getBoundingClientRect().height/3*sc;
+// Synthetic PointerEvents do not register actual pointer capture with the browser.
+overlay.setPointerCapture=()=>{};overlay.hasPointerCapture=()=>false;
+const pointer=(type,cx,cy)=>overlay.dispatchEvent(new PointerEvent(type,{button:0,buttons:type==='pointerup'?0:1,pointerId:1,clientX:cx,clientY:cy,bubbles:true}));
+pointer('pointerdown',x,y);pointer('pointermove',x,y+dy);
+assert(q('.ov-drop'),'Code mode grid drop indicator missing');
+pointer('pointerup',x,y+dy);await wait(600);
+const after=JSON.parse(q('#boxes').value).containers.find(b=>b.id==='song').placement;
+assert(after.row>before.row,'Code mode grid placement not updated');
+assert(!q('#pane-boxes').hidden,'drag unexpectedly switched editing mode');
+q('#undo').click();await wait(550);
+assert(JSON.parse(q('#boxes').value).containers.find(b=>b.id==='song').placement.row===before.row,'grid drag undo failed');
+// Stock header now has an optional HTML field alongside its protected built-in content.
+q('#code-target').value='me';q('#code-target').dispatchEvent(new Event('change'));q('#tab-html').click();
+assert(q('#html-field').selectedOptions[0].textContent.includes('Additional HTML'),'stock box HTML field missing');
+q('#html-source').value='<p id="stock-note">My extra content</p>';q('#html-source').dispatchEvent(new Event('input'));await wait(750);
+const note=q('#preview').contentDocument.querySelector('#u-me > .content > .sc-extra-html > #u-stock-note');
+assert(note&&note.textContent==='My extra content','stock HTML not rendered');
+const nr=note.getBoundingClientRect(), nf=q('#preview').getBoundingClientRect(), ns=nf.width/q('#preview').offsetWidth;
+const nx=nf.left+(nr.left+nr.width/2)*ns,ny=nf.top+(nr.top+nr.height/2)*ns;
+pointer('pointerdown',nx,ny);pointer('pointerup',nx,ny);
+assert(q('#html-node').value!=='','Code mode click did not select stock HTML');
+q('#tab-design').click();assert(q('.html-composer h4')?.textContent.includes('<p>'),'Design mode did not preserve stock HTML selection');
 document.body.dataset.viewport=String(innerWidth);
 document.body.dataset.smoke='PASS';
 }catch(e){document.body.dataset.smoke='FAIL: '+e.message}
@@ -78,7 +110,7 @@ document.body.dataset.smoke='PASS';
   for (const width of [1100,375]) {
     const profile=path.join(temp,"profile-"+width);
     const result=spawnSync(browser,["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
-      "--user-data-dir="+profile,"--window-size="+width+",900","--virtual-time-budget=11000","--dump-dom",pathToFileURL(fixture).href],
+      "--user-data-dir="+profile,"--window-size="+width+",900","--virtual-time-budget=18000","--dump-dom",pathToFileURL(fixture).href],
       {encoding:"utf8",timeout:30000,windowsHide:true,maxBuffer:4*1024*1024});
     const body=result.stdout?.match(/<body[^>]*>/)?.[0] ?? "";
     if (result.status!==0 || !body.includes('data-smoke="PASS"')) throw new Error("Browser smoke failed ("+width+"): "+body+" "+(result.error?.message??""));

@@ -13,7 +13,7 @@
  * iframe, so no layout can cover or fake it. Serve the document with `profileHeaders()` too.
  */
 import type { CompiledContainer, CompiledProfile } from "./compile.js";
-import { CONTAINER_TYPES, esc } from "./containers.js";
+import { CONTAINER_TYPES, EXTRA_HTML_KEY, esc } from "./containers.js";
 import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
 import type { ProfileData, Viewer } from "./model.js";
 import type { ScriptLimits } from "./script/limits.js";
@@ -126,10 +126,11 @@ export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: 
     const type = CONTAINER_TYPES[c.type];
     const children = c.children.map(box).join("");
     const inner = type.render(c.props as Record<string, any>, { data, viewer, children });
+    const extra = type.props.some(spec => spec.key === EXTRA_HTML_KEY && spec.kind === "html") && typeof c.props[EXTRA_HTML_KEY] === "string" && c.props[EXTRA_HTML_KEY] ? `<div class="sc-extra-html extra-html">${c.props[EXTRA_HTML_KEY]}</div>` : "";
     const title = c.title ? c.title.replace(/\{name\}/g, data.user.name) : "";
     return `<section class="sc-box box ${TYPE_CLASS_PREFIX}${c.type}" id="${ID_PREFIX}${c.id}" data-type="${c.type}">${
       title ? `<h2 class="title">${esc(title)}</h2>` : ""
-    }<div class="content">${inner}</div></section>`;
+    }<div class="content">${inner}${extra}</div></section>`;
   };
 
   if (profile.canvas.mode === "free") {
@@ -177,6 +178,7 @@ body{background:var(--page-bg,#e5e5e5)}
 .box .subtitle{color:var(--accent);font-size:12px;margin:6px 0 2px}
 .box img{max-width:100%;height:auto}
 .sc-t-header>.content{display:flex;gap:10px;align-items:flex-start}
+.sc-t-header>.content:has(>.sc-extra-html){flex-wrap:wrap}.sc-extra-html{flex-basis:100%;min-width:0;overflow-wrap:anywhere}
 .sc-t-header .profile-pic img{width:150px;border:1px solid var(--box-border)}
 .sc-t-header .name{margin:0;font-size:20px}
 .sc-t-header .online{color:#090;font-weight:bold}

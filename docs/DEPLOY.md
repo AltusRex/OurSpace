@@ -138,7 +138,7 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   own Lua state inside the same worker, so one paused script doesn't stop the others. They
   share one size budget and a count limit (/admin → Settings).
 - **My boxes.** "Save to My boxes" stores a box (with its children, style and script) on the
-  member's account in `saved_boxes` (migration `0006`), up to 50 boxes of 64 KB each. Saved
+  member's account in `saved_boxes` (migration `0007`), up to 50 boxes of 64 KB each. Saved
   boxes are private and only reach a profile by being added to a layout and saved.
 - **`--@interactable`.** A script with this comment line waits for the visitor to press Play.
   `--@interactable game` covers the box named `game` with the Play button; without a name the

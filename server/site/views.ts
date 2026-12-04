@@ -35,6 +35,7 @@ ${
   user
     ? html`<a class="nav" href="/u/${user.username}">My profile</a>
 <a class="nav" href="/edit">Edit</a>
+<a class="nav" href="/bulletins">Bulletins</a>
 <a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
 <a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
 ${user.can_invite || user.is_admin ? html`<a class="nav" href="/invites">Invite</a>` : ""}
@@ -72,7 +73,7 @@ No ads, no algorithms, no hustle.</p>
     );
   }
   return page("Home", user, html`${panel(`Hi, ${user.display_name}!`, html`<p>Welcome to the OurSpace testbed.
-<a href="/edit">Decorate your profile</a>, find people below, and leave them a comment.</p>`)}${extra ?? ""}`);
+<a href="/edit">Decorate your profile</a>, post a <a href="/bulletins">bulletin</a>, find people below, and leave them a comment.</p>`)}${extra ?? ""}`);
 }
 
 export function loginPage(opts: { username?: string; error?: string } = {}): Html {
@@ -172,7 +173,7 @@ export interface SettingsMessages {
   error?: string;
 }
 
-export function settingsPage(user: SessionUser, newSecretB32: string, msg: SettingsMessages = {}): Html {
+export function settingsPage(user: SessionUser, newSecretB32: string, msg: SettingsMessages = {}, extra: Html | string = ""): Html {
   return page(
     "Settings",
     user,
@@ -213,6 +214,7 @@ ${panel(
 </form>`,
   "narrow",
 )}
+${extra}
 ${panel(
   "Sessions",
   html`<p>Signed in on a computer you don't use any more? This signs you out on every device, including this one.</p>

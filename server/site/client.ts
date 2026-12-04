@@ -165,4 +165,19 @@ button.small,.button.small{margin:0 0 0 6px;padding:4px 10px;font-size:13px}
 .top8-form label{margin:0}
 .top8-form select{padding:6px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .top8-form button{grid-column:1/-1;justify-self:start}
+.new-strip{list-style:none;margin:0;padding:0;color:var(--bad);font-weight:bold}
+.new-strip a{color:var(--bad)}
+.comment.pending{opacity:.75;border-left:3px solid var(--accent);padding-left:8px}
+.bulletin{border-bottom:1px solid var(--line);padding:10px 0}
+.bulletin:last-of-type{border-bottom:0}
+.bulletin .who{font-weight:bold}
+.bulletin .when{font-size:12px;color:var(--muted);font-weight:normal;margin-left:8px}
+.bulletin .subject{font-size:15px;margin:6px 0 2px}
+.bulletin .text{white-space:pre-wrap;overflow-wrap:anywhere}
+.caught-up{color:var(--muted);text-align:center;border-top:1px dashed var(--line);padding-top:10px;margin-top:10px}
+button.danger{background:var(--bad)}
+details.inline-menu{display:inline-block}
+details.inline-menu summary{cursor:pointer;color:var(--brand-2);font-size:13px}
+details.inline-menu[open]{display:block;max-width:420px;padding:8px;border:1px solid var(--line);background:var(--panel)}
+details.inline-menu p{margin:6px 0;font-size:13px}
 `.trim();

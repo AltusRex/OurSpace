@@ -20,14 +20,21 @@ export type StatEvent =
   | "invite-created"
   | "feedback"
   | "score"
+  | "bulletin"
+  | "bulletin-hustle"
+  | "block"
+  | "comment-approved"
+  | "account-deleted"
   | "box-saved";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
-  [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback)$/, ""],
+  [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback|bulletins)$/, ""],
+  [/^\/bulletins\/delete$/, ""],
   [/^\/join\/[^/]+$/, "/join/:invite"],
   [/^\/u\/[^/]+$/, "/u/:name"],
-  [/^\/u\/[^/]+\/comments(\/delete)?$/, "/u/:name/comments"],
+  [/^\/u\/[^/]+\/comments(\/delete|\/approve)?$/, "/u/:name/comments"],
+  [/^\/u\/[^/]+\/(block|unblock)$/, "/u/:name/$1"],
   [/^\/u\/[^/]+\/scores$/, "/u/:name/scores"],
   [/^\/friends\/(add|of)\/[^/]+$/, "/friends/$1/:name"],
   [/^\/friends\/(respond|remove|top8)$/, ""],

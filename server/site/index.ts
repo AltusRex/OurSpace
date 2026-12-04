@@ -7,7 +7,7 @@
 import { ConfigError, decrypt, deriveKeys, encrypt, sha256Hex, timingSafeEqual, utf8, type Keys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { signFrame } from "../shared/frame.js";
-import type { Html } from "../shared/html.js";
+import { html, type Html } from "../shared/html.js";
 import { clearSessionCookie, clientIp, editorCsp, isSameOrigin, readForm, redirect, siteSecurityHeaders } from "../shared/http.js";
 import { EMBED_PROVIDERS, layoutHasScript, profileSandbox } from "../../src/index.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
@@ -26,6 +26,8 @@ import * as feedback from "./feedback.js";
 import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
 import { canScript, loadSettings, saveSettings, SETTINGS } from "../shared/settings.js";
 import * as scores from "./scores.js";
+import * as safety from "./safety.js";
+import * as bulletins from "./bulletins.js";
 import * as savedBoxes from "./boxes.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
@@ -95,16 +97,18 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   const addFriend = /^\/friends\/add\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const friendsOf = /^\/friends\/of\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const convo = /^\/messages\/([A-Za-z0-9_]{3,20})$/.exec(path);
-  const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete)?$/.exec(path);
+  const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete|\/approve)?$/.exec(path);
+  const blockPath = /^\/u\/([A-Za-z0-9_]{3,20})\/(block|unblock)$/.exec(path);
   const scorePost = /^\/u\/([a-z0-9_]{3,20})\/scores$/.exec(path);
   const boxDelete = /^\/api\/boxes\/(\d{1,12})\/delete$/.exec(path);
 
   if (method === "GET") {
-    if (path === "/") return page(views.homePage(ctx.user, ctx.user ? await social.newMembersPanel(ctx, ctx.user) : undefined));
+    if (path === "/") return homeView(ctx);
     if (path === "/login") return ctx.user ? redirect("/") : page(views.loginPage());
     if (path === "/recover") return page(views.recoverPage());
     if (join) return joinGet(ctx, join[1]);
-    if (path === "/settings") return requireUser(ctx, (u) => page(views.settingsPage(u, base32Encode(newTotpSecret()))));
+    if (path === "/settings") return requireUser(ctx, async (u) => page(await settingsHtml(ctx, u, base32Encode(newTotpSecret()))));
+    if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.boardPage(ctx, u));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
@@ -132,7 +136,15 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (boxDelete) return ctx.user ? savedBoxes.remove(ctx, ctx.user, boxDelete[1]) : json({ error: "Sign in first." }, 401);
     if (addFriend) return requireUser(ctx, (u) => friends.addFriend(ctx, u, addFriend[1]));
     if (convo) return requireUser(ctx, (u) => social.sendMessage(ctx, u, convo[1]));
-    if (comments) return requireUser(ctx, (u) => (comments[2] ? social.deleteComment(ctx, u, comments[1]) : commentPost(ctx, u, comments[1])));
+    if (comments)
+      return requireUser(ctx, (u) =>
+        comments[2] === "/delete" ? social.deleteComment(ctx, u, comments[1]) : comments[2] === "/approve" ? safety.approveComment(ctx, u, comments[1]) : commentPost(ctx, u, comments[1]),
+      );
+    if (blockPath) return requireUser(ctx, (u) => (blockPath[2] === "block" ? safety.blockPost(ctx, u, blockPath[1]) : safety.unblockPost(ctx, u, blockPath[1])));
+    if (path === "/settings/comments") return requireUser(ctx, (u) => safety.commentSettingsPost(ctx, u));
+    if (path === "/settings/delete") return requireUser(ctx, (u) => deleteAccount(ctx, u));
+    if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.postBulletin(ctx, u));
+    if (path === "/bulletins/delete") return requireUser(ctx, (u) => bulletins.deleteBulletin(ctx, u));
     if (path === "/friends/respond") return requireUser(ctx, (u) => friends.respond(ctx, u));
     if (path === "/friends/remove") return requireUser(ctx, (u) => friends.cancelOrRemove(ctx, u));
     if (path === "/friends/top8") return requireUser(ctx, (u) => friends.saveTop8(ctx, u));
@@ -149,6 +161,19 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   return page(views.messagePage(ctx.user, "Not found", "There's nothing at this address."), 404);
 }
 
+
+/* ---------------------------------------------------------------- home */
+
+async function homeView(ctx: Ctx): Promise<Response> {
+  const u = ctx.user;
+  if (!u) return page(views.homePage(null));
+  const [members, board, fresh] = await Promise.all([social.newMembersPanel(ctx, u), bulletins.loadBoard(ctx, u, 5), bulletins.newBulletinCount(ctx, u)]);
+  const counts = await social.newForYouCounts(ctx, u, fresh);
+  const boardPanel = html`<section class="panel"><h1>Bulletin board</h1><div class="body">${
+    board.length ? bulletins.bulletinList(u, board, ctx.now) : html`<p class="muted">No bulletins from your friends right now.</p>`
+  }<p><a href="/bulletins">See all bulletins or post one</a></p></div></section>`;
+  return page(views.homePage(u, html`${social.newForYouPanel(u, counts)}${boardPanel}${members}`));
+}
 
 /* ---------------------------------------------------------------- sign in */
 
@@ -262,6 +287,23 @@ async function joinPost(ctx: Ctx, token: string): Promise<Response> {
         .bind(ctx.now, username, grant.id, ctx.now),
     );
   }
+  if (grant.kind === "invite") {
+    // Whoever invited you is your first friend (and #1 in your Top 8), so nobody starts at zero.
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO friends (user_id, friend_id, status, top_rank, created_at)
+           SELECT id, invited_by, 'accepted', 1, ? FROM users WHERE username = ? AND invited_by IS NOT NULL`,
+        )
+        .bind(ctx.now, username),
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at)
+           SELECT invited_by, id, 'accepted', ? FROM users WHERE username = ? AND invited_by IS NOT NULL`,
+        )
+        .bind(ctx.now, username),
+    );
+  }
   statements.push(
     db
       .prepare("INSERT INTO profiles (user_id, updated_at) SELECT id, ? FROM users WHERE username = ? AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = users.id)")
@@ -344,42 +386,66 @@ async function checkCurrentPassword(ctx: Ctx, u: SessionUser, form: URLSearchPar
 async function changePassword(ctx: Ctx, u: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
   const newSecret = base32Encode(newTotpSecret());
-  if (!form) return formError(views.settingsPage(u, newSecret, { error: "That form didn't come through. Try again." }));
+  if (!form) return formError(await settingsHtml(ctx, u, newSecret, { error: "That form didn't come through. Try again." }));
   const problem = await checkCurrentPassword(ctx, u, form);
-  if (problem) return formError(views.settingsPage(u, newSecret, { error: problem }));
+  if (problem) return formError(await settingsHtml(ctx, u, newSecret, { error: problem }));
   const newKey = parseClientKey(form.get("new_key"));
-  if (!newKey) return formError(views.settingsPage(u, newSecret, { error: NO_JS }));
+  if (!newKey) return formError(await settingsHtml(ctx, u, newSecret, { error: NO_JS }));
   const { salt, hash } = await hashForStorage((await ctx.keys()).pepper, newKey);
   await ctx.db.batch([
     ctx.db.prepare("UPDATE users SET pw_salt = ?, pw_hash = ?, pw_scheme = ? WHERE id = ?").bind(salt, hash, PASSWORD_SCHEME, u.id),
     ctx.db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").bind(u.id, u.token_hash),
   ]);
-  return page(views.settingsPage(u, newSecret, { ok: "Password changed. Other devices were signed out." }));
+  return page(await settingsHtml(ctx, u, newSecret, { ok: "Password changed. Other devices were signed out." }));
 }
 
 async function changeAuthenticator(ctx: Ctx, u: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
-  if (!form) return formError(views.settingsPage(u, base32Encode(newTotpSecret()), { error: "That form didn't come through. Try again." }));
+  if (!form) return formError(await settingsHtml(ctx, u, base32Encode(newTotpSecret()), { error: "That form didn't come through. Try again." }));
   const secretB32 = (form.get("totp_secret") ?? "").replace(/\s/g, "").toUpperCase();
   const secret = base32Decode(secretB32);
   const retry = secret && secret.length === 20 ? secretB32 : base32Encode(newTotpSecret());
   const problem = await checkCurrentPassword(ctx, u, form);
-  if (problem) return formError(views.settingsPage(u, retry, { error: problem }));
-  if (!secret || secret.length !== 20) return formError(views.settingsPage(u, retry, { error: "The authenticator key got lost. Scan the new code." }));
+  if (problem) return formError(await settingsHtml(ctx, u, retry, { error: problem }));
+  if (!secret || secret.length !== 20) return formError(await settingsHtml(ctx, u, retry, { error: "The authenticator key got lost. Scan the new code." }));
   const step = await verifyTotp(secret, form.get("totp_code") ?? "", ctx.now);
-  if (step === null) return formError(views.settingsPage(u, retry, { error: "That code didn't match the new key. Scan it again and use the newest code." }));
+  if (step === null) return formError(await settingsHtml(ctx, u, retry, { error: "That code didn't match the new key. Scan it again and use the newest code." }));
   const sealed = await encrypt((await ctx.keys()).totp, secret, totpContext(u.username));
   await ctx.db.prepare("UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?").bind(sealed, step, u.id).run();
-  return page(views.settingsPage(u, base32Encode(newTotpSecret()), { ok: "Authenticator switched. Codes from the old one no longer work." }));
+  return page(await settingsHtml(ctx, u, base32Encode(newTotpSecret()), { ok: "Authenticator switched. Codes from the old one no longer work." }));
 }
 
 async function changeAutoplay(ctx: Ctx, u: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
-  if (!form) return formError(views.settingsPage(u, base32Encode(newTotpSecret()), { error: "That form didn't come through. Try again." }));
+  if (!form) return formError(await settingsHtml(ctx, u, base32Encode(newTotpSecret()), { error: "That form didn't come through. Try again." }));
   const on = form.get("allow_autoplay") === "on" ? 1 : 0;
   await ctx.db.prepare("UPDATE users SET allow_autoplay = ? WHERE id = ?").bind(on, u.id).run();
   const updated = { ...u, allow_autoplay: on };
-  return page(views.settingsPage(updated, base32Encode(newTotpSecret()), { ok: on ? "Autoplay is on. Profiles can start their music when you visit." : "Autoplay is off. Nothing plays until you press play." }));
+  return page(await settingsHtml(ctx, updated, base32Encode(newTotpSecret()), { ok: on ? "Autoplay is on. Profiles can start their music when you visit." : "Autoplay is off. Nothing plays until you press play." }));
+}
+
+async function settingsHtml(ctx: Ctx, u: SessionUser, newSecretB32: string, msg: views.SettingsMessages = {}): Promise<Html> {
+  const privacy = await safety.loadPrivacy(ctx.db, u.id);
+  return views.settingsPage(u, newSecretB32, msg, safety.settingsPanels(u, privacy, ctx.url.searchParams.get("saved") === "comments"));
+}
+
+/** Instant delete-everything: one row delete, and every table that holds personal data cascades. */
+async function deleteAccount(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  const fail = async (error: string, status = 400) => formError(await settingsHtml(ctx, u, base32Encode(newTotpSecret()), { error }), status);
+  if (!form) return fail("That form didn't come through. Try again.");
+  if ((form.get("confirm_username") ?? "").trim().toLowerCase() !== u.username) return fail("Type your username exactly to confirm. Nothing was deleted.");
+  const problem = await checkCurrentPassword(ctx, u, form);
+  if (problem) return fail(`${problem} Nothing was deleted.`);
+  if (u.is_admin) {
+    const admins = await ctx.db.prepare("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1").first<{ n: number }>();
+    if ((admins?.n ?? 0) <= 1) return fail("You're the only admin, so the testbed would have nobody to run it. Make someone else an admin first. Nothing was deleted.", 409);
+  }
+  // Uploaded files will live in R2; there are none yet (the media table only lists them). When
+  // uploads arrive, delete the R2 objects listed in `media` for this user before this row goes.
+  await ctx.db.prepare("DELETE FROM users WHERE id = ?").bind(u.id).run();
+  ctx.track("account-deleted");
+  return page(views.messagePage(null, "Account deleted", "Your account and everything in it are gone. Thanks for being part of OurSpace."), 200, { "Set-Cookie": clearSessionCookie() });
 }
 
 async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
@@ -445,6 +511,9 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
     .bind(name)
     .first<{ id: number; username: string; display_name: string; compiled_json: string | null }>();
   if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const blocked = await safety.blockState(ctx.db, u.id, owner.id);
+  // Same wording as a missing profile, so a block isn't announced.
+  if (blocked === "blocked-me") return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
   const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
   // `a=1` passes the visitor's own "Allow autoplay" setting to the profile frame.
   const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}${u.allow_autoplay ? "&a=1" : ""}`;
@@ -457,13 +526,16 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   } catch {}
   const scripted = hasScript && (await loadSettings(ctx.db)).scriptingEnabled;
   const rel = await friends.relation(ctx.db, u.id, owner.id);
-  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }, scripted), friends.friendButton(rel, owner), scripted));
+  const bar = blocked === "i-blocked" ? safety.blockButton(blocked, owner) : html`${friends.friendButton(rel, owner)} ${rel === "self" ? "" : safety.blockButton(blocked, owner)}`;
+  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }, scripted), bar, scripted));
 }
 
 async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError?: { error: string; draft: string }): Promise<Response> {
   const owner = await friends.findUser(ctx.db, name);
   if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
-  const list = await social.loadComments(ctx.db, owner.id);
+  if ((await safety.blockState(ctx.db, u.id, owner.id)) === "blocked-me") return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const list = await social.loadComments(ctx.db, owner.id, u.id);
+  if (owner.id === u.id && !commentError) await social.markCommentsSeen(ctx, u);
   return page(views.commentsPage(u, owner, social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft)), commentError ? 400 : 200);
 }
 

@@ -10,6 +10,7 @@ import { readForm, redirect } from "../shared/http.js";
 import { hustleCheck } from "../shared/hustle.js";
 import { notFound, page, type Ctx } from "./context.js";
 import { findUser, relation, safeBack } from "./friends.js";
+import { BLOCKED_MESSAGE, BLOCKED_SQL, blockState } from "./safety.js";
 import { loadBlocklist } from "./profile-api.js";
 import type { SessionUser } from "./session.js";
 import { page as layout } from "./views.js";
@@ -38,15 +39,21 @@ export interface CommentRow {
   display_name: string;
   body: string;
   created_at: number;
+  pending: number;
 }
 
-export async function loadComments(db: D1Database, profileId: number, limit = 50): Promise<CommentRow[]> {
+/**
+ * Comments on a profile as `viewerId` sees them: approved ones, plus ones still waiting for
+ * approval when the viewer is the profile's owner or wrote them. Waiting comments come first.
+ */
+export async function loadComments(db: D1Database, profileId: number, viewerId: number, limit = 50): Promise<CommentRow[]> {
   const rows = await db
     .prepare(
-      `SELECT c.id, c.author_id, u.username, u.display_name, c.body, c.created_at FROM comments c JOIN users u ON u.id = c.author_id
-       WHERE c.profile_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT ?`,
+      `SELECT c.id, c.author_id, u.username, u.display_name, c.body, c.created_at, c.pending FROM comments c JOIN users u ON u.id = c.author_id
+       WHERE c.profile_id = ?1 AND (c.pending = 0 OR c.author_id = ?2 OR c.profile_id = ?2)
+       ORDER BY c.pending DESC, c.created_at DESC, c.id DESC LIMIT ?3`,
     )
-    .bind(profileId, limit)
+    .bind(profileId, viewerId, limit)
     .all<CommentRow>();
   return rows.results;
 }
@@ -54,16 +61,25 @@ export async function loadComments(db: D1Database, profileId: number, limit = 50
 /** The platform's comment section under every profile (outside the profile frame). */
 export function commentsPanel(me: SessionUser, owner: { id: number; username: string; display_name: string }, comments: CommentRow[], error?: string, draft = ""): Html {
   const canDelete = (c: CommentRow) => c.author_id === me.id || owner.id === me.id;
+  const shown = comments.filter((c) => !c.pending).length;
+  const waiting = comments.length - shown;
   return panel(
-    `${owner.display_name}'s comments (${comments.length})`,
+    `${owner.display_name}'s comments (${shown})`,
     html`<form method="post" action="/u/${owner.username}/comments">
 <label for="comment-body">${owner.id === me.id ? "Write on your own profile" : `Leave ${owner.display_name} a comment`}</label>
 ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
 <textarea id="comment-body" name="body" maxlength="${MAX_COMMENT}" required>${draft}</textarea>
 <button type="submit">Post comment</button>
 </form>
+${owner.id === me.id && waiting ? html`<p class="new-strip">${waiting} comment${waiting === 1 ? "" : "s"} waiting for your approval</p>` : ""}
 ${comments.map(
-  (c) => html`<article class="comment"><div class="who"><a href="/u/${c.username}">${c.display_name}</a><span class="when">${when(c.created_at)}</span>${
+  (c) => html`<article class="comment${c.pending ? " pending" : ""}"><div class="who"><a href="/u/${c.username}">${c.display_name}</a><span class="when">${when(c.created_at)}</span>${
+    c.pending ? html`<span class="muted">${owner.id === me.id ? "Waiting for your approval" : "Waiting for approval"}</span>` : ""
+  }${
+    c.pending && owner.id === me.id
+      ? html`<form method="post" action="/u/${owner.username}/comments/approve" class="inline"><input type="hidden" name="id" value="${c.id}"><button type="submit" class="small">Approve</button></form>`
+      : ""
+  }${
     canDelete(c)
       ? html`<form method="post" action="/u/${owner.username}/comments/delete" class="inline"><input type="hidden" name="id" value="${c.id}"><button type="submit" class="small secondary">Delete</button></form>`
       : ""
@@ -80,12 +96,20 @@ export async function postComment(ctx: Ctx, me: SessionUser, owner: { id: number
   const form = await readForm(ctx.req);
   const body = cleanText(form?.get("body") ?? "", MAX_COMMENT);
   if (!body) return { ok: false, error: "Write something first.", draft: "" };
+  if ((await blockState(ctx.db, me.id, owner.id)) !== "none") return { ok: false, error: BLOCKED_MESSAGE, draft: "" };
   const hustle = hustleCheck(body, await loadBlocklist(ctx.db));
   if (hustle) ctx.track("comment-hustle");
   if (hustle) return { ok: false, error: `This comment wasn't posted because it ${hustle}. OurSpace is hustle-free: no selling, tip jars or self-promo in comments.`, draft: body };
   const recent = await ctx.db.prepare("SELECT COUNT(*) AS n FROM comments WHERE author_id = ? AND created_at > ?").bind(me.id, ctx.now - 3600).first<{ n: number }>();
   if ((recent?.n ?? 0) >= COMMENTS_PER_HOUR) return { ok: false, error: "You've posted a lot of comments this hour. Take a breather and try again later.", draft: body };
-  await ctx.db.prepare("INSERT INTO comments (profile_id, author_id, body, created_at) VALUES (?, ?, ?, ?)").bind(owner.id, me.id, body, ctx.now).run();
+  // Comments wait for approval when the owner asked for that; the owner's own never do.
+  await ctx.db
+    .prepare(
+      `INSERT INTO comments (profile_id, author_id, body, created_at, pending)
+       VALUES (?1, ?2, ?3, ?4, CASE WHEN ?1 <> ?2 AND COALESCE((SELECT approve_comments FROM profiles WHERE user_id = ?1), 0) = 1 THEN 1 ELSE 0 END)`,
+    )
+    .bind(owner.id, me.id, body, ctx.now)
+    .run();
   ctx.track("comment");
   return { ok: true };
 }
@@ -200,6 +224,7 @@ export async function sendMessage(ctx: Ctx, me: SessionUser, name: string): Prom
   const form = await readForm(ctx.req);
   const body = cleanText(form?.get("body") ?? "", MAX_MESSAGE);
   if (!body) return conversationPage(ctx, me, name, "Write something first.", "", 400);
+  if ((await blockState(ctx.db, me.id, them.id)) !== "none") return conversationPage(ctx, me, name, BLOCKED_MESSAGE, "", 403);
   const recent = await ctx.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE sender_id = ? AND created_at > ?").bind(me.id, ctx.now - 3600).first<{ n: number }>();
   if ((recent?.n ?? 0) >= MESSAGES_PER_HOUR) return conversationPage(ctx, me, name, "You've sent a lot of messages this hour. Try again a bit later.", body, 429);
   await ctx.db.prepare("INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?, ?, ?, ?)").bind(me.id, them.id, body, ctx.now).run();
@@ -215,7 +240,7 @@ export async function newMembersPanel(ctx: Ctx, me: SessionUser): Promise<Html> 
       `SELECT u.username, u.display_name, u.created_at,
          (SELECT status FROM friends f WHERE f.user_id = ?1 AND f.friend_id = u.id) AS mine,
          (SELECT status FROM friends f WHERE f.user_id = u.id AND f.friend_id = ?1) AS theirs
-       FROM users u WHERE u.id <> ?1 ORDER BY u.created_at DESC, u.id DESC LIMIT 12`,
+       FROM users u WHERE u.id <> ?1 AND NOT ${BLOCKED_SQL("u.id", "?1")} ORDER BY u.created_at DESC, u.id DESC LIMIT 12`,
     )
     .bind(me.id)
     .all<{ username: string; display_name: string; created_at: number; mine: string | null; theirs: string | null }>();
@@ -236,6 +261,49 @@ export async function newMembersPanel(ctx: Ctx, me: SessionUser): Promise<Html> 
       }</li>`,
     )}</ul>`,
   );
+}
+
+/* ---------------------------------------------------------------- new for you */
+
+export interface NewForYou {
+  comments: number;
+  waiting: number;
+  bulletins: number;
+}
+
+export async function newForYouCounts(ctx: Ctx, me: SessionUser, bulletins: number): Promise<NewForYou> {
+  const row = await ctx.db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM comments c WHERE c.profile_id = ?1 AND c.author_id <> ?1 AND c.pending = 0
+            AND c.created_at > (SELECT comments_seen_at FROM users WHERE id = ?1)) AS comments,
+         (SELECT COUNT(*) FROM comments c WHERE c.profile_id = ?1 AND c.pending = 1) AS waiting`,
+    )
+    .bind(me.id)
+    .first<{ comments: number; waiting: number }>();
+  return { comments: row?.comments ?? 0, waiting: row?.waiting ?? 0, bulletins };
+}
+
+/** The red "you have new stuff" lines at the top of the home page. Nothing here is ranked or pushed. */
+export function newForYouPanel(me: SessionUser, n: NewForYou): Html {
+  const plural = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const items: Html[] = [];
+  if (me.unread) items.push(html`<li><a href="/messages">${plural(me.unread, "new message", "new messages")}!</a></li>`);
+  if (n.comments) items.push(html`<li><a href="/u/${me.username}/comments">${plural(n.comments, "new comment", "new comments")}!</a></li>`);
+  if (n.waiting) items.push(html`<li><a href="/u/${me.username}/comments">${plural(n.waiting, "comment", "comments")} waiting for approval!</a></li>`);
+  if (me.requests) items.push(html`<li><a href="/friends">${plural(me.requests, "new friend request", "new friend requests")}!</a></li>`);
+  if (n.bulletins) items.push(html`<li><a href="/bulletins">${plural(n.bulletins, "new bulletin", "new bulletins")}!</a></li>`);
+  return panel(
+    "New for you",
+    items.length ? html`<ul class="new-strip">${items}</ul>` : html`<p class="muted">Nothing new. You're all caught up.</p>`,
+    "",
+    "new-for-you",
+  );
+}
+
+/** When the owner opens their own comments page, their new comments count as seen. */
+export async function markCommentsSeen(ctx: Ctx, me: SessionUser): Promise<void> {
+  await ctx.db.prepare("UPDATE users SET comments_seen_at = ? WHERE id = ?").bind(ctx.now, me.id).run();
 }
 
 export { safeBack };

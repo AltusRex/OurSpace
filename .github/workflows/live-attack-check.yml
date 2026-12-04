@@ -15,9 +15,6 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
-  # TEMPORARY: first live run from this PR's branch. Removed before merge.
-  push:
-    branches: [claude/project-thread-1pcdn0]
 
 concurrency:
   group: live-attack-check

@@ -35,6 +35,9 @@ import * as audio from "./audio.js";
 import { audioUrl } from "../shared/audio.js";
 import * as savedBoxes from "./boxes.js";
 import * as legal from "./legal.js";
+import * as blog from "./blog.js";
+import * as birthdays from "./birthdays.js";
+import * as privacy from "./privacy.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
@@ -117,6 +120,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   const scorePost = /^\/u\/([a-z0-9_]{3,20})\/scores$/.exec(path);
   const boxDelete = /^\/api\/boxes\/(\d{1,12})\/delete$/.exec(path);
   const audioDelete = /^\/audio\/(\d{1,12})\/delete$/.exec(path);
+  const userBlog = /^\/u\/([A-Za-z0-9_]{3,20})\/blog$/.exec(path);
+  const blogPath = /^\/blog\/(\d{1,12})(\/edit|\/delete|\/comments|\/comments\/delete)?$/.exec(path);
 
   if (method === "GET") {
     if (path === "/") return homeView(ctx);
@@ -130,6 +135,10 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/audio") return requireUser(ctx, (u) => audio.audioPage(ctx, u));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.boardPage(ctx, u));
     if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
+    if (path === "/blog") return requireUser(ctx, (u) => redirect(`/u/${u.username}/blog`));
+    if (userBlog) return requireUser(ctx, (u) => blog.blogPage(ctx, u, userBlog[1].toLowerCase()));
+    if (blogPath && !blogPath[2]) return requireUser(ctx, (u) => blog.postPage(ctx, u, Number(blogPath[1])));
+    if (blogPath && blogPath[2] === "/edit") return requireUser(ctx, (u) => blog.editPage(ctx, u, Number(blogPath[1])));
     if (photoPath && !photoPath[2]) return requireUser(ctx, (u) => photos.photoPage(ctx, u, Number(photoPath[1])));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
     if (path === "/admin/diagnostics") return requireAdmin(ctx, (u) => editorDiagnosticsPage(ctx, u));
@@ -172,6 +181,13 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
       );
     if (blockPath) return requireUser(ctx, (u) => (blockPath[2] === "block" ? safety.blockPost(ctx, u, blockPath[1]) : safety.unblockPost(ctx, u, blockPath[1])));
     if (path === "/settings/comments") return requireUser(ctx, (u) => safety.commentSettingsPost(ctx, u));
+    if (path === "/settings/privacy") return requireUser(ctx, (u) => privacy.privacySettingsPost(ctx, u));
+    if (path === "/blog") return requireUser(ctx, (u) => blog.createPost(ctx, u));
+    if (blogPath && blogPath[2]) {
+      const id = Number(blogPath[1]);
+      const action = { "/edit": blog.editPost, "/delete": blog.deletePost, "/comments": blog.commentPost, "/comments/delete": blog.commentDeletePost }[blogPath[2]]!;
+      return requireUser(ctx, (u) => action(ctx, u, id));
+    }
     if (path === "/settings/delete") return requireUser(ctx, (u) => deleteAccount(ctx, u));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.postBulletin(ctx, u));
     if (path === "/photos/upload") return requireUser(ctx, (u) => photos.uploadPost(ctx, u));
@@ -213,12 +229,12 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
 async function homeView(ctx: Ctx): Promise<Response> {
   const u = ctx.user;
   if (!u) return page(views.homePage(null));
-  const [members, board, fresh] = await Promise.all([social.newMembersPanel(ctx, u), bulletins.loadBoard(ctx, u, 5), bulletins.newBulletinCount(ctx, u)]);
+  const [members, board, fresh, bdays] = await Promise.all([social.newMembersPanel(ctx, u), bulletins.loadBoard(ctx, u, 5), bulletins.newBulletinCount(ctx, u), birthdays.upcomingBirthdays(ctx, u)]);
   const counts = await social.newForYouCounts(ctx, u, fresh);
   const boardPanel = html`<section class="panel"><h1>Bulletin board</h1><div class="body">${
     board.length ? bulletins.bulletinList(u, board, ctx.now) : html`<p class="muted">No bulletins from your friends right now.</p>`
   }<p><a href="/bulletins">See all bulletins or post one</a></p></div></section>`;
-  return page(views.homePage(u, html`${social.newForYouPanel(u, counts)}${boardPanel}${members}`));
+  return page(views.homePage(u, html`${social.newForYouPanel(u, counts)}${birthdays.birthdaysPanel(bdays)}${boardPanel}${members}`));
 }
 
 /* ---------------------------------------------------------------- sign in */
@@ -481,32 +497,43 @@ async function changeAccessibility(ctx: Ctx, u: SessionUser): Promise<Response> 
 }
 
 async function settingsHtml(ctx: Ctx, u: SessionUser, newSecretB32: string, msg: views.SettingsMessages = {}): Promise<Html> {
-  const privacy = await safety.loadPrivacy(ctx.db, u.id);
-  return views.settingsPage(u, newSecretB32, msg, safety.settingsPanels(u, privacy, ctx.url.searchParams.get("saved") === "comments"));
+  const prefs = await safety.loadPrivacy(ctx.db, u.id);
+  return views.settingsPage(u, newSecretB32, msg, safety.settingsPanels(u, prefs, ctx.url.searchParams.get("saved")));
 }
 
-async function profileSettings(ctx: Ctx, u: SessionUser, draft?: { displayName: string; headline: string; mood: string }, error?: string, status = 200): Promise<Response> {
-  const profile = await ctx.db.prepare("SELECT headline, mood FROM profiles WHERE user_id = ?").bind(u.id).first<{ headline: string; mood: string }>();
-  return page(views.profileSettingsPage(u, draft ?? { displayName: u.display_name, headline: profile?.headline ?? "", mood: profile?.mood ?? "" }, error, ctx.url.searchParams.has("saved")), status);
+type ProfileDraft = { displayName: string; headline: string; mood: string; birthMonth: string; birthDay: string };
+
+async function profileSettings(ctx: Ctx, u: SessionUser, draft?: ProfileDraft, error?: string, status = 200): Promise<Response> {
+  let fields = draft;
+  if (!fields) {
+    const [profile, bday] = await Promise.all([
+      ctx.db.prepare("SELECT headline, mood FROM profiles WHERE user_id = ?").bind(u.id).first<{ headline: string; mood: string }>(),
+      birthdays.loadBirthday(ctx.db, u.id),
+    ]);
+    fields = { displayName: u.display_name, headline: profile?.headline ?? "", mood: profile?.mood ?? "", birthMonth: bday ? String(bday.month) : "", birthDay: bday ? String(bday.day) : "" };
+  }
+  return page(views.profileSettingsPage(u, fields, birthdays.birthdayFields({ month: fields.birthMonth, day: fields.birthDay }), error, ctx.url.searchParams.has("saved")), status);
 }
 
 async function updateProfileSettings(ctx: Ctx, u: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
   if (!form) return profileSettings(ctx, u, undefined, "That form didn't come through. Try again.", 400);
-  const draft = { displayName: form.get("display_name") ?? "", headline: form.get("headline") ?? "", mood: form.get("mood") ?? "" };
+  const draft = { displayName: form.get("display_name") ?? "", headline: form.get("headline") ?? "", mood: form.get("mood") ?? "", birthMonth: form.get("birth_month") ?? "", birthDay: form.get("birth_day") ?? "" };
   const fail = (error: string) => profileSettings(ctx, u, draft, error, 400);
   const name = cleanDisplayName(draft.displayName);
   if (!name) return fail("Choose a display name of 1 to 40 characters.");
   const clean = (s: string) => s.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim();
   const headline = clean(draft.headline), mood = clean(draft.mood);
   if ([...headline].length > 160 || [...mood].length > 60) return fail("Headlines can have up to 160 characters and moods up to 60.");
+  const bday = birthdays.parseBirthday(draft.birthMonth, draft.birthDay);
+  if (bday === "invalid") return fail("Pick both a month and a day for your birthday, or leave both blank.");
   const blocked = await loadBlocklist(ctx.db);
   for (const [label, value] of [["Display name", name], ["Headline", headline], ["Mood", mood]]) {
     const why = hustleCheck(value, blocked);
     if (why) return fail(`${label} ${why}. OurSpace is hustle-free.`);
   }
   await ctx.db.batch([
-    ctx.db.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(name, u.id),
+    ctx.db.prepare("UPDATE users SET display_name = ?, birth_month = ?, birth_day = ? WHERE id = ?").bind(name, bday?.month ?? null, bday?.day ?? null, u.id),
     ctx.db.prepare("INSERT INTO profiles (user_id, headline, mood, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET headline = excluded.headline, mood = excluded.mood").bind(u.id, headline, mood, ctx.now),
   ]);
   ctx.track("profile-details-saved");
@@ -600,6 +627,8 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   const blocked = await safety.blockState(ctx.db, u.id, owner.id);
   // Same wording as a missing profile, so a block isn't announced.
   if (blocked === "blocked-me") return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const picture = photos.pictureUrl(ctx, await photos.pictureKey(ctx.db, owner.id));
+  if ((await privacy.access(ctx.db, u.id, owner.id)) === "private") return privacy.privatePage(ctx, u, owner, picture);
   const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
   // `a=1` and `r=0` pass the visitor's own "Allow autoplay" and "Straighten tilted boxes" settings.
   const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}${u.allow_autoplay ? "&a=1" : ""}${u.straighten_boxes ? "&r=0" : ""}`;
@@ -613,14 +642,18 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   const scripted = hasScript && (await loadSettings(ctx.db)).scriptingEnabled;
   const rel = await friends.relation(ctx.db, u.id, owner.id);
   const bar = blocked === "i-blocked" ? safety.blockButton(blocked, owner) : html`${friends.friendButton(rel, owner)} ${rel === "self" ? "" : safety.blockButton(blocked, owner)}`;
-  const picture = photos.pictureUrl(ctx, await photos.pictureKey(ctx.db, owner.id));
-  return page(views.profilePage(u, { ...owner, picture }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted));
+  // Friends (and the owner) see a birthday note in the bar on the day itself.
+  const bday = rel === "self" || rel === "friends" ? await birthdays.loadBirthday(ctx.db, owner.id) : null;
+  const birthdayToday = !!bday && birthdays.daysUntil(bday, ctx.now) === 0;
+  return page(views.profilePage(u, { ...owner, picture, birthdayToday }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted));
 }
 
 async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError?: { error: string; draft: string }): Promise<Response> {
   const owner = await friends.findUser(ctx.db, name);
   if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
-  if ((await safety.blockState(ctx.db, u.id, owner.id)) === "blocked-me") return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const seen = await privacy.access(ctx.db, u.id, owner.id);
+  if (seen === "blocked") return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  if (seen === "private") return privacy.privatePage(ctx, u, owner, photos.pictureUrl(ctx, await photos.pictureKey(ctx.db, owner.id)));
   const list = await social.loadComments(ctx.db, owner.id, u.id);
   if (owner.id === u.id && !commentError) await social.markCommentsSeen(ctx, u);
   return page(views.commentsPage(u, owner, social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft, (k) => photos.pictureUrl(ctx, k))), commentError ? 400 : 200);
@@ -629,6 +662,7 @@ async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError
 async function commentPost(ctx: Ctx, u: SessionUser, name: string): Promise<Response> {
   const owner = await friends.findUser(ctx.db, name);
   if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  if ((await privacy.access(ctx.db, u.id, owner.id)) === "private") return privacy.privatePage(ctx, u, owner);
   const result = await social.postComment(ctx, u, owner);
   if (!result.ok) return commentsView(ctx, u, owner.username, result);
   return redirect(`/u/${owner.username}/comments`);

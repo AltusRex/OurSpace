@@ -97,6 +97,10 @@ export interface ProfileData {
   comments?: { author: string; authorUrl: string; picture?: string; date: string; text: string }[];
   /** Best scores from this profile's script game, highest first (High scores box). */
   scores?: { name: string; url: string; score: number }[];
+  /** Latest blog entries anyone who can see the profile may read, newest first (Blog box). */
+  blog?: { title: string; url: string; date: string; mood?: string }[];
+  /** Link to the member's whole blog. */
+  blogUrl?: string;
   /** Platform-generated links for the contact box (add friend, message, ...). */
   actions?: { label: string; url: string }[];
 }

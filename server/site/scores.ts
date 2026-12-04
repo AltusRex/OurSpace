@@ -11,6 +11,7 @@ import { loadSettings } from "../shared/settings.js";
 import { isLocked, recordFailure } from "../shared/throttle.js";
 import { json, type Ctx } from "./context.js";
 import { findUser } from "./friends.js";
+import { access } from "./privacy.js";
 import type { SessionUser } from "./session.js";
 
 export const MAX_SCORE = 1_000_000_000;
@@ -29,7 +30,7 @@ export async function topScores(ctx: Ctx, profileId: number, limit = 25) {
 export async function submit(ctx: Ctx, me: SessionUser, name: string): Promise<Response> {
   if (!(ctx.req.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/json")) return json({ error: "Expected JSON." }, 415);
   const owner = await findUser(ctx.db, name);
-  if (!owner) return json({ error: "Nobody here goes by that name." }, 404);
+  if (!owner || (await access(ctx.db, me.id, owner.id)) !== "open") return json({ error: "Nobody here goes by that name." }, 404);
   let body: { score?: unknown };
   try {
     body = JSON.parse((await ctx.req.text()).slice(0, 200));

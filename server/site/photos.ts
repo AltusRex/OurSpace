@@ -17,6 +17,7 @@ import { notFound, page, type Ctx } from "./context.js";
 import { findUser } from "./friends.js";
 import { loadBlocklist } from "./profile-api.js";
 import { BLOCKED_MESSAGE, blockState } from "./safety.js";
+import { access, privatePage } from "./privacy.js";
 import type { SessionUser } from "./session.js";
 import { cleanText, when } from "./social.js";
 import { page as layout } from "./views.js";
@@ -82,7 +83,9 @@ async function ownerOf(db: D1Database, id: number) {
 
 export async function userPhotosPage(ctx: Ctx, me: SessionUser, name: string, msg: { error?: string; ok?: string } = {}, status = 200): Promise<Response> {
   const owner = await findUser(ctx.db, name);
-  if (!owner || (await blockState(ctx.db, me.id, owner.id)) === "blocked-me") return notFound(ctx, "Nobody here goes by that name.");
+  const seen = owner ? await access(ctx.db, me.id, owner.id) : "blocked";
+  if (!owner || seen === "blocked") return notFound(ctx, "Nobody here goes by that name.");
+  if (seen === "private") return privatePage(ctx, me, owner, pictureUrl(ctx, await pictureKey(ctx.db, owner.id)));
   const mine = owner.id === me.id;
   const albumParam = ctx.url.searchParams.get("album");
   const albumId = albumParam === "none" ? "none" : albumParam && /^\d{1,12}$/.test(albumParam) ? Number(albumParam) : null;
@@ -181,7 +184,9 @@ export async function photoPage(ctx: Ctx, me: SessionUser, id: number, error?: s
   const photo = await loadPhoto(ctx.db, id);
   const trace = photo && me.is_admin && photo.fingerprint ? await traceFingerprint(ctx, photo.fingerprint) : null;
   if (!photo) return notFound(ctx, "That photo isn't here any more.");
-  if ((await blockState(ctx.db, me.id, photo.user_id)) === "blocked-me") return notFound(ctx, "That photo isn't here any more.");
+  const seen = await access(ctx.db, me.id, photo.user_id);
+  if (seen === "blocked") return notFound(ctx, "That photo isn't here any more.");
+  if (seen === "private") return privatePage(ctx, me, (await ownerOf(ctx.db, photo.user_id))!, pictureUrl(ctx, await pictureKey(ctx.db, photo.user_id)));
   const [owner, comments, albums, pic] = await Promise.all([
     ownerOf(ctx.db, photo.user_id),
     ctx.db
@@ -363,6 +368,7 @@ export async function picturePost(ctx: Ctx, me: SessionUser, id: number): Promis
 export async function commentPost(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
   const photo = await loadPhoto(ctx.db, id);
   if (!photo) return notFound(ctx, "That photo isn't here any more.");
+  if ((await access(ctx.db, me.id, photo.user_id)) !== "open") return photoPage(ctx, me, id);
   const form = await readForm(ctx.req);
   const body = cleanText(form?.get("body") ?? "", MAX_PHOTO_COMMENT);
   if (!body) return photoPage(ctx, me, id, "Write something first.", "", 400);

@@ -46,6 +46,12 @@ const data: ProfileData = {
     { author: "drummer_dan", authorUrl: "#dan", picture: `${MEDIA}/pfp/6`, date: "Dec 1, 2026 4:03 PM", text: "show friday?? bring the sharpies" },
     { author: "LuLu", authorUrl: "#lulu", picture: `${MEDIA}/pfp/9`, date: "Nov 29, 2026 9:30 AM", text: "u r in my top 8 forever" },
   ],
+  blog: [
+    { title: "best. show. EVER.", url: "#blog1", date: "Dec 3, 2026", mood: "ecstatic" },
+    { title: "ok who stole my sharpies", url: "#blog2", date: "Nov 30, 2026", mood: "annoyed" },
+    { title: "new layout!!!", url: "#blog3", date: "Nov 27, 2026", mood: "creative" },
+  ],
+  blogUrl: "#blog",
   actions: [
     { label: "Add to Friends", url: "#add" },
     { label: "Send Message", url: "#msg" },

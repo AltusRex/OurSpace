@@ -28,7 +28,13 @@ export type StatEvent =
   | "account-deleted"
   | "photo-upload"
   | "audio-upload"
-  | "box-saved";
+  | "box-saved"
+  | "blog-post"
+  | "blog-hustle"
+  | "blog-comment"
+  | "profile-private"
+  | "profile-public"
+  | "birthday-saved";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
@@ -40,6 +46,9 @@ const ROUTES: [RegExp, string][] = [
   [/^\/u\/[^/]+\/(block|unblock)$/, "/u/:name/$1"],
   [/^\/u\/[^/]+\/scores$/, "/u/:name/scores"],
   [/^\/u\/[^/]+\/photos$/, "/u/:name/photos"],
+  [/^\/u\/[^/]+\/blog$/, "/u/:name/blog"],
+  [/^\/blog$/, ""],
+  [/^\/blog\/\d+(\/[a-z/]+)?$/, "/blog/:id$1"],
   [/^\/photos\/upload$/, ""],
   [/^\/audio(?:\/upload)?$/, ""],
   [/^\/audio\/\d+\/delete$/, "/audio/:id/delete"],

@@ -37,6 +37,7 @@ ${
     ? html`<a class="nav" href="/u/${user.username}">My profile</a>
 <a class="nav" href="/edit">Edit</a>
 <a class="nav" href="/bulletins">Bulletins</a>
+<a class="nav" href="/u/${user.username}/blog">Blog</a>
 <a class="nav" href="/u/${user.username}/photos">Photos</a>
 <a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
 <a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
@@ -239,15 +240,16 @@ ${panel(
   );
 }
 
-export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, error?: string, saved = false): Html {
+export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, birthday: Html, error?: string, saved = false): Html {
   return page("Profile details", user, panel("Profile management", html`
-    <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a></p>
+    <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a> · <a href="/u/${user.username}/blog">My blog</a></p>
     ${errorLine(error)}${saved && !error ? html`<p class="ok" role="status">Your profile details are saved.</p>` : ""}
     <p>Your username <b>${user.username}</b> is your permanent sign-in name and profile address. Your display name can be anything within the site rules.</p>
     <form method="post" action="/settings/profile">
       <label for="display-name">Display name</label><input id="display-name" name="display_name" value="${fields.displayName}" maxlength="40" required>
       <label for="headline">Headline <span class="hint">(optional, 160 characters)</span></label><input id="headline" name="headline" value="${fields.headline}" maxlength="160">
       <label for="mood">Mood <span class="hint">(optional, 60 characters)</span></label><input id="mood" name="mood" value="${fields.mood}" maxlength="60">
+      ${birthday}
       <p class="hint">These details are plain text and are visible to members. They update the profile header without changing your design. Leave optional fields blank to clear them.</p>
       <button type="submit">Save details</button>
     </form><p><a href="/u/${user.username}">View your profile</a></p>`, "narrow"));
@@ -341,7 +343,7 @@ ${panel(
 
 export function profilePage(
   user: SessionUser,
-  owner: { username: string; display_name: string; picture?: string | null },
+  owner: { username: string; display_name: string; picture?: string | null; birthdayToday?: boolean },
   frameSrc: string,
   sandbox: string,
   friend: Html,
@@ -351,9 +353,9 @@ export function profilePage(
   return page(
     owner.display_name,
     user,
-    html`<div class="profile-bar">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
+    html`<div class="profile-bar">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>${owner.birthdayToday ? html` <span class="birthday-today">🎂 Birthday today!</span>` : ""}
 ${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
-<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/photos">Photos</a> <a href="/u/${owner.username}/comments">Comments</a></div>
+<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/photos">Photos</a> <a href="/u/${owner.username}/blog">Blog</a> <a href="/u/${owner.username}/comments">Comments</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"

@@ -25,7 +25,8 @@ export type StatEvent =
   | "block"
   | "comment-approved"
   | "account-deleted"
-  | "photo-upload";
+  | "photo-upload"
+  | "box-saved";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],

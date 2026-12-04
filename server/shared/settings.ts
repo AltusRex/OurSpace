@@ -19,7 +19,8 @@ export interface SettingSpec {
 export const SETTINGS: SettingSpec[] = [
   { key: "scripting_enabled", label: "Profile scripts run", hint: "Turn off to stop every Lua script on the site at once.", kind: "boolean", min: 0, max: 1, default: 1 },
   { key: "script_unlock_friends", label: "Friends needed to unlock scripting", hint: "For regular members. Admins and inviters can always script. 0 = everyone.", kind: "number", min: 0, max: 500, default: 0 },
-  { key: "script_max_kb", label: "Largest script (KB)", hint: "Checked when a profile is saved.", kind: "number", min: 1, max: 256, default: DEFAULT_SCRIPT_LIMITS.maxBytes / 1024 },
+  { key: "script_max_kb", label: "Script space per profile (KB)", hint: "All of a profile's scripts together. Checked when a profile is saved.", kind: "number", min: 1, max: 256, default: DEFAULT_SCRIPT_LIMITS.maxBytes / 1024 },
+  { key: "script_max_count", label: "Scripts per profile", hint: "The profile script plus scripts on boxes.", kind: "number", min: 1, max: 100, default: DEFAULT_SCRIPT_LIMITS.maxScripts },
   { key: "script_instructions", label: "Lua steps per callback", hint: "How much work one start-up, timer or click may do before it's stopped.", kind: "number", min: 10_000, max: 5_000_000, default: DEFAULT_SCRIPT_LIMITS.instructionsPerCall },
   { key: "script_strikes", label: "Errors before a script pauses", hint: "Callbacks that may fail or run too long.", kind: "number", min: 1, max: 20, default: DEFAULT_SCRIPT_LIMITS.strikes },
   { key: "script_max_timers", label: "Timers at once", hint: "after() and every() timers waiting at the same time.", kind: "number", min: 1, max: 500, default: DEFAULT_SCRIPT_LIMITS.maxTimers },
@@ -56,6 +57,7 @@ export async function loadSettings(db: D1Database): Promise<SiteSettings> {
     scriptUnlockFriends: raw.script_unlock_friends,
     scriptLimits: normalizeLimits({
       maxBytes: raw.script_max_kb * 1024,
+      maxScripts: raw.script_max_count,
       instructionsPerCall: raw.script_instructions,
       strikes: raw.script_strikes,
       maxTimers: raw.script_max_timers,

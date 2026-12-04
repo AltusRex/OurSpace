@@ -108,3 +108,37 @@ export function uniqueId(base: string, taken: Set<string>): string {
     if (!taken.has(id)) return id;
   }
 }
+
+/** Rewrites box("old") to box("new") in a script, for boxes that were renamed or copied. */
+export function renameRefs(src: string, renames: Map<string, string>): string {
+  if (!renames.size) return src;
+  return src.replace(/\bbox\(\s*(["'])([a-z][a-z0-9-]{0,31})\1\s*\)/g, (m, q: string, name: string) => {
+    const to = renames.get(name);
+    return to ? `box(${q}${to}${q})` : m;
+  });
+}
+
+/** Every box in a tree, parents first. */
+export function eachBox(list: ContainerInstance[], fn: (b: ContainerInstance) => void) {
+  for (const b of list) {
+    fn(b);
+    if (b.children) eachBox(b.children, fn);
+  }
+}
+
+/**
+ * Gives a copied box (and its children) names nobody uses yet, and points the copy's own
+ * scripts at the new names, so a copied game still finds its own star.
+ */
+export function renameCopy(copy: ContainerInstance, taken: Set<string>): void {
+  const renames = new Map<string, string>();
+  eachBox([copy], (b) => {
+    const next = uniqueId(b.id, taken);
+    taken.add(next);
+    if (next !== b.id) renames.set(b.id, next);
+    b.id = next;
+  });
+  eachBox([copy], (b) => {
+    if (typeof b.script === "string") b.script = renameRefs(b.script, renames);
+  });
+}

@@ -1,6 +1,8 @@
 /**
  * Starter scripts for the editor's Script tab. Each one brings the boxes it needs (added only
- * if a box with that name isn't there yet) and a short, commented script to remix.
+ * if a box with that name isn't there yet) and a short, commented script to remix. The script
+ * is attached to one of those boxes (`scriptBox`), where it sees that box as `self`, so several
+ * starters can live on one profile side by side.
  */
 import type { ContainerInstance } from "../model.js";
 
@@ -8,6 +10,8 @@ export interface ScriptStarter {
   label: string;
   description: string;
   boxes: ContainerInstance[];
+  /** The box the script is attached to, or "" for a whole-profile script. */
+  scriptBox: string;
   script: string;
 }
 
@@ -58,17 +62,19 @@ export const SCRIPT_STARTERS: Record<string, ScriptStarter> = {
       },
       { id: "scores", type: "high-scores", props: { count: 10 }, placement: { x: 468, y: 24, w: 300, h: 320, z: 1 } },
     ],
-    script: `--@interactable game
+    scriptBox: "game",
+    script: `--@interactable
 -- Catch the Star: click the star as many times as you can in 20 seconds.
--- "--@interactable game" puts a Play button on the game box, so the game
--- only starts when a visitor wants to play.
+-- This script lives on the game box, so "self" is the game box.
+-- "--@interactable" covers it with a Play button: the game only starts
+-- when a visitor wants to play.
 
 local star, label = box("star"), box("score-label")
 local score, playing = 0, false
 
 -- Jump to a random spot inside the game box.
 local function jump()
-  local gx, gy, gw, gh = box("game"):bounds()
+  local gx, gy, gw, gh = self:bounds()
   star:move_to(gx + random(8, gw - 56), gy + random(70, gh - 56), { time = 0.15, ease = "bounce" })
 end
 
@@ -103,18 +109,19 @@ label:set_text("Click the star to start! You have 20 seconds.")
         placement: { x: 24, y: 400, w: 320, h: 260, z: 1 },
       },
     ],
-    script: `-- Slideshow: shows the pictures in the "slides" box one at a time.
+    scriptBox: "slides",
+    script: `-- Slideshow: shows this box's pictures one at a time.
 -- Add more pictures to the box and change count to match.
 
-local slides, n, count = box("slides"), 1, 3
-slides:set_image(1)
+local n, count = 1, 3
+self:set_image(1)
 
 every(3, function()
   n = n % count + 1
-  slides:fade(0, 0.4)
+  self:fade(0, 0.4)
   after(0.4, function()
-    slides:set_image(n)
-    slides:fade(1, 0.4)
+    self:set_image(n)
+    self:fade(1, 0.4)
   end)
 end)
 `,
@@ -130,7 +137,9 @@ end)
       style: { ...plain, "font-size": `${26 - i * 4}px`, color: ["#ff3399", "#ffcc00", "#33ccff"][i - 1] },
       placement: { x: 800 + i * 30, y: 24, w: 32, h: 32, z: 50 },
     })),
+    scriptBox: "spark1",
     script: `-- Sparkle cursor: three sparkles follow your mouse around the profile.
+-- This script lives on the first sparkle and moves all three.
 
 local sparks = { box("spark1"), box("spark2"), box("spark3") }
 
@@ -153,7 +162,9 @@ end)
       style: { ...plain, "font-size": `${14 + (i % 3) * 6}px`, color: "#ffffff", "text-shadow": "0 0 3px #6699cc" },
       placement: { x: 60 + i * 140, y: 0, w: 32, h: 32, z: 40 },
     })),
+    scriptBox: "flake1",
     script: `-- Falling snow: each flake drifts to the bottom, then starts again at the top.
+-- This script lives on the first snowflake and moves all five.
 
 local width, height = page_size()   -- the size of your whole profile
 
@@ -187,7 +198,8 @@ end
         placement: { x: 368, y: 400, w: 300, h: 120, z: 1 },
       },
     ],
-    script: `-- Fortune teller: click the box for a fortune.
+    scriptBox: "fortune",
+    script: `-- Fortune teller: click this box for a fortune.
 
 local fortunes = {
   "A new friend is closer than you think.",
@@ -198,10 +210,71 @@ local fortunes = {
 }
 local turn = 0
 
-box("fortune"):on("click", function(b)
+self:on("click", function(b)
   turn = turn + 360
   b:spin(turn, 0.6)
   b:set_text(fortunes[random(#fortunes)])
+end)
+`,
+  },
+
+  // Whole-profile scripts: they work on whatever boxes the profile has, through all_boxes().
+
+  "hover-wiggle": {
+    label: "Whole profile: boxes wiggle on hover",
+    description: "Every box on the profile tilts a little when the mouse moves over it.",
+    boxes: [],
+    scriptBox: "",
+    script: `-- Hover wiggle: every box tilts a little when the mouse is over it.
+-- This is a whole-profile script: all_boxes() is every box on the profile.
+
+for _, b in ipairs(all_boxes()) do
+  b:on("hover", function() b:spin(random(-3, 3), 0.15) end)
+  b:on("leave", function() b:spin(0, 0.3) end)
+end
+`,
+  },
+
+  "slide-in": {
+    label: "Whole profile: boxes slide in",
+    description: "When the profile opens, the boxes slide up into place one after another.",
+    boxes: [],
+    scriptBox: "",
+    script: `-- Slide in: boxes start a little lower and invisible, then slide up into
+-- place one after another, top to bottom.
+
+for i, b in ipairs(all_boxes()) do
+  b:fade(0, 0)
+  b:move_by(0, 30)
+  after(0.1 + i * 0.12, function()
+    b:fade(1, 0.5)
+    b:move_by(0, -30, { time = 0.5, ease = "ease-out" })
+  end)
+end
+`,
+  },
+
+  "secret-word": {
+    label: "Whole profile: secret word",
+    description: "Typing the secret word anywhere on the profile makes every box do a spin.",
+    boxes: [],
+    scriptBox: "",
+    script: `-- Secret word: type it anywhere on the profile and every box spins.
+-- Change the word to your own (letters and numbers only).
+local secret = "rawr"
+local typed = ""
+
+on_key(function(key)
+  typed = (typed .. key:lower()):sub(-#secret)
+  if typed == secret then
+    typed = ""
+    for i, b in ipairs(all_boxes()) do
+      after(i * 0.05, function()
+        b:spin(360, 0.8)
+        after(0.8, function() b:spin(0, 0) end)
+      end)
+    end
+  end
 end)
 `,
   },

@@ -7,7 +7,7 @@
  */
 import { allowFlash, EASE_CSS, isFlash, safeStyle } from "./commands.js";
 import type { BoxBounds, Command } from "./engine.js";
-import { normalizeLimits, playBox } from "./limits.js";
+import { isInteractable, normalizeLimits, playBox } from "./limits.js";
 
 declare const WORKER_SOURCE: string;
 
@@ -21,7 +21,22 @@ declare const WORKER_SOURCE: string;
     limits = normalizeLimits(JSON.parse(holder.getAttribute("data-limits") ?? "{}"));
   } catch {}
   const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  const needsPlay = holder.getAttribute("data-interactable") === "1" || calm;
+  // The profile script, then each box's script. A box script sees its box as `self`.
+  interface Unit {
+    id: string;
+    src: string;
+    owner?: string;
+  }
+  const units: Unit[] = [];
+  if (source.trim()) units.push({ id: "page", src: source });
+  try {
+    const list = JSON.parse(holder.getAttribute("data-boxes") ?? "[]");
+    if (Array.isArray(list))
+      for (const b of list.slice(0, 100))
+        if (typeof b?.box === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(b.box) && typeof b.script === "string" && b.script.trim())
+          units.push({ id: `box:${b.box}`, src: b.script, owner: b.box });
+  } catch {}
+  if (!units.length) return;
 
   interface BoxState {
     el: HTMLElement;
@@ -188,31 +203,36 @@ declare const WORKER_SOURCE: string;
   function stop(reason: string) {
     worker?.terminate();
     worker = null;
-    badge(`Profile script paused: ${reason}`);
+    badge(`Profile scripts paused: ${reason}`);
   }
 
-  function start() {
+  function ensureWorker(): Worker | null {
+    if (worker) return worker;
     try {
       worker = new Worker(URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" })));
     } catch {
-      badge("This browser couldn't start the profile script.");
-      return;
+      badge("This browser couldn't start the profile's scripts.");
+      return null;
     }
     lastPong = performance.now();
     worker.onmessage = (e) => {
       const m = e.data ?? {};
       if (m.t === "pong") lastPong = performance.now();
       else if (m.t === "cmds" && Array.isArray(m.cmds)) m.cmds.forEach(apply);
-      else if (m.t === "stopped") stop(String(m.reason ?? "it stopped"));
+      else if (m.t === "stopped") {
+        const unit = String(m.unit ?? "");
+        const where = unit.startsWith("box:") ? `The script on box "${unit.slice(4)}"` : "The profile script";
+        badge(`${where} paused: ${String(m.reason ?? "it stopped")}`);
+      }
     };
-    worker.onerror = () => stop("it hit an error");
-    worker.postMessage({ t: "start", src: source, limits, bounds: allBounds(), page: pageSize() });
+    worker.onerror = () => stop("they hit an error");
+    worker.postMessage({ t: "bounds", bounds: allBounds(), page: pageSize() });
 
     const watchdog = setInterval(() => {
       if (!worker) return clearInterval(watchdog);
       if (performance.now() - lastPong > 3000) {
         clearInterval(watchdog);
-        stop("it stopped responding");
+        stop("they stopped responding");
         return;
       }
       worker.postMessage({ t: "ping" });
@@ -230,6 +250,11 @@ declare const WORKER_SOURCE: string;
       clearTimeout(resize);
       resize = setTimeout(() => worker?.postMessage({ t: "bounds", bounds: allBounds(), page: pageSize() }), 200);
     });
+    return worker;
+  }
+
+  function start(u: Unit) {
+    ensureWorker()?.postMessage({ t: "start", unit: u.id, src: u.src, owner: u.owner, limits });
   }
 
   window.addEventListener("message", (e) => {
@@ -242,38 +267,52 @@ declare const WORKER_SOURCE: string;
     }
   });
 
-  if (!needsPlay) {
-    start();
-    return;
-  }
-  const play = document.createElement("button");
-  play.type = "button";
-  play.id = "sc-script-play";
-  play.textContent = "\u25B6 Play";
-  play.setAttribute("aria-label", calm ? "Play the profile's animations" : "Play");
-  play.style.cssText =
-    "font:bold 18px Verdana,sans-serif;padding:10px 22px;background:#f60;color:#fff;border:2px solid #fff;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer";
+  const playButton = (label: string) => {
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "sc-script-play";
+    play.textContent = "\u25B6 Play";
+    play.setAttribute("aria-label", label);
+    play.style.cssText =
+      "font:bold 18px Verdana,sans-serif;padding:10px 22px;background:#f60;color:#fff;border:2px solid #fff;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer";
+    return play;
+  };
 
-  // "--@interactable game" covers the game box with the Play button, so visitors see where the
-  // game is and can't click into it before it starts. Otherwise the button floats at the bottom.
-  const hostName = playBox(source);
-  const host = hostName ? findBox(hostName) : null;
-  let cover: HTMLElement;
-  if (host) {
+  // Scripts tagged --@interactable (and every script, for visitors who prefer reduced motion)
+  // wait for Play. A box script's Play button covers its own box, or the box named in the tag,
+  // so visitors see where the game is and can't click into it before it starts. Scripts with
+  // no box to cover share one Play button at the bottom of the window.
+  const floating: Unit[] = [];
+  for (const u of units) {
+    if (!isInteractable(u.src) && !calm) {
+      start(u);
+      continue;
+    }
+    const hostName = playBox(u.src) ?? u.owner;
+    const host = hostName ? findBox(hostName) : null;
+    if (!host || host.querySelector(":scope > .sc-script-cover")) {
+      floating.push(u);
+      continue;
+    }
     if (getComputedStyle(host).position === "static") host.style.position = "relative";
-    cover = document.createElement("div");
-    cover.id = "sc-script-cover";
+    const cover = document.createElement("div");
+    cover.className = "sc-script-cover";
     cover.style.cssText =
       "position:absolute;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);cursor:pointer";
-    cover.appendChild(play);
+    cover.appendChild(playButton(calm ? "Play this box's animation" : "Play"));
     host.appendChild(cover);
-  } else {
-    cover = play;
+    cover.addEventListener("click", () => {
+      cover.remove();
+      start(u);
+    });
+  }
+  if (floating.length) {
+    const play = playButton(calm ? "Play the profile's animations" : "Play");
     play.style.cssText += ";position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647";
     document.body.appendChild(play);
+    play.addEventListener("click", () => {
+      play.remove();
+      floating.forEach(start);
+    });
   }
-  cover.addEventListener("click", () => {
-    cover.remove();
-    start();
-  });
 })();

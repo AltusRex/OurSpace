@@ -19,8 +19,10 @@ export interface CompileOptions {
   outbound?: (finalUrl: string) => string;
   limits?: Partial<CssLimits>;
   maxContainers?: number;
-  /** Largest profile script in bytes (default 32 KB). */
+  /** All of a profile's scripts together, in bytes (default 32 KB). */
   maxScriptBytes?: number;
+  /** How many scripts one profile may have: the profile script plus box scripts (default 20). */
+  maxScripts?: number;
 }
 
 /** A normalized container: every prop is safe to print (after escaping text). */
@@ -45,7 +47,14 @@ export interface CompiledProfile {
   script?: string;
   /** The script starts with `--@interactable`: visitors press Play to start it. */
   interactable?: boolean;
+  /** Scripts attached to boxes, in page order. Each sees its box as `self`. Same rules as `script`. */
+  boxScripts?: BoxScript[];
   diagnostics: Diagnostic[];
+}
+
+export interface BoxScript {
+  box: string;
+  script: string;
 }
 
 const SAFE_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -92,6 +101,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
   const frameOrigins = new Set<string>();
   const seenIds = new Set<string>();
   let count = 0;
+  const rawBoxScripts: { box: string; script: unknown }[] = [];
   let freeCursor = 0;
   const freeBoxes: { id: string; x: number; y: number }[] = [];
   const maxContainers = opts.maxContainers ?? 80;
@@ -215,6 +225,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
     if (typeof c.title === "string") title = c.title.slice(0, 120);
     else if (!type.untitled) title = type.defaultTitle;
 
+    if (typeof c.script === "string" && c.script.trim()) rawBoxScripts.push({ box: c.id, script: c.script });
     return { id: c.id, type: c.type, title, props, children, ...(column ? { column } : {}) };
   };
 
@@ -248,7 +259,26 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
 
   // The script is stored as text. It only ever reaches visitors as a data attribute that the
   // script runtime reads, so nothing in it can become HTML or JavaScript.
-  const script = normalizeScript(layout.script, opts.maxScriptBytes ?? 32 * 1024, d);
+  // Every script on the profile shares one size budget and one count limit.
+  let budget = opts.maxScriptBytes ?? 32 * 1024;
+  let slots = opts.maxScripts ?? 20;
+  const take = (raw: unknown, where: string): string | null => {
+    const src = normalizeScript(typeof raw === "string" ? raw : "", Math.max(0, budget), d, where);
+    if (!src) return null;
+    if (slots <= 0) {
+      d.error("script", `A profile can have at most ${opts.maxScripts ?? 20} scripts; ${where} wasn't saved.`);
+      return null;
+    }
+    slots--;
+    budget -= new TextEncoder().encode(src).length;
+    return src;
+  };
+  const script = take(layout.script, "the profile script");
+  const boxScripts: BoxScript[] = [];
+  for (const b of rawBoxScripts) {
+    const src = take(b.script, `the script on box "${b.box}"`);
+    if (src) boxScripts.push({ box: b.box, script: src });
+  }
 
   return {
     pending,
@@ -259,6 +289,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       css: cssParts.join("\n"),
       frameOrigins: [...frameOrigins].sort(),
       ...(script ? { script, interactable: isInteractable(script) } : {}),
+      ...(boxScripts.length ? { boxScripts } : {}),
       diagnostics: d.items,
     },
   };
@@ -360,6 +391,15 @@ function checkOneLink(
   return html.outbound(v.finalUrl);
 }
 
+/** Whether a layout (as sent by an editor) has any script: the profile script or one on a box. */
+export function layoutHasScript(layout: unknown): boolean {
+  const l = layout as Partial<Layout> | null;
+  const filled = (s: unknown) => typeof s === "string" && s.trim() !== "";
+  const inBoxes = (list: unknown, depth = 0): boolean =>
+    Array.isArray(list) && depth < 8 && list.some((c) => c && typeof c === "object" && (filled((c as ContainerInstance).script) || inBoxes((c as ContainerInstance).children, depth + 1)));
+  return !!l && (filled(l.script) || inBoxes(l.containers));
+}
+
 function validateShape(input: unknown, d: Diagnostics): Layout {
   const l = (input ?? {}) as any;
   if (l.version !== undefined && l.version !== LAYOUT_VERSION) d.warn("layout", `Layout version ${String(l.version)} was read as version ${LAYOUT_VERSION}.`);
@@ -373,13 +413,13 @@ function validateShape(input: unknown, d: Diagnostics): Layout {
   };
 }
 
-function normalizeScript(raw: string | undefined, maxBytes: number, d: Diagnostics): string | null {
+function normalizeScript(raw: string | undefined, maxBytes: number, d: Diagnostics, where = "the profile script"): string | null {
   // Control characters other than tabs and newlines have no business in a script.
   const script = (raw ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
   if (!script.trim()) return null;
   const bytes = new TextEncoder().encode(script).length;
   if (bytes > maxBytes) {
-    d.error("script", `Your script is ${Math.ceil(bytes / 1024)} KB; the limit is ${Math.floor(maxBytes / 1024)} KB. It wasn't saved.`);
+    d.error("script", `There isn't room for ${where}: it's ${Math.ceil(bytes / 1024)} KB, and ${Math.max(0, Math.floor(maxBytes / 1024))} KB of the profile's script space is left. It wasn't saved.`);
     return null;
   }
   return script;

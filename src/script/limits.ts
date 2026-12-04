@@ -4,8 +4,10 @@
  * them to the profile frame at render time.
  */
 export interface ScriptLimits {
-  /** Largest script source, in bytes. Checked when a profile is saved. */
+  /** All of a profile's scripts together (the profile script and every box's), in bytes. Checked when a profile is saved. */
   maxBytes: number;
+  /** How many scripts one profile may have (the profile script plus box scripts). */
+  maxScripts: number;
   /** Lua instructions one callback (start-up, a timer, a click) may run before it's stopped. */
   instructionsPerCall: number;
   /** Callbacks that may run out of budget before the whole script is paused. */
@@ -26,6 +28,7 @@ export interface ScriptLimits {
 
 export const DEFAULT_SCRIPT_LIMITS: ScriptLimits = {
   maxBytes: 32 * 1024,
+  maxScripts: 20,
   instructionsPerCall: 200_000,
   strikes: 3,
   maxTimers: 50,
@@ -44,6 +47,7 @@ export function normalizeLimits(raw: Partial<Record<keyof ScriptLimits, unknown>
     if (Number.isFinite(v)) out[k] = Math.min(max, Math.max(min, v));
   };
   clamp("maxBytes", 1024, 256 * 1024);
+  clamp("maxScripts", 1, 100);
   clamp("instructionsPerCall", 10_000, 5_000_000);
   clamp("strikes", 1, 20);
   clamp("maxTimers", 1, 500);

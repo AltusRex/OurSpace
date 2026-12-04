@@ -1,14 +1,18 @@
 /**
  * Runs inside a Web Worker that the profile frame creates (see frame.ts). It has no access to
- * the page: everything the script does comes out as batched Commands for the frame to check.
+ * the page: everything the scripts do comes out as batched Commands for the frame to check.
+ *
+ * A profile can have several scripts (the profile script and one per box). Each runs in its own
+ * Lua state with its own limits, so one broken or runaway script is paused on its own.
  */
 import { createEngine, type Command, type Engine } from "./engine.js";
 import { normalizeLimits } from "./limits.js";
 
 const self_ = globalThis as unknown as { postMessage(m: unknown): void; onmessage: ((e: { data: any }) => void) | null };
 const t0 = performance.now();
-const handles = new Map<number, { h: ReturnType<typeof setTimeout>; repeat: boolean }>();
-let engine: Engine | null = null;
+const handles = new Map<string, { h: ReturnType<typeof setTimeout>; repeat: boolean }>();
+const engines = new Map<string, Engine>();
+let bounds: { all: any; page: any } | null = null;
 let batch: Command[] = [];
 
 function flush() {
@@ -18,43 +22,59 @@ function flush() {
   }
 }
 
+function startUnit(unit: string, src: string, owner: string | undefined, rawLimits: unknown) {
+  if (engines.has(unit) || engines.size >= 100) return;
+  const limits = normalizeLimits(rawLimits as any);
+  const key = (id: number) => `${unit}:${id}`;
+  const engine = createEngine(
+    src,
+    limits,
+    {
+      emit: (c) => batch.push(c),
+      now: () => (performance.now() - t0) / 1000,
+      random: () => Math.random(),
+      setTimer: (id, sec, repeat) => {
+        const fire = () => {
+          engine.timer(id);
+          flush();
+        };
+        handles.set(key(id), { h: repeat ? setInterval(fire, sec * 1000) : setTimeout(fire, sec * 1000), repeat });
+      },
+      clearTimer: (id) => {
+        const t = handles.get(key(id));
+        if (t) (t.repeat ? clearInterval : clearTimeout)(t.h);
+        handles.delete(key(id));
+      },
+      stopped: (reason) => {
+        flush();
+        self_.postMessage({ t: "stopped", unit, reason });
+      },
+    },
+    owner,
+  );
+  engines.set(unit, engine);
+  if (bounds) engine.bounds(bounds.all, bounds.page);
+  engine.start();
+}
+
 self_.onmessage = (e) => {
   const m = e.data ?? {};
   if (m.t === "ping") {
     self_.postMessage({ t: "pong" });
     return;
   }
-  if (m.t === "start" && !engine) {
-    const limits = normalizeLimits(m.limits);
-    engine = createEngine(String(m.src ?? ""), limits, {
-      emit: (c) => batch.push(c),
-      now: () => (performance.now() - t0) / 1000,
-      random: () => Math.random(),
-      setTimer: (id, sec, repeat) => {
-        const fire = () => {
-          engine?.timer(id);
-          flush();
-        };
-        handles.set(id, { h: repeat ? setInterval(fire, sec * 1000) : setTimeout(fire, sec * 1000), repeat });
-      },
-      clearTimer: (id) => {
-        const t = handles.get(id);
-        if (t) (t.repeat ? clearInterval : clearTimeout)(t.h);
-        handles.delete(id);
-      },
-      stopped: (reason) => {
-        flush();
-        self_.postMessage({ t: "stopped", reason });
-      },
-    });
-    if (m.bounds && typeof m.bounds === "object") engine.bounds(m.bounds, m.page);
-    engine.start();
-  } else if (engine) {
-    if (m.t === "event") engine.event(String(m.box), m.ev);
-    else if (m.t === "key") engine.key(String(m.key));
-    else if (m.t === "mouse") engine.mouse(Number(m.x), Number(m.y));
-    else if (m.t === "bounds" && m.bounds && typeof m.bounds === "object") engine.bounds(m.bounds, m.page);
-    else if (m.t === "scores" && Array.isArray(m.list)) engine.scores(m.list.map((r: any) => ({ name: String(r?.name ?? ""), score: Number(r?.score) })));
+  if (m.t === "bounds" && m.bounds && typeof m.bounds === "object") {
+    bounds = { all: m.bounds, page: m.page };
+    for (const en of engines.values()) en.bounds(m.bounds, m.page);
+  } else if (m.t === "start") {
+    startUnit(String(m.unit ?? "page"), String(m.src ?? ""), typeof m.owner === "string" ? m.owner : undefined, m.limits);
+  } else {
+    for (const en of engines.values()) {
+      if (m.t === "event") en.event(String(m.box), m.ev);
+      else if (m.t === "key") en.key(String(m.key));
+      else if (m.t === "mouse") en.mouse(Number(m.x), Number(m.y));
+      else if (m.t === "scores" && Array.isArray(m.list)) en.scores(m.list.map((r: any) => ({ name: String(r?.name ?? ""), score: Number(r?.score) })));
+    }
   }
   flush();
 };

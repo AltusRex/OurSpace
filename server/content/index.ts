@@ -8,7 +8,7 @@
  * because this origin never sees the session cookie and the testbed is members-only. Media
  * requests carry a signature made at save time (server/shared/media.ts).
  */
-import { renderProfileDocument, profileHeaders, type CompiledProfile } from "../../src/index.js";
+import { hasScripts, renderProfileDocument, profileHeaders, type CompiledProfile } from "../../src/index.js";
 import { ConfigError, deriveKeys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { verifyFrame } from "../shared/frame.js";
@@ -129,7 +129,7 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
     });
   }
   const compiled = JSON.parse(row.compiled_json) as CompiledProfile;
-  const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), compiled.script ? loadSettings(env.DB) : null]);
+  const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), hasScripts(compiled) ? loadSettings(env.DB) : null]);
   const script = settings?.scriptingEnabled ? { runtimeUrl: `${mediaOrigin}${RUNTIME_PATH}`, limits: settings.scriptLimits } : null;
   // `a=1` is the visitor's own "Allow autoplay" setting, passed by the main site. It is unsigned on
   // purpose: it only changes what this visitor's own browser loads and plays.

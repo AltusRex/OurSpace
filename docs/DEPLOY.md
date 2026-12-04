@@ -156,6 +156,13 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   no access to the visitor. It can only move, change and listen to its own profile's boxes,
   and every command is checked again in the frame. Each callback has an instruction budget,
   strings are capped at 1 MB, and a script that keeps failing is paused with a note.
+- **Scripts on boxes.** Besides the profile-wide script, any box can have its own script
+  (`script` on the box in the layout), which sees that box as `self`. Each script runs in its
+  own Lua state inside the same worker, so one paused script doesn't stop the others. They
+  share one size budget and a count limit (/admin → Settings).
+- **My boxes.** "Save to My boxes" stores a box (with its children, style and script) on the
+  member's account in `saved_boxes` (migration `0007`), up to 50 boxes of 64 KB each. Saved
+  boxes are private and only reach a profile by being added to a layout and saved.
 - **`--@interactable`.** A script with this comment line waits for the visitor to press Play.
   `--@interactable game` covers the box named `game` with the Play button; without a name the
   button sits at the bottom centre of the window.

@@ -154,6 +154,14 @@ math.randomseed = function() end
 function now() return now_() end
 function mouse() return mx, my end
 function page_size() return pw, ph end
+-- Every box on the profile, top to bottom, then left to right.
+function all_boxes()
+  local list = {}
+  for name, b in pairs(bounds) do list[#list + 1] = { name = name, x = b.x, y = b.y } end
+  table.sort(list, function(p, q) if p.y ~= q.y then return p.y < q.y end return p.x < q.x end)
+  for i, p in ipairs(list) do list[i] = box(p.name) end
+  return list
+end
 function on_key(fn)
   if type(fn) ~= "function" then error("on_key() needs a function to run", 2) end
   handlers["\0key"] = fn
@@ -195,7 +203,11 @@ return function(kind, a, b, c)
 end
 `;
 
-export function createEngine(source: string, limits: ScriptLimits, host: EngineHost): Engine {
+/**
+ * `owner` is the box the script is attached to: the script sees it as `self`. A profile-wide
+ * script has no owner.
+ */
+export function createEngine(source: string, limits: ScriptLimits, host: EngineHost, owner?: string): Engine {
   const L = laux.luaL_newstate();
   let running = false;
   let started = false;
@@ -363,6 +375,12 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
   budget = 1e9;
   if (lua.lua_pcall(L, 0, 1, 0) !== lua.LUA_OK) throw new Error("prelude failed: " + lua.lua_tojsstring(L, -1));
   const dispatchRef = laux.luaL_ref(L, lua.LUA_REGISTRYINDEX);
+  if (owner && BOX_NAME.test(owner)) {
+    lua.lua_getglobal(L, toLua("box"));
+    lua.lua_pushstring(L, toLua(owner));
+    if (lua.lua_pcall(L, 1, 1, 0) !== lua.LUA_OK) throw new Error("self failed: " + lua.lua_tojsstring(L, -1));
+    lua.lua_setglobal(L, toLua("self"));
+  }
 
   const stop = (reason: string) => {
     if (!running) return;

@@ -74,7 +74,7 @@ export type SaveResult =
   | { ok: true; compiled: CompiledProfile }
   | { ok: false; status: number; error: string };
 
-export async function saveProfile(deps: SaveDeps, userId: number, body: unknown, opts: { maxScriptBytes?: number } = {}): Promise<SaveResult> {
+export async function saveProfile(deps: SaveDeps, userId: number, body: unknown, opts: { maxScriptBytes?: number; maxScripts?: number } = {}): Promise<SaveResult> {
   const layoutInput = (body as { layout?: unknown } | null)?.layout;
   const read = readLayoutFile(layoutInput ?? null);
   if (!read.ok || !read.layout) return { ok: false, status: 400, error: read.notes[0] ?? "That isn't a layout." };
@@ -83,7 +83,7 @@ export async function saveProfile(deps: SaveDeps, userId: number, body: unknown,
   if (layoutJson.length > MAX_LAYOUT_BYTES) return { ok: false, status: 413, error: "This layout is bigger than 256 KB. Trim some CSS or boxes." };
 
   const stats = new Map<string, "posted" | "blocked">();
-  const compiled = await compileLayout(layout, { hooks: makeHooks(deps, await loadBlocklist(deps.db), stats, userId), mediaOrigin: new URL(deps.contentOrigin).origin, outbound: (u) => u, maxScriptBytes: opts.maxScriptBytes });
+  const compiled = await compileLayout(layout, { hooks: makeHooks(deps, await loadBlocklist(deps.db), stats, userId), mediaOrigin: new URL(deps.contentOrigin).origin, outbound: (u) => u, maxScriptBytes: opts.maxScriptBytes, maxScripts: opts.maxScripts });
 
   const day = new Date(deps.now * 1000).toISOString().slice(0, 10);
   const statements = [

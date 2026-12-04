@@ -13,7 +13,7 @@
  * iframe, so no layout can cover or fake it. Serve the document with `profileHeaders()` too.
  */
 import type { CompiledContainer, CompiledProfile } from "./compile.js";
-import { CONTAINER_TYPES, EXTRA_HTML_KEY, esc } from "./containers.js";
+import { containerType, EXTRA_HTML_KEY, esc } from "./containers.js";
 import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
 import type { ProfileData, Viewer } from "./model.js";
 import type { ScriptLimits } from "./script/limits.js";
@@ -123,7 +123,8 @@ ${body}${script}
 
 export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: Viewer): string {
   const box = (c: CompiledContainer): string => {
-    const type = CONTAINER_TYPES[c.type];
+    const type = containerType(c.type);
+    if (!type) return "";
     const children = c.children.map(box).join("");
     const inner = type.render(c.props as Record<string, any>, { data, viewer, children });
     const extra = type.props.some(spec => spec.key === EXTRA_HTML_KEY && spec.kind === "html") && typeof c.props[EXTRA_HTML_KEY] === "string" && c.props[EXTRA_HTML_KEY] ? `<div class="sc-extra-html extra-html">${c.props[EXTRA_HTML_KEY]}</div>` : "";

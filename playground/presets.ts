@@ -1,5 +1,5 @@
 
-import { CONTAINER_TYPES } from "../src/containers.js";
+import { containerType } from "../src/containers.js";
 import type { ContainerInstance, Layout } from "../src/model.js";
 
 /**
@@ -10,7 +10,7 @@ import type { ContainerInstance, Layout } from "../src/model.js";
 export function withName(layout: Layout, name: string): Layout {
   const html = name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const fill = (c: ContainerInstance): ContainerInstance => {
-    const specs = CONTAINER_TYPES[c.type]?.props ?? [];
+    const specs = containerType(c.type)?.props ?? [];
     const props = c.props ? { ...c.props } : undefined;
     if (props)
       for (const [k, v] of Object.entries(props)) {

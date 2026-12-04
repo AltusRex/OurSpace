@@ -3,7 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "rootDir": ".",
-    "declaration": false
+    "declaration": false,
+    "types": ["node"]
   },
   "include": ["server", "test/server"]
 }

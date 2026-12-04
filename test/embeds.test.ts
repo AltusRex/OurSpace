@@ -48,6 +48,14 @@ describe("embed links", () => {
     expect(c.diagnostics).toEqual([]);
   });
 
+  it("YouTube frames send only the origin as referrer (else Error 153); other players send none", async () => {
+    const yt = await embed({ provider: "youtube", id: "dQw4w9WgXcQ" });
+    expect(yt.html).toMatch(/<iframe[^>]*youtube-nocookie[^>]*referrerpolicy="strict-origin"/);
+    expect(yt.html).not.toMatch(/referrerpolicy="(unsafe-url|origin-when-cross-origin|no-referrer-when-downgrade|strict-origin-when-cross-origin)"/);
+    const sp = await embed({ provider: "spotify", kind: "track", id: "4uLU6hMCjMI75M1A2tKUQC" });
+    expect(sp.html).toMatch(/<iframe[^>]*open\.spotify\.com[^>]*referrerpolicy="no-referrer"/);
+  });
+
   it("bare ids still work, per kind", async () => {
     expect((await embed({ provider: "youtube", kind: "playlist", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" })).src).toContain("videoseries?list=PL");
     expect((await embed({ provider: "soundcloud", kind: "playlist", id: "1234567" })).src).toContain("api.soundcloud.com/playlists/1234567");

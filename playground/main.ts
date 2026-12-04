@@ -9,6 +9,7 @@ import { Store, type Source } from "./store.js";
 import { autosave, checkLayout, downloadLayout, readAutosave, type CheckReport } from "./storage.js";
 import { SPACECSS_VERSION } from "../src/version.js";
 import { setupScriptTab } from "./script-tab.js";
+import { localLibrary, setupMyBoxes } from "./my-boxes.js";
 import { FRIEND_NAMES, UPLOADS, friendPics, me, placeholder } from "./samples.js";
 
 const MEDIA = "https://media.ourspace.example";
@@ -95,8 +96,9 @@ for (const [key, p] of Object.entries(PRESETS)) {
 }
 
 const store = new Store(structuredClone(PRESETS.free.layout));
-setupScriptTab(store);
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
+setupScriptTab(store, editor);
+setupMyBoxes(store, editor, localLibrary());
 const viewport = new Viewport(
   { outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") },
   () => editor.refresh(),

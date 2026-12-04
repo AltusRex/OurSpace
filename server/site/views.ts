@@ -384,14 +384,15 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
         <textarea id="script" spellcheck="false" aria-label="Your Lua script" placeholder="-- Your Lua script goes here. Pick a starter above to see how it works."></textarea>
         <p id="script-status" class="panel-note" role="status"></p>
         <details class="script-help panel-note"><summary>What scripts can do</summary>
-          <p>Scripts are written in <a href="https://www.lua.org/pil/contents.html" target="_blank" rel="noopener">Lua</a> and can only touch your own boxes, found by their Name (in the Design tab).</p>
+          <p>Scripts are written in <a href="https://www.lua.org/pil/contents.html" target="_blank" rel="noopener">Lua</a> and can only touch your own boxes, found by their Name (in the Design tab). Any box can have its own script (pick it under "Script for", or use "Add a script to this box" in the Design tab), and all of them run side by side. In a box's script, <code>self</code> is that box.</p>
           <ul>
             <li><code>local b = box("name")</code> then <code>b:move_to(x, y, { time = 0.5, ease = "bounce" })</code>, <code>b:move_by(dx, dy)</code>, <code>b:spin(deg, time)</code>, <code>b:scale(n, time)</code>, <code>b:fade(to, time)</code>, <code>b:show()</code>, <code>b:hide()</code></li>
             <li><code>b:set_text("hi")</code>, <code>b:set_image(2)</code> (shows the 2nd picture in the box), <code>b:set_style("color", "hotpink")</code>, <code>b:bounds()</code></li>
             <li><code>b:on("click" | "hover" | "leave", function(b) ... end)</code>, <code>on_key(function(key) ... end)</code>, <code>mouse()</code>, <code>page_size()</code></li>
             <li><code>after(seconds, fn)</code>, <code>every(seconds, fn)</code>, <code>cancel(id)</code>, <code>random(a, b)</code>, <code>now()</code>, <code>print(...)</code></li>
             <li><code>scores.submit(n)</code> sends a score to your High scores box; <code>scores.on_update(fn)</code>, <code>scores.top()</code></li>
-            <li>Start the script with <code>--@interactable</code> to make visitors press Play first. Add a box name, like <code>--@interactable game</code>, to put the Play button on that box.</li>
+            <li>Start a script with <code>--@interactable</code> to make visitors press Play first. On a box's script, the Play button covers that box; add a box name, like <code>--@interactable game</code>, to put it on another box.</li>
+            <li>Like a box you made? "Save to My boxes" in the Design tab keeps it, script and all, to add again later.</li>
           </ul>
           <p>Scripts can't reach the internet, other pages or anyone's account, and one that runs too long is paused.</p>
         </details>

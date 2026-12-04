@@ -181,3 +181,62 @@ describe("site assets after a deploy", () => {
     expect(seen?.get("If-None-Match")).toBe('"abc"');
   });
 });
+
+describe("scripts on boxes and My boxes", () => {
+  const boxScripted: Layout = { version: 1, containers: [{ id: "spin", type: "box", props: { html: "<p>hi</p>" }, script: 'self:on("click", function() self:spin(360, 1) end)' }] };
+  const api = (cookie: string | undefined, path: string, body?: unknown, origin: string | null = SITE) => {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    if (cookie) headers.set("Cookie", cookie);
+    if (origin && body !== undefined) headers.set("Origin", origin);
+    return site.fetch(new Request(SITE + path, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) }), env.siteEnv);
+  };
+
+  it("serves a profile whose only script is on a box", async () => {
+    expect((await saveLayout(env, admin, boxScripted)).status).toBe(200);
+    const { html, src } = await frameSrc();
+    expect(html).toMatch(/sandbox="[^"]*allow-scripts/);
+    const doc = await (await fetchContent(env, src)).text();
+    expect(doc).toContain("data-boxes=");
+    expect(doc).toContain(`<script src="${CONTENT}/rt/lua-runtime.js" defer></script>`);
+  });
+
+  it("counts box scripts toward the scripting unlock", async () => {
+    setting("script_unlock_friends", "2");
+    expect((await saveLayout(env, pal, boxScripted)).status).toBe(403);
+    expect((await api(pal, "/api/boxes", { name: "spinner", box: boxScripted.containers[0] })).status).toBe(403);
+  });
+
+  it("saves, lists and deletes a member's own boxes", async () => {
+    const res = await api(pal, "/api/boxes", { name: "  My spinner\u0007 ", box: boxScripted.containers[0] });
+    expect(res.status).toBe(200);
+    const { box } = (await res.json()) as { box: { id: string; name: string } };
+    expect(box.name).toBe("My spinner");
+    const mine = (await (await api(pal, "/api/boxes")).json()) as { boxes: { id: string; box: { script: string } }[] };
+    expect(mine.boxes).toHaveLength(1);
+    expect(mine.boxes[0].box.script).toContain("self:spin");
+    // Nobody else sees them or can delete them.
+    expect(((await (await api(admin, "/api/boxes")).json()) as { boxes: unknown[] }).boxes).toEqual([]);
+    await api(admin, `/api/boxes/${box.id}/delete`, {});
+    expect(q("SELECT id FROM saved_boxes")).toHaveLength(1);
+    await api(pal, `/api/boxes/${box.id}/delete`, {});
+    expect(q("SELECT id FROM saved_boxes")).toHaveLength(0);
+  });
+
+  it("refuses junk, strangers, other sites and too many boxes", async () => {
+    const good = { id: "a", type: "box" };
+    expect((await api(undefined, "/api/boxes", { name: "x", box: good })).status).toBe(401);
+    expect((await api(pal, "/api/boxes", { name: "x", box: good }, "https://evil.test")).status).toBe(403);
+    for (const bad of [
+      { name: "", box: good },
+      { name: "x", box: { id: "Bad Id", type: "box" } },
+      { name: "x", box: { id: "a", type: "nope" } },
+      { name: "x", box: { id: "a", type: "box", script: 5 } },
+      { name: "x", box: [good] },
+      { name: "x", box: { ...good, children: [{ id: "b", type: "box", children: [{ id: "c", type: "box", children: [{ id: "d", type: "box", children: [{ id: "e", type: "box" }] }] }] }] } },
+    ])
+      expect((await api(pal, "/api/boxes", bad)).status, JSON.stringify(bad)).toBe(400);
+    expect((await api(pal, "/api/boxes", { name: "x", box: { ...good, props: { html: "x".repeat(70 * 1024) } } })).status).toBe(413);
+    for (let i = 0; i < 50; i++) await api(pal, "/api/boxes", { name: `b${i}`, box: good });
+    expect((await api(pal, "/api/boxes", { name: "one more", box: good })).status).toBe(409);
+  });
+});

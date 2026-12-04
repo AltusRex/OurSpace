@@ -19,7 +19,8 @@ export type StatEvent =
   | "friend-accepted"
   | "invite-created"
   | "feedback"
-  | "score";
+  | "score"
+  | "box-saved";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],

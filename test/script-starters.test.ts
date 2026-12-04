@@ -16,7 +16,8 @@ describe("script starters", () => {
     for (const base of [classic, free]) {
       const c = await compileLayout(withStarter(base, key), { hooks: fakeHooks, mediaOrigin: MEDIA });
       expect(c.diagnostics).toEqual([]);
-      expect(c.script).toBe(SCRIPT_STARTERS[key].script);
+      expect(c.script).toBeUndefined();
+      expect(c.boxScripts).toEqual([{ box: SCRIPT_STARTERS[key].scriptBox, script: SCRIPT_STARTERS[key].script }]);
     }
   });
 
@@ -27,7 +28,9 @@ describe("script starters", () => {
     const star = game.children!.find((b) => b.id === "star")!;
     expect(star.style).toMatchObject({ width: "48px", height: "48px", padding: "0" });
     expect(star.props).toEqual({ html: "★" });
-    expect(playBox(SCRIPT_STARTERS["catch-the-star"].script)).toBe("game");
+    // The script lives on the game box, so its Play button covers the game.
+    expect(game.script).toBe(SCRIPT_STARTERS["catch-the-star"].script);
+    expect(playBox(game.script!)).toBeNull();
   });
 
   it("puts new boxes below what's already on a free canvas", () => {

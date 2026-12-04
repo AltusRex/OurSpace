@@ -54,6 +54,11 @@ export interface ContainerInstance {
   /** Optional title shown in the box header; most types have a default. */
   title?: string;
   hidden?: boolean;
+  /**
+   * A Lua script attached to this box (see src/script/). It sees this box as `self`, and like
+   * the profile script it can move, change and listen to any of the profile's own boxes.
+   */
+  script?: string;
   /** Child containers, for types that accept children (e.g. `group`). Max depth 3. */
   children?: ContainerInstance[];
 }

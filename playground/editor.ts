@@ -8,7 +8,7 @@
  */
 import { CONTAINER_TYPES, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
 import type { ContainerInstance, FreePlacement, Layout } from "../src/model.js";
-import { allIds, findBox, uniqueId, type Store } from "./store.js";
+import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store } from "./store.js";
 import { UPLOAD_LABELS } from "./samples.js";
 
 const GRID = 8;
@@ -60,6 +60,10 @@ export interface EditorEls {
 
 export class Editor {
   active = false;
+  /** Extra sections for the "Add a box" panel (e.g. My boxes). */
+  paletteExtras: (() => HTMLElement | null)[] = [];
+  /** Extra sections for a selected box's inspector (e.g. its script, Save to My boxes). */
+  inspectorExtras: ((box: ContainerInstance) => HTMLElement | null)[] = [];
   selected: string | null = null;
   snap = true;
   private drag: null | {
@@ -385,17 +389,30 @@ export class Editor {
     this.select(null);
   }
 
+  /** Adds a ready-made box (from My boxes) near the top of what's on screen, with fresh names. */
+  insert(box: ContainerInstance) {
+    const copy = structuredClone(box);
+    renameCopy(copy, allIds(this.store.layout.containers));
+    const size = copy.placement as FreePlacement | undefined;
+    delete copy.placement;
+    if (this.free) {
+      const frameTop = this.els.frame.getBoundingClientRect().top;
+      const visibleTop = Math.max(0, -frameTop) / this.scale;
+      const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
+      const top = Math.max(0, Math.round(visibleTop + 40 - (canvas ? canvas.top : 0)));
+      const w = size && "w" in size ? size.w : 300;
+      const h = size && "h" in size ? size.h : 160;
+      copy.placement = { x: 24, y: Math.round(top / GRID) * GRID, w: Math.min(w, this.canvasWidth()), h, z: this.topZ() + 1 };
+    }
+    this.store.update((l) => l.containers.push(copy), "design");
+    this.select(copy.id);
+  }
+
   duplicate(id: string) {
     const hit = findBox(this.store.layout.containers, id);
     if (!hit) return;
-    const taken = allIds(this.store.layout.containers);
     const copy = structuredClone(hit.box);
-    const rename = (b: ContainerInstance) => {
-      b.id = uniqueId(b.id, taken);
-      taken.add(b.id);
-      b.children?.forEach(rename);
-    };
-    rename(copy);
+    renameCopy(copy, allIds(this.store.layout.containers));
     const p = copy.placement as FreePlacement | undefined;
     if (p && "x" in p) copy.placement = { ...p, x: p.x + 24, y: p.y + 24, z: this.topZ() + 1 };
     this.store.update((l) => {
@@ -438,6 +455,10 @@ export class Editor {
         grid.append(b);
       }
       parts.push(section("Add a box", grid));
+      for (const extra of this.paletteExtras) {
+        const el = extra();
+        if (el) parts.push(el);
+      }
       parts.push(note("Click a box in the preview to edit it. Drag to move, pull the handles to resize. Hold Alt to turn off snapping. Arrow keys nudge, Delete removes, Ctrl+D duplicates, Ctrl+Z undoes."));
       if (this.free && this.stacked) parts.push(note("The preview is phone-width, where free layouts stack in one column. Use a wider screen to drag and resize; you can still edit a box's settings here."));
     }
@@ -524,6 +545,12 @@ export class Editor {
       this.store.update((l) => {
         const found = findBox(l.containers, id);
         if (found) found.box.id = next;
+        // Scripts that use the old name follow the box to its new name.
+        const renames = new Map([[id, next]]);
+        if (typeof l.script === "string") l.script = renameRefs(l.script, renames);
+        eachBox(l.containers, (b) => {
+          if (typeof b.script === "string") b.script = renameRefs(b.script, renames);
+        });
       }, "inspector", `${id}:rename`);
       this.select(next);
     });
@@ -561,6 +588,10 @@ export class Editor {
       else b.style[prop] = v;
       if (!Object.keys(b.style).length) delete b.style;
     }, `style:${prop}`))));
+    for (const extra of this.inspectorExtras) {
+      const el = extra(box);
+      if (el) out.push(el);
+    }
     return wrap(out);
   }
 
@@ -628,7 +659,7 @@ let fieldSeq = 0;
 function fieldId() {
   return `f${++fieldSeq}`;
 }
-function section(title: string, ...children: HTMLElement[]): HTMLElement {
+export function section(title: string, ...children: HTMLElement[]): HTMLElement {
   const s = document.createElement("section");
   s.className = "insp-section";
   const h = document.createElement("h4");
@@ -641,13 +672,13 @@ function wrap(children: HTMLElement[]): HTMLElement {
   d.append(...children);
   return d;
 }
-function note(text: string): HTMLElement {
+export function note(text: string): HTMLElement {
   const p = document.createElement("p");
   p.className = "insp-note";
   p.textContent = text;
   return p;
 }
-function button(label: string, onClick: () => void, kind = ""): HTMLButtonElement {
+export function button(label: string, onClick: () => void, kind = ""): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = label;

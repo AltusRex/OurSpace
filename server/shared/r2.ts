@@ -17,7 +17,7 @@ export interface R2Object {
 
 export interface R2Bucket {
   put(key: string, value: Uint8Array | ArrayBuffer, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
-  get(key: string): Promise<R2Object | null>;
+  get(key: string, opts?: { range: { offset: number; length: number } }): Promise<R2Object | null>;
   delete(keys: string | string[]): Promise<void>;
 }
 

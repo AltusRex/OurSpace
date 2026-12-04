@@ -181,6 +181,7 @@ export function settingsPage(user: SessionUser, newSecretB32: string, msg: Setti
     "Settings",
     user,
     html`${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}${errorLine(msg.error)}
+${panel("Profile management", html`<p>Change the name, headline and mood that other members see, or manage your profile picture and design.</p><p><a class="button" href="/settings/profile">Edit profile details</a> <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a></p>`, "narrow")}
 ${panel(
   "Change password",
   html`<form method="post" action="/settings/password" data-derive data-username="${user.username}">
@@ -235,6 +236,20 @@ ${panel(
 )}`,
     { script: true },
   );
+}
+
+export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, error?: string, saved = false): Html {
+  return page("Profile details", user, panel("Profile management", html`
+    <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a></p>
+    ${errorLine(error)}${saved && !error ? html`<p class="ok" role="status">Your profile details are saved.</p>` : ""}
+    <p>Your username <b>${user.username}</b> is your permanent sign-in name and profile address. Your display name can be anything within the site rules.</p>
+    <form method="post" action="/settings/profile">
+      <label for="display-name">Display name</label><input id="display-name" name="display_name" value="${fields.displayName}" maxlength="40" required>
+      <label for="headline">Headline <span class="hint">(optional, 160 characters)</span></label><input id="headline" name="headline" value="${fields.headline}" maxlength="160">
+      <label for="mood">Mood <span class="hint">(optional, 60 characters)</span></label><input id="mood" name="mood" value="${fields.mood}" maxlength="60">
+      <p class="hint">These details are plain text and are visible to members. They update the profile header without changing your design. Leave optional fields blank to clear them.</p>
+      <button type="submit">Save details</button>
+    </form><p><a href="/u/${user.username}">View your profile</a></p>`, "narrow"));
 }
 
 export interface InviteRow {
@@ -356,7 +371,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
 <script src="/static/editor.js?v=${ASSET_VERSION}" defer></script>
 </head>
 <body class="editor-page" data-content-origin="${contentOrigin}">
-<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/friends">Friends</a><a href="/settings">Settings</a><a href="/feedback">Feedback</a></nav>
+<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/settings/profile">Profile details</a><a href="/audio" target="_blank" rel="noopener">My audio</a><a href="/friends">Friends</a><a href="/settings">Settings</a><a href="/feedback">Feedback</a></nav>
 <header class="band">
   <div class="head">
     <div>
@@ -369,6 +384,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
       <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
       <button type="button" id="save" class="primary" title="Publish (Ctrl+S)">Save profile</button>
+        <button type="button" id="refresh-audio" class="edit-only">Refresh audio library</button>
       <span id="save-state" class="save-state" role="status">Loading your profile…</span>
       <button type="button" id="download" class="edit-only" title="Download a copy of this layout as a file">Download file</button>
       <button type="button" id="load" class="edit-only">Open file</button>
@@ -384,6 +400,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
         <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
+        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">Your HTML</button>
         <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
@@ -391,6 +408,13 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       </div>
       <div id="pane-design" role="tabpanel"><div id="design-panel" class="design-panel"></div></div>
       <div id="pane-css" role="tabpanel" hidden><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+        <div id="pane-html" role="tabpanel" hidden>
+          <p class="panel-note">Edit HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
+          <label for="html-field">HTML field</label><select id="html-field"></select><div class="script-bar" id="html-tools"></div>
+          <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
+          <p id="html-hint" class="panel-note" role="status"></p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the safe CSS rules. See Messages for removed or changed content.</p>
+        </div>
       <div id="pane-script" role="tabpanel" hidden>
         <div class="script-bar">
           <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>

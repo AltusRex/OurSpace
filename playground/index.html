@@ -147,6 +147,7 @@ dialog h2{margin:0 0 8px;font-size:20px}
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-design" aria-controls="pane-design" aria-selected="true">Design</button>
         <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="false">Your CSS</button>
+        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">Your HTML</button>
         <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
         <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
         <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Messages <span class="badge" id="msg-count" hidden>0</span></button>
@@ -158,6 +159,14 @@ dialog h2{margin:0 0 8px;font-size:20px}
       <div id="pane-css" role="tabpanel" hidden>
         <textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
       </div>
+        <div id="pane-html" role="tabpanel" hidden>
+          <p class="panel-note">Edit the HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
+          <label for="html-field">HTML field</label><select id="html-field"></select>
+          <div class="script-bar" id="html-tools"></div>
+          <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
+          <p id="html-hint" class="panel-note" role="status"></p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the same safe CSS rules. See Messages for removed or changed content.</p>
+        </div>
       <div id="pane-script" role="tabpanel" hidden>
         <div class="script-bar">
           <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>

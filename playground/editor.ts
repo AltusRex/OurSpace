@@ -51,7 +51,9 @@ export const STARTERS: Record<string, { props?: Record<string, unknown>; title?:
 
 /** What the picture/song picker offers. The live site swaps these for its built-in art. */
 export const MEDIA_PICKER = {
-  labels: UPLOAD_LABELS as Record<string, string>,
+  labels: Object.fromEntries(Object.entries(UPLOAD_LABELS).filter(([key]) => key !== "media:song")) as Record<string, string>,
+  audioLabels: { "media:song": UPLOAD_LABELS["media:song"] } as Record<string, string>,
+  audioLibrary: undefined as string | undefined,
   hint: "On the real site you'd upload a file. Web addresses are copied to our server.",
 };
 
@@ -792,7 +794,7 @@ export class Editor {
         return selectField(spec.label, typeof v === "string" ? v : spec.default, options, set);
       }
       case "media":
-        return mediaField(spec.label, typeof v === "string" ? v : "", set);
+        return mediaField(spec.label, typeof v === "string" ? v : "", set, spec.assetKind === "audio");
       case "link":
         return textField(spec.label, typeof v === "string" ? v : "", 2000, (s) => set(s || undefined), "Must start with https://. Store and donation links are removed.");
       case "links":
@@ -958,12 +960,12 @@ function colorField(label: string, value: string | undefined, dflt: string | nul
   row.append(l, i, state, clear);
   return row;
 }
-function mediaField(label: string, value: string, set: (v: string) => void) {
+function mediaField(label: string, value: string, set: (v: string) => void, audio = false) {
   const row = document.createElement("div");
   row.className = "field";
   const s = document.createElement("select");
   s.id = fieldId();
-  for (const [k, text] of [...Object.entries(MEDIA_PICKER.labels), ["url", "From a web address…"]]) {
+  for (const [k, text] of [...Object.entries(audio ? MEDIA_PICKER.audioLabels : MEDIA_PICKER.labels), ["url", "From a web address…"]]) {
     const o = document.createElement("option");
     o.value = k;
     o.textContent = text;
@@ -971,7 +973,7 @@ function mediaField(label: string, value: string, set: (v: string) => void) {
   }
   const url = document.createElement("input");
   url.placeholder = "https://…";
-  const isUpload = value in MEDIA_PICKER.labels;
+    const isUpload = Object.hasOwn(audio ? MEDIA_PICKER.audioLabels : MEDIA_PICKER.labels, value);
   s.value = isUpload ? value : "url";
   url.value = isUpload ? "" : value;
   url.hidden = isUpload;
@@ -986,6 +988,7 @@ function mediaField(label: string, value: string, set: (v: string) => void) {
   const hint = document.createElement("small");
   hint.textContent = MEDIA_PICKER.hint;
   row.append(l, s, url, hint);
+  if (audio && MEDIA_PICKER.audioLibrary) { const link = document.createElement("a"); link.href = MEDIA_PICKER.audioLibrary; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Upload or manage MP3s (new tab)"; row.append(link); }
   return row;
 }
 function linksField(label: string, value: { label: string; url: string }[], max: number, set: (v: unknown) => void) {

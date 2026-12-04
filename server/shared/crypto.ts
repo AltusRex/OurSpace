@@ -82,6 +82,8 @@ export interface Keys {
   frame: CryptoKey;
   /** HMAC key that signs media proxy URLs, so the content origin is never an open proxy. */
   media: CryptoKey;
+  /** AES key behind photo fingerprints (server/shared/fingerprint.ts): only the server can read who a fingerprint names. */
+  fingerprint: CryptoKey;
 }
 
 export class ConfigError extends Error {}
@@ -104,6 +106,7 @@ export function deriveKeys(secret: string | undefined): Promise<Keys> {
         totp: await derive("totp secret encryption v1", { name: "AES-GCM", length: 256 }, ["encrypt", "decrypt"]),
         frame: await derive("profile frame signing v1", hmacAlg, ["sign"]),
         media: await derive("media proxy signing v1", hmacAlg, ["sign"]),
+        fingerprint: await derive("photo fingerprint v1", { name: "AES-CBC", length: 256 }, ["encrypt", "decrypt"]),
       };
     })();
     keyCache.set(secret, keys);

@@ -10,7 +10,8 @@ export function siteSecurityHeaders(contentOrigin: string): Record<string, strin
       "default-src 'none'",
       "script-src 'self'",
       "style-src 'self'",
-      "img-src 'self'",
+      // Photos and profile pictures are served by the content origin.
+      `img-src 'self' ${contentOrigin}`,
       `frame-src ${contentOrigin}`,
       "connect-src 'self'",
       "form-action 'self'",

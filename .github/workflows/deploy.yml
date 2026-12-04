@@ -61,6 +61,19 @@ jobs:
             fs.writeFileSync(`${RUNNER_TEMP}/content-secrets.json`, JSON.stringify({ AUTH_SECRET }), { mode: 0o600 });
           '
 
+      # Photos need R2. Creating the bucket is a no-op once it exists. If R2 isn't enabled on the
+      # account (or the token can't use it), deploy without the bucket: photos show as "not
+      # switched on yet" and everything else works.
+      - name: Photo bucket
+        run: |
+          if out=$($WRANGLER r2 bucket create ourspace-photos 2>&1) || grep -qi "already exists" <<<"$out"; then
+            echo "Photo bucket ready."
+          else
+            echo "$out"
+            echo "::warning::Photos are off: couldn't create the ourspace-photos R2 bucket. Enable R2 and give the API token Workers R2 Storage Edit (see docs/DEPLOY.md)."
+            sed -i '/# r2:start/,/# r2:end/d' server/site/wrangler.toml server/content/wrangler.toml
+          fi
+
       - name: Apply database migrations
         run: $WRANGLER d1 migrations apply ourspace --remote -c server/site/wrangler.toml
 

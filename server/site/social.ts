@@ -40,6 +40,7 @@ export interface CommentRow {
   body: string;
   created_at: number;
   pending: number;
+  picture: string | null;
 }
 
 /**
@@ -49,7 +50,9 @@ export interface CommentRow {
 export async function loadComments(db: D1Database, profileId: number, viewerId: number, limit = 50): Promise<CommentRow[]> {
   const rows = await db
     .prepare(
-      `SELECT c.id, c.author_id, u.username, u.display_name, c.body, c.created_at, c.pending FROM comments c JOIN users u ON u.id = c.author_id
+      `SELECT c.id, c.author_id, u.username, u.display_name, c.body, c.created_at, c.pending,
+         (SELECT p.object_key FROM photos p WHERE p.id = u.picture_photo_id AND p.user_id = u.id) AS picture
+       FROM comments c JOIN users u ON u.id = c.author_id
        WHERE c.profile_id = ?1 AND (c.pending = 0 OR c.author_id = ?2 OR c.profile_id = ?2)
        ORDER BY c.pending DESC, c.created_at DESC, c.id DESC LIMIT ?3`,
     )
@@ -59,7 +62,18 @@ export async function loadComments(db: D1Database, profileId: number, viewerId: 
 }
 
 /** The platform's comment section under every profile (outside the profile frame). */
-export function commentsPanel(me: SessionUser, owner: { id: number; username: string; display_name: string }, comments: CommentRow[], error?: string, draft = ""): Html {
+export function commentsPanel(
+  me: SessionUser,
+  owner: { id: number; username: string; display_name: string },
+  comments: CommentRow[],
+  error?: string,
+  draft = "",
+  pictureUrl: (key: string | null) => string | null = () => null,
+): Html {
+  const pic = (key: string | null) => {
+    const src = pictureUrl(key);
+    return src ? html`<img class="avatar" src="${src}" alt="" loading="lazy">` : "";
+  };
   const canDelete = (c: CommentRow) => c.author_id === me.id || owner.id === me.id;
   const shown = comments.filter((c) => !c.pending).length;
   const waiting = comments.length - shown;
@@ -73,7 +87,7 @@ ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
 </form>
 ${owner.id === me.id && waiting ? html`<p class="new-strip">${waiting} comment${waiting === 1 ? "" : "s"} waiting for your approval</p>` : ""}
 ${comments.map(
-  (c) => html`<article class="comment${c.pending ? " pending" : ""}"><div class="who"><a href="/u/${c.username}">${c.display_name}</a><span class="when">${when(c.created_at)}</span>${
+  (c) => html`<article class="comment${c.pending ? " pending" : ""}"><div class="who">${pic(c.picture)}<a href="/u/${c.username}">${c.display_name}</a><span class="when">${when(c.created_at)}</span>${
     c.pending ? html`<span class="muted">${owner.id === me.id ? "Waiting for your approval" : "Waiting for approval"}</span>` : ""
   }${
     c.pending && owner.id === me.id

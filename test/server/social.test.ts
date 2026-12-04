@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_BLOCKED_DOMAINS } from "../../server/shared/links.js";
 import { hustleCheck } from "../../server/shared/hustle.js";
-import { BOOT, call, fetchContent, inviteLink, join, makeEnv, saveLayout, type Env } from "./harness.js";
+import { BOOT, call, fetchContent, inviteLink, join, makeEnv, saveLayout, type Env, clearFriendships } from "./harness.js";
 
 let env: Env;
 let writer: string;
@@ -12,6 +12,7 @@ beforeEach(async () => {
   writer = (await join(env, BOOT, "writer", "correct horse battery", "Writer")).cookie;
   pal = (await join(env, await inviteLink(env, writer, "pal"), "pal", "another good password", "Pal")).cookie;
   joey = (await join(env, await inviteLink(env, writer, "joey"), "joey", "yet another password", "Joey")).cookie;
+  clearFriendships(env);
 });
 
 const comment = (cookie: string, on: string, body: string) => call(env, "POST", `/u/${on}/comments`, { cookie, form: { body } });

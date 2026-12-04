@@ -10,6 +10,7 @@ import { readForm, redirect } from "../shared/http.js";
 import { notFound, page, type Ctx } from "./context.js";
 import type { SessionUser } from "./session.js";
 import { page as layout } from "./views.js";
+import { BLOCKED_MESSAGE, BLOCKED_SQL, blockState } from "./safety.js";
 
 export type Relation = "self" | "friends" | "sent" | "received" | "none";
 
@@ -67,6 +68,7 @@ export async function addFriend(ctx: Ctx, me: SessionUser, name: string): Promis
   const them = await findUser(ctx.db, name);
   if (!them) return notFound(ctx, "Nobody here goes by that name.");
   const back = safeBack(form?.get("back") ?? null, `/u/${them.username}`);
+  if ((await blockState(ctx.db, me.id, them.id)) !== "none") return page(messageBox(me, "Can't add friend", BLOCKED_MESSAGE), 403);
   const rel = await relation(ctx.db, me.id, them.id);
   if (rel === "received") {
     await ctx.db.batch(acceptStatements(ctx.db, me.id, them.id, ctx.now));
@@ -158,7 +160,7 @@ export async function friendsPage(ctx: Ctx, me: SessionUser): Promise<Response> 
     q(`SELECT u.username, u.display_name, f.created_at FROM friends f JOIN users u ON u.id = f.friend_id
        WHERE f.user_id = ? AND f.status = 'pending' ORDER BY f.created_at DESC`),
     q(`SELECT u.username, u.display_name, u.created_at FROM users u
-       WHERE u.id <> ?1 AND NOT EXISTS (SELECT 1 FROM friends f WHERE (f.user_id = ?1 AND f.friend_id = u.id) OR (f.user_id = u.id AND f.friend_id = ?1))
+       WHERE u.id <> ?1 AND NOT ${BLOCKED_SQL("u.id", "?1")} AND NOT EXISTS (SELECT 1 FROM friends f WHERE (f.user_id = ?1 AND f.friend_id = u.id) OR (f.user_id = u.id AND f.friend_id = ?1))
        ORDER BY u.created_at DESC LIMIT 200`),
   ]);
   const f = friends.results;

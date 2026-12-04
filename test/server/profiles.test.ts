@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Layout } from "../../src/model.js";
-import { BOOT, call, CONTENT, cookieFrom, fetchContent, inviteLink, join, makeEnv, saveLayout, SITE, type Env } from "./harness.js";
+import { BOOT, call, CONTENT, cookieFrom, fetchContent, inviteLink, join, makeEnv, saveLayout, SITE, type Env, clearFriendships } from "./harness.js";
 import { fakeFetch, PNG } from "./net.js";
 
 let env: Env;
@@ -189,6 +189,7 @@ describe("friends", () => {
   beforeEach(async () => {
     pal = (await join(env, await inviteLink(env, cookie, "pal"), "pal", "another good password", "Pal")).cookie;
     jo = (await join(env, await inviteLink(env, cookie, "jo"), "joey", "yet another password", "Jo")).cookie;
+    clearFriendships(env);
   });
   const rows = () => env.DB.raw.prepare("SELECT user_id, friend_id, status, top_rank FROM friends ORDER BY user_id, friend_id").all();
 

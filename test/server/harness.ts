@@ -81,6 +81,14 @@ export async function join(env: Env, token: string, username: string, password: 
   return { cookie: cookieFrom(res), secret };
 }
 
+/**
+ * Joining makes your inviter your first friend. Tests about friend requests start from a clean
+ * slate with this.
+ */
+export function clearFriendships(env: Env): void {
+  env.DB.raw.exec("DELETE FROM friends");
+}
+
 export async function login(env: Env, username: string, password: string, ip?: string) {
   return call(env, "POST", "/login", { form: { username, key: await key(username, password) }, ip });
 }

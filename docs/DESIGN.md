@@ -85,8 +85,15 @@ happens once, and page views are cheap.
 `FreePlacement` of `{ x, y, w, h, z?, rotate? }` in pixels from the canvas's top-left corner.
 The compiler clamps every value (width 24px up to the canvas width, height up to 4000px, `y` up
 to 20000px, layer 0 to 100, rotation -180 to 180 degrees) and emits one rule per box,
-`#u-<id>{left;top;width;height;z-index;transform}`, which goes through the same output checks
-as everything else. Boxes without a placement are stacked down the left edge. The canvas
+`#u-<id>{left;top;width;height;z-index}`, which goes through the same output checks
+as everything else.
+
+Any box, in any layout mode and inside groups, can also be tilted with `rotate` on the box
+itself (whole degrees, -180 to 180; an older free placement's `rotate` still works when the box
+has none). It compiles to the CSS `rotate` property, not `transform`, so a script's moves and
+spins add to the tilt instead of replacing it. Phone-width layouts drop the tilt so turned
+boxes can't run off a narrow screen. In the editor, the round handle above a selected box turns
+it (Shift for 15° steps), and `[` / `]` turn it a degree at a time. Boxes without a placement are stacked down the left edge. The canvas
 height is computed from the lowest box.
 
 Content that doesn't fit scrolls inside its box. On screens 640px wide or less, free and grid

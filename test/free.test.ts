@@ -18,7 +18,8 @@ describe("free placement", () => {
       ] },
       opts,
     );
-    expect(c.css).toContain(".sc-root #u-a{left:40px;top:300px;width:250px;height:120px;z-index:3;transform:rotate(-4deg)}");
+    expect(c.css).toContain(".sc-root #u-a{left:40px;top:300px;width:250px;height:120px;z-index:3}");
+    expect(c.css).toContain(".sc-root #u-a{rotate:-4deg}");
     expect(c.css).toContain(".sc-root #u-b{left:500px;top:20px;width:300px;height:200px;z-index:0}");
     expect(c.canvas.height).toBe(436);
     // Reading order for phones: top to bottom.
@@ -33,7 +34,8 @@ describe("free placement", () => {
       ] },
       opts,
     );
-    expect(c.css).toContain("#u-a{left:0px;top:0px;width:600px;height:24px;z-index:100;transform:rotate(180deg)}");
+    expect(c.css).toContain("#u-a{left:0px;top:0px;width:600px;height:24px;z-index:100}");
+    expect(c.css).toContain("#u-a{rotate:180deg}");
     expect(c.css).toContain("#u-b{left:0px;top:0px;width:100px;height:100px;z-index:0}");
   });
   it("stacks boxes without a placement instead of overlapping them", async () => {

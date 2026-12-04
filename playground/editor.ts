@@ -14,7 +14,10 @@ import { UPLOAD_LABELS } from "./samples.js";
 const GRID = 8;
 const EDGE_SNAP = 6;
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
-type Handle = (typeof HANDLES)[number] | "move";
+type Handle = (typeof HANDLES)[number] | "move" | "rotate";
+/** Angles a turning box sticks to (unless snapping is off), and how close it has to come. */
+const ANGLE_STOPS = [-180, -90, -45, 0, 45, 90, 180];
+const ANGLE_SNAP = 4;
 
 const STYLE_FONTS = ["", "Verdana, sans-serif", "Arial, sans-serif", "Tahoma, sans-serif", "Trebuchet MS, sans-serif", "Georgia, serif", "Times New Roman, serif", "Courier New, monospace", "Comic Sans MS, cursive", "Impact, sans-serif"];
 const THEME_TOKENS: [string, string, string][] = [
@@ -74,6 +77,8 @@ export class Editor {
     start: Required<Pick<FreePlacement, "x" | "y" | "w" | "h">>;
     now: Required<Pick<FreePlacement, "x" | "y" | "w" | "h">>;
     moved: boolean;
+    /** Turning: the box's centre on screen, the pointer's starting angle and the box's tilt. */
+    turn?: { cx: number; cy: number; from: number; rot: number; now: number };
   } = null;
 
   constructor(private store: Store, private els: EditorEls) {
@@ -135,14 +140,19 @@ export class Editor {
     if (!doc) return;
     for (const el of Array.from(doc.querySelectorAll<HTMLElement>("section.sc-box"))) {
       const id = el.id.replace(/^u-/, "");
+      // Outline the box as drawn, tilt included: its centre stays put when it turns, and
+      // offsetWidth/offsetHeight are its size before the tilt.
       const r = el.getBoundingClientRect();
+      const w = el.offsetWidth || r.width, h = el.offsetHeight || r.height;
+      const rot = this.drag?.turn && this.drag.id === id ? this.drag.turn.now : this.stacked ? 0 : this.rotationOf(id);
+      const left = r.left + r.width / 2 - w / 2, top = r.top + r.height / 2 - h / 2;
       const o = document.createElement("div");
       o.className = "ov-box" + (id === this.selected ? " sel" : "");
-      Object.assign(o.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      Object.assign(o.style, { left: `${left}px`, top: `${top}px`, width: `${w}px`, height: `${h}px`, rotate: rot ? `${rot}deg` : "" });
       if (id === this.selected) {
         const tag = document.createElement("span");
-        tag.className = r.top < 24 ? "ov-tag inside" : "ov-tag";
-        tag.textContent = `#${id}`;
+        tag.className = top < 24 && !rot ? "ov-tag inside" : "ov-tag";
+        tag.textContent = this.drag?.turn ? `${rot}°` : `#${id}`;
         o.append(tag);
         if (this.free && this.isTopLevel(id) && !this.stacked) {
           for (const h of HANDLES) {
@@ -151,6 +161,14 @@ export class Editor {
             hd.dataset.handle = h;
             o.append(hd);
           }
+        }
+        if (!this.stacked) {
+          const turn = document.createElement("span");
+          // Near the top of the preview there's no room above the box, so it goes below.
+          turn.className = top < 36 ? "ov-rot below" : "ov-rot";
+          turn.dataset.handle = "rotate";
+          turn.title = "Drag to turn the box. Hold Shift for 15° steps, Alt to turn freely.";
+          o.append(turn);
         }
       }
       ov.append(o);
@@ -194,6 +212,19 @@ export class Editor {
     const handle = (e.target as HTMLElement).dataset?.handle as Handle | undefined;
     const id = handle && this.selected ? this.selected : this.boxAt(e.clientX, e.clientY);
     if (id !== this.selected) this.select(id);
+    if (id && handle === "rotate") {
+      // Turning works in every layout mode, on any box, nested ones too.
+      const el = this.doc?.getElementById(`u-${id}`);
+      if (!el) return;
+      const fr = this.els.frame.getBoundingClientRect(), r = el.getBoundingClientRect(), s = this.scale;
+      const cx = fr.left + (r.left + r.width / 2) * s, cy = fr.top + (r.top + r.height / 2) * s;
+      const rot = this.rotationOf(id);
+      const p = this.placementOf(id);
+      this.drag = { id, handle, startX: e.clientX, startY: e.clientY, start: p, now: { ...p }, moved: false, turn: { cx, cy, from: Math.atan2(e.clientY - cy, e.clientX - cx), rot, now: rot } };
+      this.els.overlay.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
     if (!id || !this.free || !this.isTopLevel(id) || this.stacked) return;
     const p = this.placementOf(id);
     this.drag = { id, handle: handle ?? "move", startX: e.clientX, startY: e.clientY, start: p, now: { ...p }, moved: false };
@@ -211,19 +242,34 @@ export class Editor {
     if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < 3) return;
     const dx = (e.clientX - d.startX) / sc, dy = (e.clientY - d.startY) / sc;
     d.moved = true;
+    if (d.turn) {
+      const t = d.turn;
+      const a = Math.atan2(e.clientY - t.cy, e.clientX - t.cx);
+      t.now = turnAngle(t.rot + ((a - t.from) * 180) / Math.PI, { steps: e.shiftKey, snap: this.snap && !e.altKey });
+      const el = this.doc?.getElementById(`u-${d.id}`);
+      if (el) el.style.rotate = `${t.now}deg`;
+      this.refresh();
+      const field = document.getElementById("rotate-field") as HTMLInputElement | null;
+      if (field) field.value = String(t.now);
+      return;
+    }
     const s = d.start;
     let { x, y, w, h } = s;
     const hd = d.handle;
+    const tilt = this.rotationOf(d.id);
     if (hd === "move") {
       x = s.x + dx;
       y = s.y + dy;
+    } else if (tilt) {
+      // A tilted box: resize along its own sides, keeping the opposite side where it is.
+      ({ x, y, w, h } = resizeTilted(s, hd, dx, dy, tilt));
     } else {
       if (hd.includes("e")) w = s.w + dx;
       if (hd.includes("s")) h = s.h + dy;
       if (hd.includes("w")) (x = s.x + dx), (w = s.w - dx);
       if (hd.includes("n")) (y = s.y + dy), (h = s.h - dy);
     }
-    const snapOn = this.snap && !e.altKey;
+    const snapOn = this.snap && !e.altKey && (hd === "move" || !tilt);
     const gx: number[] = [], gy: number[] = [];
     if (snapOn) {
       const others = this.store.layout.containers.filter((c) => c.id !== d.id).map((c) => this.placementOf(c.id));
@@ -271,6 +317,7 @@ export class Editor {
     this.drag = null;
     if (this.els.overlay.hasPointerCapture(e.pointerId)) this.els.overlay.releasePointerCapture(e.pointerId);
     if (!d || !d.moved) return;
+    if (d.turn) return this.setRotation(d.id, d.turn.now);
     this.setPlacement(d.id, d.now);
   }
 
@@ -297,6 +344,12 @@ export class Editor {
     if (mod && e.key.toLowerCase() === "d") {
       e.preventDefault();
       return this.duplicate(this.selected);
+    }
+    if (e.key === "[" || e.key === "]") {
+      // Turn the selected box a degree at a time (15° with Shift).
+      e.preventDefault();
+      const step = (e.shiftKey ? 15 : 1) * (e.key === "[" ? -1 : 1);
+      return this.setRotation(this.selected, wrapAngle(this.rotationOf(this.selected) + step), "turn-key");
     }
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (arrows[e.key] && this.free && this.isTopLevel(this.selected)) {
@@ -326,6 +379,25 @@ export class Editor {
       return { x: Math.round(r.left - c.left), y: Math.round(r.top - c.top), w: Math.round(r.width), h: Math.round(r.height) };
     }
     return { x: 0, y: 0, w: 300, h: 200 };
+  }
+
+  /** A box's tilt in degrees (its own `rotate`, or the old free-placement one). */
+  rotationOf(id: string): number {
+    const b = findBox(this.store.layout.containers, id)?.box;
+    const v = b?.rotate ?? (this.free ? (b?.placement as FreePlacement | undefined)?.rotate : 0) ?? 0;
+    return typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0;
+  }
+
+  setRotation(id: string, deg: number, key?: string) {
+    const v = Math.max(-180, Math.min(180, Math.round(deg)));
+    this.store.update((l) => {
+      const hit = findBox(l.containers, id);
+      if (!hit) return;
+      if (v) hit.box.rotate = v;
+      else delete hit.box.rotate;
+      // The tilt lives on the box now, so it stays when the layout mode changes.
+      if (hit.box.placement && "rotate" in hit.box.placement) delete (hit.box.placement as FreePlacement).rotate;
+    }, "design", key ? `${key}:${id}` : undefined);
   }
 
   setPlacement(id: string, p: FreePlacement, key?: string) {
@@ -555,6 +627,13 @@ export class Editor {
       this.select(next);
     });
     titleRows.push(nameRow);
+    const turn = numberField("Rotate (°)", this.rotationOf(id), -180, 180, (v) => this.setRotation(id, v, "rotate"));
+    turn.querySelector("input")!.id = "rotate-field";
+    const straight = button("Straighten", () => this.setRotation(id, 0));
+    const turnRow = document.createElement("div");
+    turnRow.className = "turn-row";
+    turnRow.append(turn, straight);
+    titleRows.push(turnRow, note("Or drag the round handle above the box. Shift turns in 15° steps; [ and ] turn it a degree at a time."));
     out.push(section("Box", ...titleRows));
 
     // Position
@@ -569,7 +648,6 @@ export class Editor {
         numberField("Y", p.y, 0, 20000, (v) => set("y", v)),
         numberField("Width", p.w, 24, 2400, (v) => set("w", v)),
         numberField("Height", p.h, 24, 4000, (v) => set("h", v)),
-        numberField("Rotate (°)", p.rotate ?? 0, -180, 180, (v) => set("rotate", v)),
         numberField("Layer", p.z ?? 0, 0, 100, (v) => set("z", v)),
       );
       out.push(section("Position", pos));
@@ -862,4 +940,49 @@ function toHex(v: string | undefined): string | null {
 function glowColor(v: string | undefined): string | undefined {
   const m = v?.match(/0 0 14px (#[0-9a-f]{3,8})/i);
   return m ? m[1] : undefined;
+}
+
+// -----------------------------------------------------------------------------------------
+// Turning boxes
+
+/** An angle folded into -180..180. */
+export function wrapAngle(deg: number): number {
+  let a = ((deg % 360) + 360) % 360;
+  if (a > 180) a -= 360;
+  return Math.round(a);
+}
+
+/** Where a turned box ends up: whole degrees, 15° steps with Shift, sticking near 0/45/90/180. */
+export function turnAngle(deg: number, opts: { steps?: boolean; snap?: boolean } = {}): number {
+  let a = wrapAngle(deg);
+  if (opts.steps) return wrapAngle(Math.round(a / 15) * 15);
+  if (opts.snap) for (const stop of ANGLE_STOPS) if (Math.abs(a - stop) <= ANGLE_SNAP) a = stop;
+  return a === -180 ? 180 : a;
+}
+
+/**
+ * Resizing a tilted box from one of its handles: the drag is measured along the box's own
+ * sides, and the box moves so the side (or corner) across from the handle stays put on screen.
+ */
+export function resizeTilted(
+  s: { x: number; y: number; w: number; h: number },
+  handle: string,
+  dx: number,
+  dy: number,
+  deg: number,
+): { x: number; y: number; w: number; h: number } {
+  const t = (deg * Math.PI) / 180, cos = Math.cos(t), sin = Math.sin(t);
+  // The drag in the box's own directions.
+  const lx = dx * cos + dy * sin, ly = -dx * sin + dy * cos;
+  let left = 0, right = 0, topE = 0, bottom = 0;
+  if (handle.includes("e")) right = lx;
+  if (handle.includes("w")) left = lx;
+  if (handle.includes("s")) bottom = ly;
+  if (handle.includes("n")) topE = ly;
+  const w = Math.max(24, s.w + right - left), h = Math.max(24, s.h + bottom - topE);
+  // Keep the far side fixed: the centre moves half the change, in the box's own directions.
+  const cxl = handle.includes("w") ? (s.w - w) / 2 : (w - s.w) / 2;
+  const cyl = handle.includes("n") ? (s.h - h) / 2 : (h - s.h) / 2;
+  const cx = s.x + s.w / 2 + cxl * cos - cyl * sin, cy = s.y + s.h / 2 + cxl * sin + cyl * cos;
+  return { x: cx - w / 2, y: cy - h / 2, w, h };
 }

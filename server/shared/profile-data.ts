@@ -42,6 +42,16 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
     .bind(owner.id)
     .all<{ username: string; display_name: string; score: number }>()
     .catch(() => ({ results: [] as { username: string; display_name: string; score: number }[] }));
+  // On a private profile only friends get this far, and they may read friends-only entries too.
+  const blog = await db
+    .prepare(
+      `SELECT b.id, b.title, b.mood, b.created_at FROM blog_posts b
+       WHERE b.author_id = ?1 AND (b.visibility = 'members' OR EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = ?1 AND p.private = 1))
+       ORDER BY b.created_at DESC, b.id DESC LIMIT 10`,
+    )
+    .bind(owner.id)
+    .all<{ id: number; title: string; mood: string; created_at: number }>()
+    .catch(() => ({ results: [] as { id: number; title: string; mood: string; created_at: number }[] }));
   return {
     user: { name: owner.display_name, picture: pic(me?.picture ?? null), headline: owner.headline || undefined, mood: owner.mood || undefined },
     friends: friends.results.map((f) => ({ name: f.display_name, url: `${site}/u/${f.username}`, picture: pic(f.picture) })),
@@ -53,6 +63,13 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
       text: c.body,
     })),
     scores: scores.results.map((r) => ({ name: r.display_name, url: `${site}/u/${r.username}`, score: r.score })),
+    blog: blog.results.map((b) => ({
+      title: b.title,
+      url: `${site}/blog/${b.id}`,
+      date: new Date(b.created_at * 1000).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }),
+      mood: b.mood || undefined,
+    })),
+    blogUrl: `${site}/u/${owner.username}/blog`,
     actions: [
       { label: "Add to Friends", url: `${site}/friends/add/${owner.username}` },
       { label: "Send Message", url: `${site}/messages/${owner.username}` },

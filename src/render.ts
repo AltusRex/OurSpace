@@ -231,6 +231,9 @@ body{background:var(--page-bg,#e5e5e5)}
 .embed-frame{width:100%;border:0;display:block;margin-top:6px}
 .high-scores{margin:0;padding-left:28px}
 .high-scores li{padding:2px 0}
+.blog-list{margin:0;padding-left:18px}
+.blog-list li{padding:2px 0}
+.blog-list .date,.blog-list .mood{font-size:.85em;opacity:.75}
 .high-scores .score{float:right;font-weight:bold;color:var(--accent)}
 .sc-blocked-link{text-decoration:line-through;opacity:.7}
 .empty{opacity:.6;font-style:italic}

@@ -348,6 +348,31 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
     },
   },
 
+  blog: {
+    name: "blog",
+    label: "Latest blog entries",
+    description: "Titles of your newest blog entries, with a link to your whole blog. Friends-only entries aren't listed.",
+    defaultTitle: "Latest Blog Entries",
+    props: [
+      { key: "count", label: "Entries shown", kind: "number", min: 1, max: 10, default: 5 },
+      { key: "showMood", label: "Show the mood of each entry", kind: "boolean", default: true },
+    ],
+    render: (p, { data }) => {
+      const rows = (data.blog ?? []).slice(0, p.count);
+      const list = rows.length
+        ? `<ul class="blog-list">${rows
+            .map(
+              (r) =>
+                `<li><a class="entry" href="${esc(r.url)}" target="_top">${esc(r.title)}</a> <span class="date">${esc(r.date)}</span>${
+                  yes(p.showMood) && r.mood ? ` <span class="mood">(${esc(r.mood)})</span>` : ""
+                }</li>`,
+            )
+            .join("")}</ul>`
+        : `<p class="empty">No blog entries yet.</p>`;
+      return `${list}${data.blogUrl ? `<p class="more"><a href="${esc(data.blogUrl)}" target="_top">View all blog entries</a></p>` : ""}`;
+    },
+  },
+
   image: {
     name: "image",
     label: "Picture",

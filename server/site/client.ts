@@ -177,6 +177,21 @@ button.small,.button.small{margin:0 0 0 6px;padding:4px 10px;font-size:13px}
 .bulletin .when{font-size:12px;color:var(--muted);font-weight:normal;margin-left:8px}
 .bulletin .subject{font-size:15px;margin:6px 0 2px}
 .bulletin .text{white-space:pre-wrap;overflow-wrap:anywhere}
+.blog-entry{border-bottom:1px solid var(--line);padding:10px 0}
+.blog-entry:last-of-type{border-bottom:0}
+.blog-entry .subject{font-size:17px;margin:0 0 2px}
+.blog-entry .when{font-size:12px;color:var(--muted);margin:0}
+.blog-entry .mood{font-size:13px;margin:4px 0 8px}
+.blog-entry .text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.blog-entry .entry-foot{font-size:13px;color:var(--muted)}
+.blog-form textarea{min-height:240px}
+.tag{font-size:11px;font-weight:normal;border:1px solid var(--line);padding:1px 5px;margin-left:6px;vertical-align:middle;color:var(--muted)}
+.birthday-today{font-weight:bold;color:var(--accent)}
+fieldset.birthday{border:0;padding:0;margin:10px 0}
+fieldset.birthday legend{font-weight:bold;padding:0;margin-bottom:4px}
+fieldset.birthday select{width:auto;display:inline-block;margin-right:6px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.private-profile img.avatar.big{width:120px;height:120px;display:block;margin:0 0 8px}
 .caught-up{color:var(--muted);text-align:center;border-top:1px dashed var(--line);padding-top:10px;margin-top:10px}
 button.danger{background:var(--bad)}
 details.inline-menu{display:inline-block}

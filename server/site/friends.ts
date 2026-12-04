@@ -11,6 +11,7 @@ import { notFound, page, type Ctx } from "./context.js";
 import type { SessionUser } from "./session.js";
 import { page as layout } from "./views.js";
 import { BLOCKED_MESSAGE, BLOCKED_SQL, blockState } from "./safety.js";
+import { access, privatePage } from "./privacy.js";
 
 export type Relation = "self" | "friends" | "sent" | "received" | "none";
 
@@ -235,7 +236,9 @@ ${panel(
 
 export async function friendsOfPage(ctx: Ctx, me: SessionUser, name: string): Promise<Response> {
   const them = await findUser(ctx.db, name);
-  if (!them) return notFound(ctx, "Nobody here goes by that name.");
+  const seen = them ? await access(ctx.db, me.id, them.id) : "blocked";
+  if (!them || seen === "blocked") return notFound(ctx, "Nobody here goes by that name.");
+  if (seen === "private") return privatePage(ctx, me, them);
   const rows = await ctx.db
     .prepare(
       `SELECT u.username, u.display_name, f.created_at FROM friends f JOIN users u ON u.id = f.friend_id

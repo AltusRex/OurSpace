@@ -67,18 +67,19 @@ export function blockButton(state: BlockState, them: { username: string; display
 
 export interface PrivacySettings {
   approveComments: boolean;
+  privateProfile: boolean;
   blocked: { username: string; display_name: string }[];
 }
 
 export async function loadPrivacy(db: D1Database, me: number): Promise<PrivacySettings> {
   const [p, b] = await Promise.all([
-    db.prepare("SELECT approve_comments FROM profiles WHERE user_id = ?").bind(me).first<{ approve_comments: number }>(),
+    db.prepare("SELECT approve_comments, private FROM profiles WHERE user_id = ?").bind(me).first<{ approve_comments: number; private: number }>(),
     db
       .prepare("SELECT u.username, u.display_name FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY b.created_at DESC")
       .bind(me)
       .all<{ username: string; display_name: string }>(),
   ]);
-  return { approveComments: !!p?.approve_comments, blocked: b.results };
+  return { approveComments: !!p?.approve_comments, privateProfile: !!p?.private, blocked: b.results };
 }
 
 export async function commentSettingsPost(ctx: Ctx, me: SessionUser): Promise<Response> {
@@ -100,11 +101,20 @@ export async function approveComment(ctx: Ctx, me: SessionUser, ownerName: strin
 }
 
 /** Settings panels for comment approval, the block list and deleting the account. */
-export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved = false): Html {
-  const box = (title: string, body: Html) => html`<section class="panel narrow"><h1>${title}</h1><div class="body">${body}</div></section>`;
+export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved: string | null = null): Html {
+  const box = (title: string, body: Html, id = "") => html`<section class="panel narrow"${id ? html` id="${id}"` : ""}><h1>${title}</h1><div class="body">${body}</div></section>`;
   return html`${box(
+    "Who can see your profile",
+    html`${saved === "privacy" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/privacy">
+<label class="check"><input type="checkbox" name="private"${privacy.privateProfile ? html` checked` : ""}> Private profile: only my friends can see it</label>
+<p class="hint">When this is on, people who aren't your friends see only your name, your profile picture and an Add to Friends button. Your profile, comments, photos, friends list and blog are for your friends. Anyone can still send you a friend request or a message.</p>
+<button type="submit">Save</button>
+</form>`,
+    "privacy",
+  )}
+${box(
     "Comments on your profile",
-    html`${saved ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/comments">
+    html`${saved === "comments" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/comments">
 <label class="check"><input type="checkbox" name="approve"${privacy.approveComments ? html` checked` : ""}> Approve comments before they show on my profile</label>
 <p class="hint">New comments wait on your comments page until you approve them. Only you and the person who wrote one can see it while it waits.</p>
 <button type="submit">Save</button>
@@ -121,7 +131,7 @@ ${box(
 )}
 ${box(
   "Delete everything",
-  html`<p>This deletes your account and everything in it, right now: your profile, layout, comments you wrote or received, messages, bulletins, friends, scores and feedback. There's no undo and no grace period.</p>
+  html`<p>This deletes your account and everything in it, right now: your profile, layout, blog, comments you wrote or received, messages, bulletins, friends, scores and feedback. There's no undo and no grace period.</p>
 <details><summary>Delete my account</summary>
 <form method="post" action="/settings/delete" data-derive data-username="${me.username}">
 <label for="confirm-username">Type your username (<b>${me.username}</b>) to confirm</label>

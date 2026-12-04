@@ -118,3 +118,12 @@ Design and Code share box and nested element selection. The composer supports ex
 3. How can mobile preview reveal layout overrides and cascade conflicts without confusing the user?
 4. Is additional dependency code necessary for rich-text selection? Prefer existing parsers and
    native controls unless a dependency demonstrably improves fidelity and passes security review.
+
+## Incremental composition and UX instrumentation
+
+- Mixed-content paragraphs expose individual direct text segments; formatting selected text wraps only that segment in a safe inline tag. No arbitrary editable DOM is mounted.
+- Existing sibling elements can be reordered by dragging in the hierarchy or using Move up/down. Cross-parent moves remain source-only.
+- My HTML components saves supported subtrees in account-scoped browser storage. Copies omit explicit IDs to prevent collisions; inline styles and classes are retained, but external stylesheet rules are not automatically copied.
+- The element inspector exposes additional typography, gradients, shadows, separate spacing and read-only rendered values. Code mode offers fixed-width responsive rule starters.
+- Finite aggregate UX events cover mode transitions, HTML opening, edit attempts/applied/blocked, component reuse and rearrangement; no user source or identifiers are sent. Diagnostics surface completion and blocked-edit ratios.
+

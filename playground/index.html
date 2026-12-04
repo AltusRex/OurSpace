@@ -159,6 +159,8 @@ dialog h2{margin:0 0 8px;font-size:20px}
 @media(max-width:500px){.work{gap:12px}.stage-bar{padding:8px;gap:6px}.stage-bar .views{margin-left:auto}.design-panel{padding-inline:10px}.controls{gap:6px}.controls button{padding:6px 8px}}
 
 .inspector-nav{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}.inspector-nav button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);font-weight:bold}
+
+.rich-tools{gap:4px;margin-top:-4px}.rich-tools button{font-size:12px;padding:4px 8px}.html-tree button[draggable=true]{cursor:grab}#css-breakpoint{max-width:100%;font:inherit}
 </style>
 
 <header class="band">
@@ -206,7 +208,7 @@ dialog h2{margin:0 0 8px;font-size:20px}
       </div>
       <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden>
         <p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p>
-        <div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
+        <div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button><label for="css-breakpoint">Breakpoint</label><select id="css-breakpoint"><option value="640">Phone (640px)</option><option value="900">Tablet (900px)</option><option value="1200">Laptop (1200px)</option></select><button type="button" id="css-responsive">Add responsive rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
       </div>
         <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
           <p class="panel-note">Edit the HTML inside a custom box or blurb. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>

@@ -49,6 +49,27 @@ q('#tab-design').click();assert(q('.html-composer h4'),'selection lost returning
 q('#undo').click();await wait(750);
 assert(!q('#preview').contentDocument.body.textContent.includes('Edited safely'),'undo failed');
 assert(q('.mode-switch').scrollWidth<=q('.mode-switch').clientWidth,'mode switch overflow');
+q('#mode-code').click();q('#tab-html').click();
+const source=q('#html-source');source.value='<div id="testgroup"><p>Hello <em>friend</em> today.</p><p>Second</p></div>';source.dispatchEvent(new Event('input'));
+await wait(700);q('#tab-design').click();q('.inspector-nav button:nth-child(2)').click();
+const row=[...document.querySelectorAll('.html-tree button')].find(b=>b.textContent.startsWith('<p>'));
+assert(row,'mixed paragraph absent');row.click();
+const run=q('.html-composer textarea');run.setSelectionRange(0,5);
+[...document.querySelectorAll('.rich-tools button')].find(b=>b.textContent==='Bold').click();
+await wait(550);
+assert(q('#preview').contentDocument.querySelector('#u-testgroup strong')?.textContent==='Hello','rich formatting failed');
+const second=[...document.querySelectorAll('.html-tree button')].find(b=>b.textContent.includes('Second'));
+second.click();[...document.querySelectorAll('.html-composer button')].find(b=>b.textContent==='Move up').click();
+await wait(550);
+assert(q('#preview').contentDocument.querySelector('#u-testgroup p')?.textContent==='Second','reorder failed');
+const group=[...document.querySelectorAll('.html-tree button')].find(b=>b.textContent.includes('#testgroup'));group.click();
+window.prompt=()=> 'Smoke saved component';
+[...document.querySelectorAll('.html-composer button')].find(b=>b.textContent==='Save to My HTML components').click();
+const saved=[...document.querySelectorAll('.html-composer button')].find(b=>b.textContent==='Smoke saved component');assert(saved,'saved component not listed');saved.click();
+await wait(550);
+assert(q('#preview').contentDocument.querySelectorAll('#u-testgroup').length===1,'duplicated ID');
+assert(q('#preview').contentDocument.querySelectorAll('section.sc-box[data-type=box] .content strong').length>=2,'reuse failed');
+q('#mode-code').click();q('#tab-css').click();q('#css-responsive').click();assert(q('#css').value.includes('@media (max-width: 640px)'),'responsive rule failed');
 q('#open-checks').click();assert(!q('#pane-msg').hidden,'checks shortcut failed');
 document.body.dataset.viewport=String(innerWidth);
 document.body.dataset.smoke='PASS';
@@ -57,7 +78,7 @@ document.body.dataset.smoke='PASS';
   for (const width of [1100,375]) {
     const profile=path.join(temp,"profile-"+width);
     const result=spawnSync(browser,["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
-      "--user-data-dir="+profile,"--window-size="+width+",900","--virtual-time-budget=7000","--dump-dom",pathToFileURL(fixture).href],
+      "--user-data-dir="+profile,"--window-size="+width+",900","--virtual-time-budget=11000","--dump-dom",pathToFileURL(fixture).href],
       {encoding:"utf8",timeout:30000,windowsHide:true,maxBuffer:4*1024*1024});
     const body=result.stdout?.match(/<body[^>]*>/)?.[0] ?? "";
     if (result.status!==0 || !body.includes('data-smoke="PASS"')) throw new Error("Browser smoke failed ("+width+"): "+body+" "+(result.error?.message??""));

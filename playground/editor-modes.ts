@@ -6,7 +6,7 @@ import { eachBox } from "./store.js";
 import { directCssRange, readVisualCss, type VisualTarget } from "./css-bridge.js";
 
 /** Both modes share the same selection and Store. Only the presentation and gesture tools change. */
-export function setupEditorModes(store: Store, editor: Editor, html: { selectBox(id: string | null, inner?: {field:string;path:string}|null): void }, canEdit: () => boolean, beforeModeChange: (design:boolean,tab:string)=>void = () => {}) {
+export function setupEditorModes(store: Store, editor: Editor, html: { selectBox(id: string | null, inner?: {field:string;path:string}|null): void }, canEdit: () => boolean, beforeModeChange: (design:boolean,tab:string)=>void = () => {}, onModeChange: (design:boolean)=>void = () => {}) {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const design = $<HTMLButtonElement>("tab-design"), code = $<HTMLButtonElement>("mode-code");
   const picker = $<HTMLSelectElement>("code-target"), css = $<HTMLTextAreaElement>("css");
@@ -20,6 +20,7 @@ export function setupEditorModes(store: Store, editor: Editor, html: { selectBox
     $("css-target-hint").textContent = editor.selected ? "#" + (innerId() ?? editor.selected) + (editor.selectedHtml && !innerId() ? " (box; give element a unique ID to target its CSS)" : "") : "Page styles";
     jump.disabled = !range;
     add.disabled = !!range || !readVisualCss(store.layout, target()).editable;
+    ($("css-responsive") as HTMLButtonElement).disabled=!readVisualCss(store.layout,target()).editable;
   }
   function locate() {
     const range = directCssRange(css.value, target());
@@ -57,10 +58,19 @@ export function setupEditorModes(store: Store, editor: Editor, html: { selectBox
     const range = directCssRange(css.value, target());
     if (range) css.setSelectionRange(range.end - 2, range.end - 2);
   });
+  $("css-responsive").addEventListener("click",()=>{
+    if(($("css-responsive") as HTMLButtonElement).disabled)return;
+    const width=Number(($("css-breakpoint") as HTMLSelectElement).value);
+    const selector=editor.selected?"#"+(innerId()??editor.selected):"body";
+    const source=store.layout.css??"", suffix=(source.trim()?"\n\n":"")+"@media (max-width: "+width+"px) {\n  "+selector+" {\n    \n  }\n}\n";
+    store.set({...store.layout,css:source+suffix},"design");
+    css.focus({preventScroll:true});const at=source.length+suffix.indexOf("    \n")+4;css.setSelectionRange(at,at);css.scrollTop=css.scrollHeight;
+  });
   function syncActive() {
     editor.setActive(canEdit() && !document.body.classList.contains("live"), designMode);
   }
   function show(isDesign: boolean, tab = current) {
+    if(designMode!==isDesign)onModeChange(isDesign);
     designMode = isDesign;
     current = tab;
     beforeModeChange(isDesign,tab.id);

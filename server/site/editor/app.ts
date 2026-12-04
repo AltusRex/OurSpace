@@ -147,7 +147,7 @@ $("refresh-audio").addEventListener("click", async () => {
 });
 setupScriptTab(store, editor, { checkSyntax });
 const htmlTab = setupHtmlTab(store,(id,inner)=>editor.select(id,inner));
-setupHtmlComposer(store,editor);
+setupHtmlComposer(store,editor,{storageKey:()=>username?"ourspace.html-components."+username:null,event:e=>reportUX(("ux-html-"+e) as Extract<import("../../shared/editor-diagnostics.js").DiagnosticStage,`ux-${string}`>)});
 setupMyBoxes(store, editor, apiLibrary());
 const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
@@ -418,7 +418,7 @@ for (const ta of [cssBox, boxesBox]) {
   });
 }
 
-const modes = setupEditorModes(store, editor, htmlTab, () => ready, (design,tab) => { if (runningScript && (design || tab!=="tab-script")) stopScript(); });
+const modes = setupEditorModes(store, editor, htmlTab, () => ready, (design,tab) => { if (runningScript && (design || tab!=="tab-script")) stopScript(); }, design=>reportUX(design?"ux-mode-design":"ux-mode-code"));
 $("open-checks").addEventListener("click",()=>$("tab-msg").click());
 $("edit-design").addEventListener("click", () => {
   if (document.body.classList.contains("live")) setLive(false);

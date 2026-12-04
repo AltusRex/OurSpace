@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlTree, flattenHtml, changeHtmlText, changeHtmlAttr, insertHtml, removeHtml, previewNodePath } from "../playground/html-tree.js";
+import { htmlTree, flattenHtml, changeHtmlText, changeHtmlAttr, insertHtml, removeHtml, previewNodePath, editTextRun, moveHtml, portableSnippet, insertSnippet } from "../playground/html-tree.js";
 import { changeInlineStyle } from "../playground/html-composer.js";
 import { compileLayout } from "../src/compile.js";
 import { Store } from "../playground/store.js";
@@ -49,5 +49,33 @@ describe("source-preserving nested HTML composer", () => {
     const compiled=await compileLayout(store.layout,{mediaOrigin:"https://content.test",hooks:{rehostAsset:async()=>null,checkLink:async()=>({ok:false,reason:"blocked"})},outbound:u=>u});
     expect(JSON.stringify(compiled)).not.toContain("javascript:");
     store.undo(); expect(store.layout.containers[0].props!.html).toBe("<p>Hello</p>");
+  });
+});
+
+describe("rich HTML composition",()=>{
+  it("edits mixed text runs and wraps a selected substring without touching nested markup",()=>{
+    const source="<p>Hi &amp; bye <em>friend</em> today.</p>";
+    expect(editTextRun(source,"0",0,"Hello & bye ")).toBe("<p>Hello &amp; bye <em>friend</em> today.</p>");
+    expect(editTextRun(source,"0",1," today.",{tag:"strong",start:1,end:6})).toBe("<p>Hi &amp; bye <em>friend</em> <strong>today</strong>.</p>");
+    expect(editTextRun(source,"0",0,"safe",{tag:"script",start:0,end:4})).toBeNull();
+  });
+  it("reorders siblings while preserving comments, and rejects cross-parent moves",()=>{
+    const source="<div><p>A</p><!--kept--><p>B</p><p>C</p></div>";
+    expect(moveHtml(source,"0.0","0.2","after")).toBe("<div><!--kept--><p>B</p><p>C</p><p>A</p></div>");
+    expect(moveHtml(source,"0.2","0.0","before")).toBe("<div><p>C</p><p>A</p><!--kept--><p>B</p></div>");
+    expect(moveHtml(source,"0","0.1","after")).toBeNull();
+  });
+  it("saves reusable fragments without duplicate IDs while preserving inline styles",()=>{
+    const source="<div id='outer' class='kept'><p id='inner' style='color:red'>Text</p></div>";
+    const snippet=portableSnippet(source,"0");
+    expect(snippet).toBe("<div class='kept'><p style='color:red'>Text</p></div>");
+    expect(insertSnippet("<p>Before</p>",null,snippet!)).toBe("<p>Before</p>"+snippet);
+    expect(insertSnippet("<p>Before</p>",null,"<script>alert(1)</script>")).toBeNull();
+  });
+  it("updates individual spacing without overriding unrelated styles",()=>{
+    const source="<p style='padding:4px; color:red'>Text</p>";
+    const next=changeInlineStyle(source,"0","padding-left","14px");
+    expect(next).toContain("padding:4px; color:red");
+    expect(next).toContain("padding-left: 14px;");
   });
 });

@@ -139,3 +139,5 @@ you find a security problem, please report it privately as explained in our
 If we change this policy, we'll update the date at the top and tell members on the site before
 the change takes effect. Questions or requests: send a private message to an OurSpace admin, or
 ask the person who invited you to pass it on.
+
+The editor also counts mode switches, opening visual HTML, attempted/applied/blocked visual edits, component save/insert and element reorder events. These are finite event labels only, never source, element names, IDs, selectors or component names. Reusable HTML components are stored in browser-local storage, scoped to your account on this browser, not uploaded to the server.

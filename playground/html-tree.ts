@@ -13,7 +13,7 @@ export const HTML_STARTERS = [
 ] as const;
 export interface HtmlNode {
   tag: string; path: string; start: number; end: number; openEnd: number; closeStart: number;
-  attrs: Record<string,string>; text: string | null; children: HtmlNode[];
+  attrs: Record<string,string>; text: string | null; children: HtmlNode[]; runs: {start:number;end:number;text:string}[];
 }
 const escape = (s: string) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 export function htmlTree(source: string): HtmlNode[] | null {
@@ -36,7 +36,8 @@ export function htmlTree(source: string): HtmlNode[] | null {
       const nested=visit(el.children,path+".",depth+1);
       if (nested.some(n=>n.start<openEnd || n.end>closeStart)) bad=true;
       const text=el.children.every(n=>n.type==="text") && !VOID.has(el.name) ? DomUtils.textContent(el) : null;
-      out.push({tag:el.name,path,start,end,openEnd,closeStart,attrs:{...el.attribs},text,children:nested});
+      const runs=el.children.flatMap(n=>n.type==="text" && n.startIndex!=null && n.endIndex!=null && n.startIndex>=openEnd && n.endIndex<closeStart ? [{start:n.startIndex,end:n.endIndex+1,text:n.data}] : []);
+      out.push({tag:el.name,path,start,end,openEnd,closeStart,attrs:{...el.attribs},text,children:nested,runs});
     }
     return out;
   }
@@ -68,7 +69,10 @@ export function changeHtmlAttr(source:string,path:string,key:string,value:string
   return source.slice(0,n.start)+updated+source.slice(n.openEnd);
 }
 export function insertHtml(source:string,path:string|null,index:number,where:"after"|"inside"="after"): string|null {
-  const snippet=HTML_STARTERS[index]?.[1]; if(!snippet || !htmlTree(source)) return null;
+  return insertSnippet(source,path,HTML_STARTERS[index]?.[1]??"",where);
+}
+export function insertSnippet(source:string,path:string|null,snippet:string,where:"after"|"inside"="after"): string|null {
+  if(!snippet || !htmlTree(source) || !htmlTree(snippet)) return null;
   const n=path===null?null:nodeAt(source,path);
   if(path!==null && !n) return null;
   if(n && where==="inside" && !["div","blockquote","details","li","td","th","figure"].includes(n.tag)) return null;
@@ -98,4 +102,41 @@ export function previewElement(nodes: HtmlNode[],root: Element,path:string): Ele
   let el:Element=root;
   for(const part of path.split(".")){ const next=el.children[Number(part)]; if(!next)return null; el=next; }
   return previewNodePath(nodes,root,el)===path?el:null;
+}
+
+/** Edit a direct text run, leaving sibling formatting and comments byte-for-byte. */
+export function editTextRun(source:string,path:string,index:number,value:string,format?:{tag:string;start:number;end:number}):string|null {
+  const run=nodeAt(source,path)?.runs[index];
+  if(!run)return null;
+  let text=escape(value);
+  if(format){
+    if(!["strong","em","u","s","code","mark"].includes(format.tag) || format.start<0 || format.end>value.length || format.start>=format.end)return null;
+    text=escape(value.slice(0,format.start))+"<"+format.tag+">"+escape(value.slice(format.start,format.end))+"</"+format.tag+">"+escape(value.slice(format.end));
+  }
+  const next=source.slice(0,run.start)+text+source.slice(run.end);
+  return htmlTree(next)?next:null;
+}
+/** Reorder sibling elements by source ranges; leave intervening text/comments untouched. */
+export function moveHtml(source:string,from:string,to:string,where:"before"|"after"):string|null {
+  const tree=htmlTree(source); if(!tree || from===to || from.split(".").slice(0,-1).join(".")!==to.split(".").slice(0,-1).join("."))return null;
+  const nodes=flattenHtml(tree), a=nodes.find(n=>n.path===from), b=nodes.find(n=>n.path===to);
+  if(!a||!b)return null;
+  const at=where==="before"?b.start:b.end, snippet=source.slice(a.start,a.end);
+  const rest=source.slice(0,a.start)+source.slice(a.end), dest=at>a.start?at-(a.end-a.start):at;
+  const next=rest.slice(0,dest)+snippet+rest.slice(dest), parsed=htmlTree(next);
+  if(!parsed || flattenHtml(parsed).length!==nodes.length)return null;
+  return next;
+}
+/** A snippet is a validated source fragment, never executable DOM. Strip IDs on insertion
+ * so repeated copies cannot hijack another element's stylesheet selector. */
+export function portableSnippet(source:string,path:string):string|null {
+  const n=nodeAt(source,path); if(!n)return null;
+  let snippet=source.slice(n.start,n.end);
+  const nodes=flattenHtml(htmlTree(snippet)??[]).reverse();
+  for(const el of nodes) if(Object.hasOwn(el.attrs,"id")) {
+    const next=changeHtmlAttr(snippet,el.path,"id","");
+    if(next===null)return null;
+    snippet=next;
+  }
+  return snippet;
 }

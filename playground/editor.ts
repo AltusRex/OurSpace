@@ -80,6 +80,7 @@ export class Editor {
   designMode = true;
   selectedHtml: {field:string;path:string} | null = null;
   private contentMode = false;
+  onHtmlContentOpen?:()=>void;
   private previewLayout: Layout | null = null;
   selectionListeners: ((id: string | null, inner: {field:string;path:string} | null) => void)[] = [];
   contentInspector?: (box: ContainerInstance) => HTMLElement | null;
@@ -184,6 +185,7 @@ export class Editor {
 
   select(id: string | null, inner: {field:string;path:string} | null = null, stayContent=false) {
     if (id !== this.selected) this.toolboxOpen = id === null;
+    if(id && (inner || stayContent) && (!this.contentMode || id!==this.selected))this.onHtmlContentOpen?.();
     this.selected = id;
     this.selectedHtml = inner;
     this.contentMode=!!inner || stayContent;
@@ -275,6 +277,11 @@ export class Editor {
     const field=htmlFields(this.store.layout,id).find(f=>f.key===key);
     const painted=this.previewLayout && htmlFields(this.previewLayout,id).find(f=>f.key===key);
     return field && painted && field.value===painted.value ? htmlTree(field.value) : null;
+  }
+  computedHtmlStyle():Record<string,string>|null {
+    if(!this.selected || !this.selectedHtml)return null;const el=this.innerPreview(this.selected,this.selectedHtml);if(!el)return null;
+    const computed=this.doc?.defaultView?.getComputedStyle(el);if(!computed)return null;
+    return Object.fromEntries(["color","background-color","font-size","font-family","font-weight","line-height","padding","margin","border-radius","opacity"].map(k=>[k,computed.getPropertyValue(k)]));
   }
   private innerPreview(id:string,inner:{field:string;path:string}) {
     const root=this.fieldRoot(id,inner.field), tree=this.fieldTree(id,inner.field);

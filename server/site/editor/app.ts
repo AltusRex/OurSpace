@@ -411,16 +411,34 @@ for (const ta of [cssBox, boxesBox]) {
   });
 }
 
-document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
+const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[role=tab]"));
+for (const tab of tabs) {
+  tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1;
   tab.addEventListener("click", () => {
-    document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((t) => {
+    for (const t of tabs) {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
       $(t.getAttribute("aria-controls")!).hidden = !on;
-    });
-    editor.setActive(tab.id === "tab-design" && !document.body.classList.contains("live"));
-  }),
-);
+    }
+    if (tab.id === "tab-design" && runningScript) stopScript();
+    editor.setActive(ready && tab.id === "tab-design" && !document.body.classList.contains("live"));
+  });
+  tab.addEventListener("keydown", (e) => {
+    const i = tabs.indexOf(tab);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
+      e.key === "ArrowRight" ? (i + 1) % tabs.length : e.key === "ArrowLeft" ? (i + tabs.length - 1) % tabs.length : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    tabs[next].click();
+    tabs[next].focus();
+  });
+}
+$("edit-design").addEventListener("click", () => {
+  if (document.body.classList.contains("live")) setLive(false);
+  $("tab-design").click();
+  $("tab-design").focus();
+});
 
 const liveBtn = $<HTMLButtonElement>("live");
 function setLive(on: boolean) {
@@ -428,7 +446,7 @@ function setLive(on: boolean) {
   liveBtn.setAttribute("aria-pressed", String(on));
   liveBtn.textContent = on ? "Back to editing" : "Preview";
   if (on) editor.select(null);
-  editor.setActive(!on && $("tab-design").getAttribute("aria-selected") === "true");
+  editor.setActive(ready && !on && $("tab-design").getAttribute("aria-selected") === "true");
   if (on && viewport.mode === "actual") {
     for (const o of viewButtons) o.setAttribute("aria-pressed", String(o.dataset.view === "fit"));
     viewport.mode = "fit";
@@ -470,6 +488,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
     reportDiagnostic("load", e);
     reportUX("ux-editor-failed", performance.now() - editorStarted);
     status.textContent = "Couldn't load your profile. Reload the page to try again.";
+    $("design-panel").textContent = status.textContent;
     return;
   }
   username = api.username;
@@ -486,7 +505,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   ready = true;
   reportUX("ux-editor-ready", performance.now() - editorStarted);
   showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a template or start editing, then Save");
-  editor.setActive(true);
+  editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
 
   let draft: string | null = null;
   try {

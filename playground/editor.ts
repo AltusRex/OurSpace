@@ -72,6 +72,9 @@ export class Editor {
   inspectorExtras: ((box: ContainerInstance) => HTMLElement | null)[] = [];
   selected: string | null = null;
   snap = true;
+  private paletteDrag: string | null = null;
+  private toolboxOpen = true;
+  private themeOpen = false;
   private drag: null | {
     id: string;
     handle: Handle;
@@ -92,6 +95,24 @@ export class Editor {
     ov.addEventListener("pointermove", (e) => this.onMove(e));
     ov.addEventListener("pointerup", (e) => this.onUp(e));
     ov.addEventListener("pointercancel", (e) => this.onUp(e));
+    ov.addEventListener("dragover", (e) => {
+      if (!this.paletteDrag || !this.active || !this.free || this.stacked) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      ov.classList.add("palette-drop");
+    });
+    ov.addEventListener("dragleave", () => ov.classList.remove("palette-drop"));
+    ov.addEventListener("drop", (e) => {
+      const type = this.paletteDrag;
+      this.paletteDrag = null;
+      ov.classList.remove("palette-drop");
+      if (!type || !this.active || !this.free || this.stacked) return;
+      e.preventDefault();
+      const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
+      if (!canvas) return;
+      const frame = this.els.frame.getBoundingClientRect();
+      this.add(type, { x: (e.clientX - frame.left) / this.scale - canvas.left, y: (e.clientY - frame.top) / this.scale - canvas.top });
+    });
     window.addEventListener("keydown", (e) => this.onKey(e));
     window.addEventListener("resize", () => this.refresh());
   }
@@ -119,6 +140,9 @@ export class Editor {
   setActive(on: boolean) {
     this.active = on;
     this.els.overlay.classList.toggle("on", on);
+    const hint = document.getElementById("design-mode-hint");
+    if (hint) hint.textContent = on ? "Click an outlined box to edit it. Drag to move." : "Choose Edit boxes to enable visual editing.";
+    document.getElementById("edit-design")?.setAttribute("aria-pressed", String(on));
     this.refresh();
     this.renderPanel();
   }
@@ -129,6 +153,7 @@ export class Editor {
   }
 
   select(id: string | null) {
+    if (id !== this.selected) this.toolboxOpen = id === null;
     this.selected = id;
     this.refresh();
     this.renderPanel();
@@ -530,9 +555,9 @@ export class Editor {
     }, "design");
   }
 
-  add(type: string) {
+  add(type: string, drop?: { x: number; y: number }) {
+    if (!Object.hasOwn(CONTAINER_TYPES, type)) return;
     const start = STARTERS[type] ?? { w: 300, h: 160 };
-    const spec = CONTAINER_TYPES[type];
     const id = uniqueId(type === "music-player" ? "music" : type, allIds(this.store.layout.containers));
     const box: ContainerInstance = { id, type, ...(start.title ? { title: start.title } : {}), ...(start.props ? { props: structuredClone(start.props) } : {}) };
     if (this.free) {
@@ -541,9 +566,10 @@ export class Editor {
       const visibleTop = Math.max(0, -frameTop) / this.scale;
       const canvas = this.doc?.querySelector(".sc-free")?.getBoundingClientRect();
       const top = Math.max(0, Math.round(visibleTop + 40 - (canvas ? canvas.top : 0)));
-      box.placement = { x: 24, y: Math.round(top / GRID) * GRID, w: Math.min(start.w, this.canvasWidth()), h: start.h, z: this.topZ() + 1 };
+      const w = Math.min(start.w, this.canvasWidth());
+      const snap = (n: number) => this.snap ? Math.round(n / GRID) * GRID : Math.round(n);
+      box.placement = { x: drop ? Math.max(0, Math.min(this.canvasWidth() - w, snap(drop.x))) : Math.min(24, this.canvasWidth() - w), y: Math.max(0, snap(drop?.y ?? top)), w, h: start.h, z: this.topZ() + 1 };
     }
-    void spec;
     this.store.update((l) => l.containers.push(box), "design");
     this.select(id);
   }
@@ -609,34 +635,69 @@ export class Editor {
     const layout = this.store.layout;
     const parts: HTMLElement[] = [];
 
-    if (!this.free) {
-      const n = note(
-        layout.canvas?.mode === "grid"
-          ? "Boxes sit on a grid. Drag a box to move it to other cells. Switch to free placement to put boxes anywhere and resize them. Phones still get a single column."
-          : "Boxes are in the classic two-column flow. Drag a box to move it to another column or spot. Switch to free placement to put boxes anywhere and resize them. Phones still get a single column.",
-      );
-      const b = button("Switch to free placement", () => this.convertToFree(), "primary");
-      parts.push(section("Placement", n, b));
+    const picker = document.createElement("label");
+    picker.className = "design-picker";
+    picker.textContent = "Edit a box";
+    const select = document.createElement("select");
+    select.add(new Option("Page / no box selected", ""));
+    eachBox(layout.containers, (box) => select.add(new Option(
+      (box.title || CONTAINER_TYPES[box.type]?.label || box.type) + " (#" + box.id + ")", box.id)));
+    select.value = this.selected ?? "";
+    select.addEventListener("change", () => this.select(select.value || null));
+    picker.append(select);
+    parts.push(picker);
+
+    const toolbox = document.createElement("details");
+    toolbox.className = "design-toolbox";
+    toolbox.open = this.toolboxOpen;
+    const heading = document.createElement("summary");
+    heading.textContent = "Add a box • Toolbox";
+    const grid = document.createElement("div");
+    grid.className = "palette";
+    for (const t of Object.values(CONTAINER_TYPES)) {
+      const b = button(t.label, () => this.add(t.name));
+      b.title = t.description;
+      // Only desktop free placement supports dropping at precise coordinates.
+      b.draggable = this.free && !this.stacked;
+      b.addEventListener("dragstart", (e) => {
+        if (!this.active || !this.free || this.stacked || !e.dataTransfer) { e.preventDefault(); return; }
+        this.paletteDrag = t.name;
+        e.dataTransfer.effectAllowed = "copy";
+        e.dataTransfer.setData("application/x-ourspace-box", t.name);
+      });
+      b.addEventListener("dragend", () => {
+        this.paletteDrag = null;
+        this.els.overlay.classList.remove("palette-drop");
+      });
+      grid.append(b);
     }
+    toolbox.append(heading, note(this.free && !this.stacked
+      ? "Click to add, or drag a box onto the preview."
+      : "Click to add. Drag existing boxes to rearrange them on wider screens."), grid);
+    for (const extra of this.paletteExtras) {
+      const el = extra();
+      if (el) toolbox.append(el);
+    }
+    toolbox.addEventListener("toggle", () => { if (toolbox.isConnected) this.toolboxOpen = toolbox.open; });
+    parts.push(toolbox);
 
     const hit = this.selected ? findBox(layout.containers, this.selected) : null;
     if (hit) parts.push(this.inspector(hit.box, hit.depth));
     else {
-      parts.push(this.pageSettings(layout));
-      const grid = document.createElement("div");
-      grid.className = "palette";
-      for (const t of Object.values(CONTAINER_TYPES)) {
-        const b = button(t.label, () => this.add(t.name));
-        b.title = t.description;
-        grid.append(b);
+      parts.push(note("Select a box above or click its outline in the preview to edit content and styles."));
+      const theme = document.createElement("details");
+      theme.className = "insp-section";
+      theme.open = this.themeOpen;
+      const title = document.createElement("summary");
+      title.textContent = "Page theme & settings";
+      theme.append(title, this.pageSettings(layout));
+      theme.addEventListener("toggle", () => { if (theme.isConnected) this.themeOpen = theme.open; });
+      parts.push(theme);
+      if (!this.free) {
+        parts.push(section("Placement", note("Boxes follow the current layout. Free placement allows precise positioning and resizing on desktop."),
+          button("Switch to free placement", () => this.convertToFree(), "primary")));
       }
-      parts.push(section("Add a box", grid));
-      for (const extra of this.paletteExtras) {
-        const el = extra();
-        if (el) parts.push(el);
-      }
-      parts.push(note("Click a box in the preview to edit it. Drag to move, pull the handles to resize. Hold Alt to turn off snapping. Arrow keys nudge, Delete removes, Ctrl+D duplicates, Ctrl+Z undoes."));
-      if (this.free && this.stacked) parts.push(note("The preview is phone-width, where free layouts stack in one column. Use a wider screen to drag and resize; you can still edit a box's settings here."));
+      if (this.free && this.stacked) parts.push(note("Phone-width previews stack boxes. Use a wider preview to position and resize them."));
     }
     panel.replaceChildren(...parts);
   }

@@ -234,16 +234,33 @@ for (const ta of [cssBox, boxesBox]) {
   });
 }
 
-document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
+const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[role=tab]"));
+for (const tab of tabs) {
+  tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1;
   tab.addEventListener("click", () => {
-    document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((t) => {
+    for (const t of tabs) {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
       $(t.getAttribute("aria-controls")!).hidden = !on;
-    });
+    }
     editor.setActive(tab.id === "tab-design" && !document.body.classList.contains("live"));
-  }),
-);
+  });
+  tab.addEventListener("keydown", (e) => {
+    const i = tabs.indexOf(tab);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
+      e.key === "ArrowRight" ? (i + 1) % tabs.length : e.key === "ArrowLeft" ? (i + tabs.length - 1) % tabs.length : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    tabs[next].click();
+    tabs[next].focus();
+  });
+}
+$("edit-design").addEventListener("click", () => {
+  if (document.body.classList.contains("live")) setLive(false);
+  $("tab-design").click();
+  $("tab-design").focus();
+});
 
 // Preview: hide the editor and show the profile full-width at actual size, like a visitor sees it.
 const liveBtn = $<HTMLButtonElement>("live");
@@ -293,11 +310,11 @@ function showCheck(report: CheckReport, open: (l: Layout) => void) {
       presetSel.value = "";
       // Only interrupt when the saved session came from a different version.
       if (report.lines.some((l) => l.level === "info")) showCheck({ ...report, headline: `Restored your last session. ${report.headline}` }, () => {});
-      editor.setActive(true);
+      editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
       return;
     }
   }
   presetSel.value = "free";
   store.reset(withName(structuredClone(PRESETS.free.layout), data.user.name), "init");
-  editor.setActive(true);
+  editor.setActive($("tab-design").getAttribute("aria-selected") === "true" && !document.body.classList.contains("live"));
 })();

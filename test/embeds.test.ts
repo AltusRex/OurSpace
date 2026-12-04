@@ -56,6 +56,21 @@ describe("embed links", () => {
     expect(sp.html).toMatch(/<iframe[^>]*open\.spotify\.com[^>]*referrerpolicy="no-referrer"/);
   });
 
+  it("one click opens the player and starts it: the gate stays closed, the frame gets the autoplay flag", async () => {
+    const yt = await embed({ provider: "youtube", id: "dQw4w9WgXcQ" });
+    expect(yt.html).toContain('<details class="embed-gate"><summary');
+    expect(yt.html).not.toMatch(/<details[^>]*\sopen/);
+    expect(yt.html).toMatch(/<iframe[^>]*src="https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1"[^>]*loading="lazy"/);
+    expect(yt.html).toMatch(/<iframe[^>]*allow="[^"]*autoplay/);
+    const list = await embed({ provider: "youtube", kind: "playlist", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" });
+    expect(list.html).toContain("videoseries?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI&amp;autoplay=1");
+    const sc = await embed({ provider: "soundcloud", kind: "track", id: "1234567" });
+    expect(sc.html).toContain("tracks/1234567&amp;auto_play=true");
+    // Spotify and Bandcamp have no autoplay flag; their URLs are untouched.
+    const sp = await embed({ provider: "spotify", kind: "track", id: "4uLU6hMCjMI75M1A2tKUQC" });
+    expect(sp.html).toContain('src="https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC"');
+  });
+
   it("bare ids still work, per kind", async () => {
     expect((await embed({ provider: "youtube", kind: "playlist", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" })).src).toContain("videoseries?list=PL");
     expect((await embed({ provider: "soundcloud", kind: "playlist", id: "1234567" })).src).toContain("api.soundcloud.com/playlists/1234567");

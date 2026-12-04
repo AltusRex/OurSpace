@@ -131,6 +131,11 @@ th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-a
 .profile-bar{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:8px}
 .profile-bar h1{margin:0;font-size:20px}
 .profile-frame{display:block;width:100%;height:calc(100vh - 150px);min-height:480px;border:1px solid var(--line);background:#fff}
+body.profile-view{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+body.profile-view main{flex:1;min-height:0;max-width:none;margin:0;padding:0;display:flex;flex-direction:column}
+body.profile-view .profile-bar{margin:0;padding:6px max(16px,calc((100% - 928px) / 2));border-bottom:1px solid var(--line)}
+body.profile-view .profile-bar h1{font-size:18px}
+body.profile-view .profile-frame{flex:1;height:auto;min-height:0;border:0}
 details summary{cursor:pointer;font-weight:bold}
 form.inline{display:inline;margin:0}
 .bar .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#fff;font-size:12px;line-height:18px;text-align:center}

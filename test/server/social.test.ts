@@ -45,13 +45,19 @@ describe("anti-hustle filter", () => {
 });
 
 describe("profile comments", () => {
-  it("posts a comment that shows under the profile and inside the profile's comment box", async () => {
+  it("posts a comment that shows on the comments page and inside the profile's comment box", async () => {
     const res = await comment(pal, "writer", "thanks for the add! <script>alert(1)</script>");
     expect(res.status).toBe(303);
-    expect(res.headers.get("Location")).toBe("/u/writer#comments");
+    expect(res.headers.get("Location")).toBe("/u/writer/comments");
+    const list = await (await call(env, "GET", "/u/writer/comments", { cookie: writer })).text();
+    expect(list).toContain("thanks for the add! &#60;script&#62;");
+    expect(list).not.toContain("<script>alert");
+    expect(list).toContain('href="/u/writer"');
+    // The profile page is just the profile: no second comments pane under it.
     const page = await (await call(env, "GET", "/u/writer", { cookie: writer })).text();
-    expect(page).toContain("thanks for the add! &#60;script&#62;");
-    expect(page).not.toContain("<script>alert");
+    expect(page).not.toContain("thanks for the add");
+    expect(page).toContain('<body class="profile-view">');
+    expect(page).toContain('href="/u/writer/comments"');
     await saveLayout(env, writer, { version: 1, containers: [{ id: "wall", type: "comments" }] });
     const src = /<iframe class="profile-frame" src="([^"]+)"/.exec(page)![1].replace(/&#38;/g, "&");
     const doc = await (await fetchContent(env, src)).text();

@@ -98,7 +98,7 @@ export async function deleteComment(ctx: Ctx, me: SessionUser, ownerName: string
   if (owner && Number.isInteger(id)) {
     await ctx.db.prepare("DELETE FROM comments WHERE id = ? AND profile_id = ? AND (author_id = ? OR profile_id = ?)").bind(id, owner.id, me.id, me.id).run();
   }
-  return redirect(`/u/${ownerName.toLowerCase()}#comments`);
+  return redirect(`/u/${ownerName.toLowerCase()}/comments`);
 }
 
 /* ---------------------------------------------------------------- messages */

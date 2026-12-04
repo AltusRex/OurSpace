@@ -105,6 +105,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/settings") return requireUser(ctx, (u) => page(views.settingsPage(u, base32Encode(newTotpSecret()))));
     if (path === "/admin") return requireAdmin(ctx, (u) => adminView(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
+    if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
     if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u, new URL(env.CONTENT_ORIGIN).origin), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
     if (path === "/api/profile") return ctx.user ? profileGet(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
@@ -421,7 +422,7 @@ async function revokeInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
 
 /* ---------------------------------------------------------------- profiles */
 
-async function profileView(ctx: Ctx, u: SessionUser, rawName: string, commentError?: { error: string; draft: string }): Promise<Response> {
+async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<Response> {
   const name = rawName.toLowerCase();
   if (name !== rawName) return redirect(`/u/${name}`);
   const owner = await ctx.db
@@ -439,17 +440,23 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string, commentErr
     hasScript = typeof compiled.script === "string" && compiled.script.length > 0;
   } catch {}
   const scripted = hasScript && (await loadSettings(ctx.db)).scriptingEnabled;
-  const [rel, list] = await Promise.all([friends.relation(ctx.db, u.id, owner.id), social.loadComments(ctx.db, owner.id)]);
-  const below = social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft);
-  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }, scripted), friends.friendButton(rel, owner), below, scripted), commentError ? 400 : 200);
+  const rel = await friends.relation(ctx.db, u.id, owner.id);
+  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }, scripted), friends.friendButton(rel, owner), scripted));
+}
+
+async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError?: { error: string; draft: string }): Promise<Response> {
+  const owner = await friends.findUser(ctx.db, name);
+  if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const list = await social.loadComments(ctx.db, owner.id);
+  return page(views.commentsPage(u, owner, social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft)), commentError ? 400 : 200);
 }
 
 async function commentPost(ctx: Ctx, u: SessionUser, name: string): Promise<Response> {
   const owner = await friends.findUser(ctx.db, name);
   if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
   const result = await social.postComment(ctx, u, owner);
-  if (!result.ok) return profileView(ctx, u, owner.username, result);
-  return redirect(`/u/${owner.username}#comments`);
+  if (!result.ok) return commentsView(ctx, u, owner.username, result);
+  return redirect(`/u/${owner.username}/comments`);
 }
 
 /* ---------------------------------------------------------------- profile editing API */

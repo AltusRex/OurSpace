@@ -9,7 +9,7 @@ import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { signFrame } from "../shared/frame.js";
 import { html, type Html } from "../shared/html.js";
 import { clearSessionCookie, clientIp, editorCsp, isSameOrigin, readForm, redirect, siteSecurityHeaders } from "../shared/http.js";
-import { EMBED_PROVIDERS, profileSandbox } from "../../src/index.js";
+import { EMBED_PROVIDERS, layoutHasScript, profileSandbox } from "../../src/index.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import * as friends from "./friends.js";
 import * as social from "./social.js";
@@ -28,6 +28,7 @@ import { canScript, loadSettings, saveSettings, SETTINGS } from "../shared/setti
 import * as scores from "./scores.js";
 import * as safety from "./safety.js";
 import * as bulletins from "./bulletins.js";
+import * as savedBoxes from "./boxes.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
@@ -99,6 +100,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete|\/approve)?$/.exec(path);
   const blockPath = /^\/u\/([A-Za-z0-9_]{3,20})\/(block|unblock)$/.exec(path);
   const scorePost = /^\/u\/([a-z0-9_]{3,20})\/scores$/.exec(path);
+  const boxDelete = /^\/api\/boxes\/(\d{1,12})\/delete$/.exec(path);
 
   if (method === "GET") {
     if (path === "/") return homeView(ctx);
@@ -112,6 +114,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
     if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u, new URL(env.CONTENT_ORIGIN).origin), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
     if (path === "/api/profile") return ctx.user ? profileGet(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/api/boxes") return ctx.user ? savedBoxes.list(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
     if (addFriend) return requireUser(ctx, (u) => friends.addFriendPage(ctx, u, addFriend[1]));
     if (friendsOf) return requireUser(ctx, (u) => friends.friendsOfPage(ctx, u, friendsOf[1]));
@@ -129,6 +132,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/settings/autoplay") return requireUser(ctx, (u) => changeAutoplay(ctx, u));
     if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
     if (path === "/api/profile") return ctx.user ? profilePost(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/api/boxes") return ctx.user ? savedBoxes.save(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (boxDelete) return ctx.user ? savedBoxes.remove(ctx, ctx.user, boxDelete[1]) : json({ error: "Sign in first." }, 401);
     if (addFriend) return requireUser(ctx, (u) => friends.addFriend(ctx, u, addFriend[1]));
     if (convo) return requireUser(ctx, (u) => social.sendMessage(ctx, u, convo[1]));
     if (comments)
@@ -515,9 +520,9 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   let frameOrigins: string[] = [];
   let hasScript = false;
   try {
-    const compiled = owner.compiled_json ? (JSON.parse(owner.compiled_json) as { frameOrigins?: string[]; script?: string }) : {};
+    const compiled = owner.compiled_json ? (JSON.parse(owner.compiled_json) as { frameOrigins?: string[]; script?: string; boxScripts?: unknown[] }) : {};
     frameOrigins = compiled.frameOrigins ?? [];
-    hasScript = typeof compiled.script === "string" && compiled.script.length > 0;
+    hasScript = (typeof compiled.script === "string" && compiled.script.length > 0) || (Array.isArray(compiled.boxScripts) && compiled.boxScripts.length > 0);
   } catch {}
   const scripted = hasScript && (await loadSettings(ctx.db)).scriptingEnabled;
   const rel = await friends.relation(ctx.db, u.id, owner.id);
@@ -566,8 +571,8 @@ async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {
     return json({ ok: false, error: "That wasn't valid JSON." }, 400);
   }
   const settings = await loadSettings(ctx.db);
-  const script = (body as { layout?: { layout?: { script?: unknown }; script?: unknown } } | null)?.layout;
-  const hasScript = [script?.script, script?.layout?.script].some((s) => typeof s === "string" && s.trim() !== "");
+  const sent = (body as { layout?: { layout?: unknown } } | null)?.layout;
+  const hasScript = layoutHasScript(sent) || layoutHasScript(sent?.layout);
   if (hasScript && !(await canScript(ctx.db, u, settings))) {
     return json({ ok: false, error: `Profile scripts unlock once you have ${settings.scriptUnlockFriends} friends. Remove the script to save the rest of your layout.` }, 403);
   }
@@ -575,7 +580,7 @@ async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {
     { db: ctx.db, keys: await ctx.keys(), contentOrigin: ctx.env.CONTENT_ORIGIN, fetch: ctx.env.FETCH ?? ((url, init) => fetch(url, init)), now: ctx.now },
     u.id,
     body,
-    { maxScriptBytes: settings.scriptLimits.maxBytes },
+    { maxScriptBytes: settings.scriptLimits.maxBytes, maxScripts: settings.scriptLimits.maxScripts },
   );
   ctx.track(result.ok ? "profile-saved" : "profile-rejected");
   if (!result.ok) return json({ ok: false, error: result.error }, result.status);

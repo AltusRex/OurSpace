@@ -391,7 +391,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
             <li><code>b:on("click" | "hover" | "leave", function(b) ... end)</code>, <code>on_key(function(key) ... end)</code>, <code>mouse()</code>, <code>page_size()</code></li>
             <li><code>after(seconds, fn)</code>, <code>every(seconds, fn)</code>, <code>cancel(id)</code>, <code>random(a, b)</code>, <code>now()</code>, <code>print(...)</code></li>
             <li><code>scores.submit(n)</code> sends a score to your High scores box; <code>scores.on_update(fn)</code>, <code>scores.top()</code></li>
-            <li>Start the script with <code>--@interactable</code> to make visitors press Play first.</li>
+            <li>Start the script with <code>--@interactable</code> to make visitors press Play first. Add a box name, like <code>--@interactable game</code>, to put the Play button on that box.</li>
           </ul>
           <p>Scripts can't reach the internet, other pages or anyone's account, and one that runs too long is paused.</p>
         </details>

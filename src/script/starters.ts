@@ -18,21 +18,58 @@ export const SCRIPT_STARTERS: Record<string, ScriptStarter> = {
     label: "Catch the Star (game)",
     description: "Visitors press Play, then click a jumping star as many times as they can in 20 seconds. Scores go to a High scores box.",
     boxes: [
-      { id: "game", type: "box", title: "Catch the Star!", props: { html: "<p>Press Play, then click the star to start.</p>" }, placement: { x: 24, y: 24, w: 420, h: 300, z: 1 } },
-      { id: "star", type: "box", props: { html: "<p>★</p>" }, style: { ...plain, "font-size": "44px", "text-align": "center", color: "#f60" }, placement: { x: 200, y: 140, w: 64, h: 64, z: 5 } },
-      { id: "score-label", type: "box", props: { html: "<p>Score: 0</p>" }, style: { "font-weight": "bold" }, placement: { x: 24, y: 336, w: 420, h: 40, z: 1 } },
-      { id: "scores", type: "high-scores", props: { count: 10 }, placement: { x: 468, y: 24, w: 300, h: 300, z: 1 } },
+      {
+        // One box holds the whole game, so it works in any layout: the star only ever jumps
+        // around inside it.
+        id: "game",
+        type: "group",
+        title: "Catch the Star!",
+        props: { direction: "column", gap: 0 },
+        style: { "min-height": "300px" },
+        placement: { x: 24, y: 24, w: 420, h: 320, z: 1 },
+        children: [
+          {
+            id: "score-label",
+            type: "box",
+            props: { html: "<p>Press Play, then click the star as many times as you can in 20 seconds!</p>" },
+            style: { ...plain, "font-weight": "bold", "text-align": "center" },
+          },
+          {
+            id: "star",
+            type: "box",
+            // Bare text, not a paragraph: paragraph margins would push the star out of its box.
+            props: { html: "★" },
+            style: {
+              ...plain,
+              "box-shadow": "none",
+              width: "48px",
+              height: "48px",
+              padding: "0",
+              margin: "8px auto 0",
+              "font-size": "40px",
+              "line-height": "48px",
+              "text-align": "center",
+              color: "#f60",
+              cursor: "pointer",
+              "user-select": "none",
+            },
+          },
+        ],
+      },
+      { id: "scores", type: "high-scores", props: { count: 10 }, placement: { x: 468, y: 24, w: 300, h: 320, z: 1 } },
     ],
-    script: `--@interactable
+    script: `--@interactable game
 -- Catch the Star: click the star as many times as you can in 20 seconds.
--- The --@interactable line above makes visitors press Play first.
+-- "--@interactable game" puts a Play button on the game box, so the game
+-- only starts when a visitor wants to play.
 
 local star, label = box("star"), box("score-label")
-local gx, gy, gw, gh = box("game"):bounds()   -- where the game box is
 local score, playing = 0, false
 
+-- Jump to a random spot inside the game box.
 local function jump()
-  star:move_to(gx + random(10, gw - 74), gy + random(30, gh - 74), { time = 0.15, ease = "bounce" })
+  local gx, gy, gw, gh = box("game"):bounds()
+  star:move_to(gx + random(8, gw - 56), gy + random(70, gh - 56), { time = 0.15, ease = "bounce" })
 end
 
 star:on("click", function()
@@ -40,7 +77,7 @@ star:on("click", function()
     playing, score = true, 0
     after(20, function()
       playing = false
-      label:set_text("Time! Final score: " .. score)
+      label:set_text("Time! You caught the star " .. score .. " times. Click it to play again.")
       scores.submit(score)   -- goes to the High scores box
     end)
   end
@@ -50,7 +87,7 @@ star:on("click", function()
 end)
 
 every(1.2, function() if playing then jump() end end)
-label:set_text("Click the star to start!")
+label:set_text("Click the star to start! You have 20 seconds.")
 `,
   },
 

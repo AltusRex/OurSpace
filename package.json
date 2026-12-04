@@ -8,15 +8,16 @@
     "test": "vitest run",
     "typecheck": "tsc -p . --noEmit && tsc -p tsconfig.server.json",
     "playground": "node scripts/build-playground.mjs",
-    "check": "npm run typecheck && npm test && npm run playground && npm run build:editor && npm run build:runtime",
+    "check": "npm run typecheck && npm test && npm run playground && npm run build:editor && npm run build:runtime && npm run notices -- --check",
     "prepare": "node scripts/install-hooks.mjs",
     "dev:db": "npx --yes wrangler@4.171.0 d1 migrations apply ourspace --local -c server/site/wrangler.toml --persist-to .wrangler/state",
     "dev:site": "npx --yes wrangler@4.171.0 dev -c server/site/wrangler.toml --port 8787 --persist-to .wrangler/state",
     "dev:content": "npx --yes wrangler@4.171.0 dev -c server/content/wrangler.toml --port 8788 --inspector-port 9230 --persist-to .wrangler/state",
     "build:editor": "node scripts/build-editor.mjs",
-    "build:runtime": "node scripts/build-runtime.mjs"
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "notices": "node scripts/third-party-notices.mjs"
   },
-  "license": "UNLICENSED",
+  "license": "PolyForm-Shield-1.0.0",
   "dependencies": {
     "css-tree": "^3.2.1",
     "fengari": "^0.1.5",

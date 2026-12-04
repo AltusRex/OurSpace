@@ -54,6 +54,7 @@ The built playground is committed on purpose and must be rebuilt before every co
 | `migrations/` | The D1 database schema |
 | `docs/DESIGN.md` | How it works, the security model, and what comes next |
 | `docs/DEPLOY.md` | Setting up Cloudflare, deploying, and running the testbed locally |
+| `docs/PRIVACY.md`, `docs/TERMS.md` | The site's Privacy Policy and Terms of Service (served at `/privacy` and `/terms`) |
 
 ## Usage
 
@@ -72,3 +73,15 @@ const compiled = await compileLayout(layoutFromEditor, {
 const html = renderProfileDocument(compiled, profileData, { mediaOrigin, viewer: { allowAutoplay } });
 const headers = profileHeaders(compiled, mediaOrigin, "https://ourspace.example");
 ```
+
+## License
+
+OurSpace is **source-available**: the code is public so you can read it, learn from it and help
+improve it, under the [PolyForm Shield License 1.0.0](LICENSE.md). You may not use it to run a
+competing site or product, such as your own copy of OurSpace, even for free. The OurSpace and
+SpaceCSS names aren't licensed. Contributions are welcome under the terms in
+[CONTRIBUTING.md](CONTRIBUTING.md#license-and-contributions). Bundled open-source packages keep
+their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The site's [Privacy Policy](docs/PRIVACY.md) and [Terms of Service](docs/TERMS.md) live in
+`docs/` and are served at `/privacy` and `/terms`.

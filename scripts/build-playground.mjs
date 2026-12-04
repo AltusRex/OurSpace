@@ -1,5 +1,6 @@
 // Bundles the compiler + playground UI into one self-contained HTML file.
 import { build } from "esbuild";
+import { LICENSE_BANNER } from "./license-banner.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const empty = { name: "empty-node-builtins", setup(b) {
@@ -16,6 +17,7 @@ const out = await build({
   target: "es2022",
   minify: true,
   legalComments: "none",
+  banner: { js: LICENSE_BANNER },
   define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
   plugins: [empty],
   logLevel: "warning",

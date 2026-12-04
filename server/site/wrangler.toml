@@ -29,3 +29,10 @@ migrations_dir = "../../migrations"
 CONTENT_ORIGIN = "http://localhost:8788"
 
 # Secrets (wrangler secret put, or .dev.vars locally): AUTH_SECRET, optional BOOTSTRAP_INVITE.
+
+# docs/PRIVACY.md, docs/TERMS.md and THIRD_PARTY_NOTICES.md are bundled as text and served at
+# /privacy, /terms and /licenses (server/site/legal.ts).
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true

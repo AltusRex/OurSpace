@@ -4,6 +4,7 @@
  * account; the playground keeps them in this browser.
  */
 import type { ContainerInstance } from "../src/model.js";
+import { READY_BOXES } from "../src/script/ready-boxes.js";
 import { button, note, section, type Editor } from "./editor.js";
 import { findBox, type Store } from "./store.js";
 
@@ -106,6 +107,18 @@ export function setupMyBoxes(store: Store, editor: Editor, lib: BoxLibrary) {
       await refresh();
     });
     return section("My boxes", note("Keep a copy of this box, with its style, the boxes inside it and its script, to add again later."), save, ...(message && savedFrom === b.id ? [note(message)] : []));
+  });
+
+  // Ready-made boxes with scripts, to use as they are or to learn from.
+  editor.paletteExtras.push(() => {
+    const grid = document.createElement("div");
+    grid.className = "palette";
+    for (const r of Object.values(READY_BOXES)) {
+      const b = button(r.label, () => editor.insert(r.box));
+      b.title = r.description;
+      grid.append(b);
+    }
+    return section("Ready-made boxes", grid, note("Each comes with its own script. Add one, then open its script from the box's settings to see how it works."));
   });
 
   editor.paletteExtras.push(() => {

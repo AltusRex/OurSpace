@@ -156,10 +156,12 @@ export function setupScriptTab(store: Store, editor: Editor | null, opts: Script
       const s = SCRIPT_STARTERS[key];
       if (!s) return;
       const replaced = starterReplaces(store.layout, key);
-      const existing = findBox(store.layout.containers, s.scriptBox)?.box.script?.trim() && !replaced.includes(s.scriptBox);
+      const existing = s.scriptBox
+        ? findBox(store.layout.containers, s.scriptBox)?.box.script?.trim() && !replaced.includes(s.scriptBox)
+        : store.layout.script?.trim();
       const asks = [
         replaced.length ? `replaces your ${replaced.map((id) => `"${id}"`).join(", ")} box${replaced.length === 1 ? "" : "es"}` : "",
-        existing ? `replaces the script on your "${s.scriptBox}" box` : "",
+        existing ? (s.scriptBox ? `replaces the script on your "${s.scriptBox}" box` : "replaces your whole-profile script") : "",
       ].filter(Boolean);
       if (asks.length && !confirm(`Add "${s.label}"? This ${asks.join(" and ")}. You can undo it.`)) return;
       store.set(withStarter(store.layout, key), "file");
@@ -218,7 +220,10 @@ export function withStarter(layout: Layout, key: string): Layout {
     else if (copy.placement && "y" in copy.placement) copy.placement.y += shift;
     next.containers.push(copy);
   }
-  const host = findBox(next.containers, s.scriptBox);
-  if (host) host.box.script = s.script;
+  if (!s.scriptBox) next.script = s.script;
+  else {
+    const host = findBox(next.containers, s.scriptBox);
+    if (host) host.box.script = s.script;
+  }
   return next;
 }

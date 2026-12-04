@@ -8,6 +8,7 @@
 import { allowFlash, EASE_CSS, isFlash, safeStyle } from "./commands.js";
 import type { BoxBounds, Command } from "./engine.js";
 import { isInteractable, normalizeLimits, playBox } from "./limits.js";
+import { isSoundName, MAX_NOTE, playEffect, playNote, WAVES } from "./sound.js";
 
 declare const WORKER_SOURCE: string;
 
@@ -122,7 +123,67 @@ declare const WORKER_SOURCE: string;
     });
   }
 
+  // Sound: nothing plays until the visitor has clicked or pressed a key in the profile, and they
+  // can mute it. Every sound is made here from the built-in list; scripts only name them.
+  let heard = false;
+  let muted = false;
+  let audio: { ctx: AudioContext; out: GainNode } | null = null;
+  let soundWindow = 0;
+  let soundsThisSecond = 0;
+  const wake = () => (heard = true);
+  document.addEventListener("pointerdown", wake, true);
+  document.addEventListener("keydown", wake, true);
+
+  function muteButton() {
+    if (document.getElementById("sc-sound-mute")) return;
+    const b = document.createElement("button");
+    b.id = "sc-sound-mute";
+    b.type = "button";
+    const label = () => {
+      b.textContent = muted ? "\u{1F507} Sound off" : "\u{1F50A} Sound on";
+      b.setAttribute("aria-pressed", String(muted));
+    };
+    label();
+    b.title = "Mute or unmute this profile's sounds";
+    b.style.cssText = "position:fixed;right:8px;bottom:8px;z-index:2147483647;font:12px Verdana,sans-serif;padding:3px 8px;background:#fff;color:#000;border:1px solid #888;border-radius:4px;cursor:pointer;opacity:.85";
+    b.addEventListener("click", () => {
+      muted = !muted;
+      label();
+      if (muted) audio?.ctx.suspend().catch(() => {});
+      else audio?.ctx.resume().catch(() => {});
+    });
+    document.body.appendChild(b);
+  }
+
+  function sound(cmd: Extract<Command, { op: "sound" | "note" }>) {
+    if (!heard || muted || limits.soundsPerSecond <= 0) return;
+    const now = performance.now();
+    if (now - soundWindow >= 1000) {
+      soundWindow = now;
+      soundsThisSecond = 0;
+    }
+    if (++soundsThisSecond > limits.soundsPerSecond) return;
+    try {
+      if (!audio) {
+        const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AC) return;
+        const ctx = new AC();
+        const out = ctx.createGain();
+        out.gain.value = 1;
+        out.connect(ctx.destination);
+        audio = { ctx, out };
+      }
+      if (audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
+      const volume = Math.max(0, Math.min(1, Number(cmd.volume) || 0));
+      if (cmd.op === "sound" && isSoundName(cmd.name)) playEffect(audio.ctx, audio.out, cmd.name, volume, Math.max(-12, Math.min(12, Number(cmd.pitch) || 0)));
+      else if (cmd.op === "note" && Number.isFinite(cmd.freq) && cmd.freq >= 40 && cmd.freq <= 4000)
+        playNote(audio.ctx, audio.out, cmd.freq, Math.min(MAX_NOTE, Number(cmd.time) || 0.3), volume, WAVES.includes(cmd.wave) ? cmd.wave : "sine");
+      muteButton();
+    } catch {}
+  }
+
   function apply(cmd: Command) {
+    if (cmd.op === "sound" || cmd.op === "note") return sound(cmd);
     if (cmd.op === "log") {
       console.log("[profile script]", cmd.text);
       return;

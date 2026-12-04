@@ -85,9 +85,11 @@ star:on("click", function()
       playing = false
       label:set_text("Time! You caught the star " .. score .. " times. Click it to play again.")
       scores.submit(score)   -- goes to the High scores box
+      sound.play("win")
     end)
   end
   score = score + 1
+  sound.play("coin")     -- sounds play once the visitor has clicked in the profile
   label:set_text("Score: " .. score)
   jump()
 end)

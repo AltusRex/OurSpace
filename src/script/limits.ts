@@ -24,6 +24,8 @@ export interface ScriptLimits {
   maxText: number;
   /** Seconds between high-score submissions from one visit. */
   scoreInterval: number;
+  /** Sounds and notes the whole profile may start per second. 0 turns script sound off. */
+  soundsPerSecond: number;
 }
 
 export const DEFAULT_SCRIPT_LIMITS: ScriptLimits = {
@@ -37,6 +39,7 @@ export const DEFAULT_SCRIPT_LIMITS: ScriptLimits = {
   flashesPerSecond: 3,
   maxText: 500,
   scoreInterval: 2,
+  soundsPerSecond: 8,
 };
 
 /** Clamps untrusted limit values (from settings or the page) into ranges that stay safe. */
@@ -56,6 +59,7 @@ export function normalizeLimits(raw: Partial<Record<keyof ScriptLimits, unknown>
   clamp("flashesPerSecond", 1, 10);
   clamp("maxText", 10, 5000);
   clamp("scoreInterval", 0.5, 600);
+  clamp("soundsPerSecond", 0, 30);
   return out;
 }
 

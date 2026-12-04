@@ -3,6 +3,7 @@
  * validates it, sanitizes every piece, resolves every URL through the hooks, and returns a
  * CompiledProfile that is safe to store and render many times.
  */
+import { effectCss, normalizeBoxEffects, normalizePageEffects, type PageEffects } from "./effects.js";
 import { containerType, CONTAINER_TYPE_NAMES, EXTRA_HTML_KEY, EMBED_PROVIDERS, parseEmbedLink, type PropSpec } from "./containers.js";
 import { compileDeclarations, compileStylesheet, DEFAULT_LIMITS, ID_PREFIX, ROOT_CLASS, type CssEnv, type CssLimits } from "./css.js";
 import { Diagnostics, type Diagnostic } from "./diagnostics.js";
@@ -49,6 +50,8 @@ export interface CompiledProfile {
   interactable?: boolean;
   /** Scripts attached to boxes, in page order. Each sees its box as `self`. Same rules as `script`. */
   boxScripts?: BoxScript[];
+  /** Page effects (weather), already checked against the platform's list. */
+  effects?: PageEffects;
   diagnostics: Diagnostic[];
 }
 
@@ -184,7 +187,14 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
     // Tilt, in any layout mode. The CSS rotate property (not transform) so a script's moves
     // and spins add to it instead of replacing it.
     const rot = clampInt(c.rotate ?? (canvas.mode === "free" && !parentIsGroup ? (c.placement as any)?.rotate : 0) ?? 0, -180, 180, 0);
-    if (rot) cssParts.push(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}{rotate:${rot}deg}`);
+    if (rot) cssParts.push(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}{rotate:${rot}deg}`, `.${ROOT_CLASS} #${ID_PREFIX}${c.id}{--sc-tilt:${rot}deg}`);
+
+    // No-code effects: only known names survive, and the CSS comes from the platform's tables.
+    if (c.effects !== undefined) {
+      const fx = normalizeBoxEffects(c.effects);
+      if (fx) cssParts.push(effectCss(`.${ROOT_CLASS} #${ID_PREFIX}${c.id}`, fx));
+      else if (c.effects && typeof c.effects === "object" && Object.keys(c.effects).length) d.warn(label, "That effect isn't one OurSpace knows; it was skipped.");
+    }
 
     // Placement.
     let column: CompiledContainer["column"];
@@ -278,6 +288,8 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
     return src;
   };
   const script = take(layout.script, "the profile script");
+  const pageEffects = normalizePageEffects(layout.effects);
+  if (layout.effects && !pageEffects && Object.keys(layout.effects).length) d.warn("effects", "That page effect isn't one OurSpace knows; it was skipped.");
   const boxScripts: BoxScript[] = [];
   for (const b of rawBoxScripts) {
     const src = take(b.script, `the script on box "${b.box}"`);
@@ -294,6 +306,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       frameOrigins: [...frameOrigins].sort(),
       ...(script ? { script, interactable: isInteractable(script) } : {}),
       ...(boxScripts.length ? { boxScripts } : {}),
+      ...(pageEffects ? { effects: pageEffects } : {}),
       diagnostics: d.items,
     },
   };
@@ -415,6 +428,7 @@ function validateShape(input: unknown, d: Diagnostics): Layout {
     containers: Array.isArray(l.containers) ? l.containers : [],
     css: typeof l.css === "string" ? l.css : "",
     script: typeof l.script === "string" ? l.script : "",
+    effects: l.effects && typeof l.effects === "object" && !Array.isArray(l.effects) ? l.effects : undefined,
   };
 }
 

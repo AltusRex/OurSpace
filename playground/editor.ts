@@ -12,6 +12,7 @@ import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store 
 import { htmlFields } from "./html-tab.js";
 import { htmlTree, previewNodePath, previewElement } from "./html-tree.js";
 import { UPLOAD_LABELS } from "./samples.js";
+import { ENTER_EFFECTS, HOVER_EFFECTS, IDLE_EFFECTS, WEATHER, type BoxEffects, type PageEffects } from "../src/effects.js";
 import { readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, type VisualTarget } from "./css-bridge.js";
 import { applyClassicOrder, canNest, classicSlot, columnOf, moveIntoGroup, moveToPage, setClassicColumn, setSplit, SPLIT_DEFAULT, SPLIT_MAX, SPLIT_MIN, toSections, type ArrangeItem, type ClassicColumn } from "./arrange.js";
 
@@ -190,6 +191,22 @@ export class Editor {
     this.renderPanel();
   }
 
+  /**
+   * Effects hold still while you edit, so boxes stay where the handles say and entrances don't
+   * replay on every change. They play in Preview, as visitors see them.
+   */
+  private pauseEffects() {
+    const doc = this.doc;
+    if (!doc?.head) return;
+    let style = doc.getElementById("ed-fx-pause");
+    if (this.active && !style) {
+      style = doc.createElement("style");
+      style.id = "ed-fx-pause";
+      style.textContent = ".sc-root .sc-box{animation:none!important}.sc-weather{display:none!important}";
+      doc.head.append(style);
+    } else if (!this.active && style) style.remove();
+  }
+
   /** Called after every render of the profile. */
   attachFrame() {
     this.refresh();
@@ -214,6 +231,7 @@ export class Editor {
   refresh() {
     const ov = this.els.overlay;
     ov.replaceChildren();
+    this.pauseEffects();
     if (!this.active) return;
     const doc = this.doc;
     if (!doc) return;
@@ -1120,7 +1138,64 @@ export class Editor {
         note("40% is the classic 2:3 split. You can also drag the line between the columns."),
       );
     }
+    rows.push(...this.pageEffectRows(layout));
     return section("Page", ...rows);
+  }
+
+  /** No-code effects for one box: pick from lists, no script or CSS needed. */
+  private effectsSection(box: ContainerInstance): HTMLElement {
+    const id = box.id;
+    const fx: BoxEffects = box.effects ?? {};
+    const options = (table: Record<string, { label: string }>): [string, string][] => [["", "None"], ...Object.entries(table).map(([k, v]) => [k, v.label] as [string, string])];
+    const set = (key: keyof BoxEffects, v: string) =>
+      this.store.update((l) => {
+        const h = findBox(l.containers, id);
+        if (!h) return;
+        const next: Record<string, string> = { ...(h.box.effects ?? {}) };
+        if (v && !(key === "speed" && v === "normal")) next[key] = v;
+        else delete next[key];
+        if (Object.keys(next).some((k) => k !== "speed")) h.box.effects = next as BoxEffects;
+        else delete h.box.effects;
+      }, "inspector", `${id}:fx-${key}`);
+    return section(
+      "Effects",
+      selectField("All the time", fx.idle ?? "", options(IDLE_EFFECTS), (v) => set("idle", v)),
+      selectField("When the mouse is over it", fx.hover ?? "", options(HOVER_EFFECTS), (v) => set("hover", v)),
+      selectField("When the profile opens", fx.enter ?? "", options(ENTER_EFFECTS), (v) => set("enter", v)),
+      selectField("Speed", fx.speed ?? "normal", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]], (v) => set("speed", v)),
+      note("No code needed. Effects hold still while you edit; press Preview to watch them. Visitors who turned on reduced motion in their system settings see the box still."),
+    );
+  }
+
+  /** Page-wide effects such as falling snow. */
+  private pageEffectRows(layout: Layout): HTMLElement[] {
+    const fx: PageEffects = layout.effects ?? {};
+    const set = (patch: Partial<PageEffects>) =>
+      this.store.update((l) => {
+        const next: PageEffects = { ...(l.effects ?? {}), ...patch };
+        if (!next.weather) delete l.effects;
+        else {
+          if (next.amount === "some") delete next.amount;
+          if (!next.color) delete next.color;
+          l.effects = next;
+        }
+      }, "inspector", "page-fx");
+    // Picking or clearing an effect shows or hides its extra settings.
+    const pick = (v: string) => {
+      set({ weather: v || undefined });
+      if (!!v !== !!fx.weather) this.renderPanel();
+    };
+    const rows: HTMLElement[] = [
+      selectField("Page effect", fx.weather ?? "", [["", "None"], ...Object.entries(WEATHER).map(([k, v]) => [k, v.label] as [string, string])], pick),
+    ];
+    if (fx.weather) {
+      rows.push(
+        selectField("How many", fx.amount ?? "some", [["few", "A few"], ["some", "Some"], ["lots", "Lots"]], (v) => set({ amount: v as PageEffects["amount"] })),
+        colorField("Effect colour", fx.color, WEATHER[fx.weather]?.color || null, (v) => set({ color: v ?? undefined })),
+      );
+    }
+    rows.push(note("Drifts over your whole profile without getting in the way of clicks. Press Preview to watch it."));
+    return rows;
   }
 
   private inspector(box: ContainerInstance, depth: number): HTMLElement {
@@ -1199,6 +1274,7 @@ export class Editor {
     turnRow.append(turn, straight);
     titleRows.push(turnRow, note("Or drag the round handle above the box. Shift turns in 15° steps; [ and ] turn it a degree at a time."));
     out.push(section("Box", ...titleRows));
+    out.push(this.effectsSection(box));
 
     // Shape and place in classic and grid layouts, and leaving a group.
     if (depth === 0 && this.classic) {

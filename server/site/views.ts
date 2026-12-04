@@ -5,7 +5,7 @@ import { otpauthUri } from "../shared/totp.js";
 import { qrSvg } from "./qr.js";
 import type { SessionUser } from "./session.js";
 import { inviteTable, newLinkPanel } from "./invites.js";
-import { SCRIPT_SETTINGS, MEDIA_SETTINGS } from "../shared/settings.js";
+import { SCRIPT_SETTINGS, MEDIA_SETTINGS, EMBED_SETTINGS } from "../shared/settings.js";
 import type { AudioUsage } from "./audio.js";
 import { CLIENT_JS, SITE_CSS } from "./client.js";
 
@@ -332,6 +332,9 @@ ${audioPct >= 100 ? html`<p class="error" role="status">The configured audio bud
 <form method="post" action="/admin/media-settings" class="settings-form">${MEDIA_SETTINGS.map(s => s.kind === "boolean"
   ? html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`
   : html`<label for="set-${s.key}">${s.label}</label><input type="number" id="set-${s.key}" name="${s.key}" value="${settings[s.key]}" min="${s.min}" max="${s.max}" required><p class="hint">${s.hint}</p>`)}<button type="submit">Save media settings</button></form></div></section>
+<section class="panel" id="embed-settings"><h1>Embed sites</h1><div class="body">
+<p class="muted">Turn a site off to hide its players on every profile at once. Saved embeds are kept, so turning the site back on brings them back.</p>
+<form method="post" action="/admin/embed-settings" class="settings-form">${EMBED_SETTINGS.map((s) => html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`)}<button type="submit">Save embed sites</button></form></div></section>
 ${panel(
   "Last 7 days",
   stats.length
@@ -500,7 +503,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
   <div class="notes">
     <p><b>Shortcuts:</b> <code>glitter</code>, <code>rounded</code>, <code>text-glow</code>, <code>box-glow</code>, <code>blink</code>, <code>rainbow-text</code>, <code>scroll-box</code>. Box types work as selectors (<code>top8</code>, <code>blurbs</code>, <code>music-player</code>) and box ids as <code>#song</code>.</p>
     <p><b>Songs and pictures</b> come from web addresses for now. Paste a link straight to the file (.mp3, .png, .gif…). OurSpace checks it when you save and serves it itself.</p>
-    <p><b>Video and music embeds</b> (YouTube, Vimeo, Spotify, SoundCloud, Bandcamp) load only when a visitor clicks play.</p>
+    <p><b>Video and music embeds</b> (YouTube, Vimeo, Spotify, SoundCloud, Bandcamp, Mixcloud, Deezer, TikTok, Internet Archive) load only when a visitor clicks play.</p>
     <p><b>Links</b> are checked when you save, after following redirects. Store and donation links are removed; links to your other socials stay.</p>
   </div>
 </main>

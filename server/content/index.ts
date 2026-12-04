@@ -16,7 +16,7 @@ import { escapeHtml } from "../shared/html.js";
 import { MEDIA_KINDS, mediaTypeOk, verifyMediaPath } from "../shared/media.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import { STICKERS } from "../shared/stickers.js";
-import { loadSettings } from "../shared/settings.js";
+import { allowedFrameOrigins, loadSettings } from "../shared/settings.js";
 import { PHOTO_PATH, type R2Bucket } from "../shared/r2.js";
 import { AUDIO_PATH, audioRange } from "../shared/audio.js";
 
@@ -136,9 +136,12 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
       },
     });
   }
-  const compiled = JSON.parse(row.compiled_json) as CompiledProfile;
-  const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), hasScripts(compiled) ? loadSettings(env.DB) : null]);
-  const script = settings?.scriptingEnabled ? { runtimeUrl: `${mediaOrigin}${RUNTIME_PATH}`, limits: settings.scriptLimits } : null;
+  const stored = JSON.parse(row.compiled_json) as CompiledProfile;
+  const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), loadSettings(env.DB)]);
+  // Embed sites an admin switched off: their players render as a note, and the CSP drops them.
+  data.embedsOff = settings.embedsOff;
+  const compiled: CompiledProfile = { ...stored, frameOrigins: allowedFrameOrigins(stored.frameOrigins ?? [], settings.embedsOff) };
+  const script = hasScripts(compiled) && settings.scriptingEnabled ? { runtimeUrl: `${mediaOrigin}${RUNTIME_PATH}`, limits: settings.scriptLimits } : null;
   // `a=1` is the visitor's own "Allow autoplay" setting and `r=0` their "Straighten tilted boxes"
   // one, passed by the main site. They are unsigned on purpose: they only change what this
   // visitor's own browser loads, plays and shows.

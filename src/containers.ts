@@ -121,6 +121,40 @@ export const EMBED_PROVIDERS: Record<string, EmbedProvider> = {
     url: (k, id) => `https://bandcamp.com/EmbeddedPlayer/${k}=${id}/size=large/tracklist=false/artwork=small/`,
     height: 120,
   },
+  mixcloud: {
+    label: "Mixcloud",
+    // A show is "user/show-name"; a playlist is "user/playlists/name".
+    kinds: { track: /^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,128}$/, playlist: /^[A-Za-z0-9_-]{1,64}\/playlists\/[A-Za-z0-9_-]{1,128}$/ },
+    origin: "https://player-widget.mixcloud.com",
+    url: (_k, id) => `https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&feed=${encodeURIComponent(`https://www.mixcloud.com/${id}/`)}`,
+    height: 60,
+    autoplay: (u) => addParam(u, "autoplay=1"),
+  },
+  deezer: {
+    label: "Deezer",
+    kinds: { track: NUMERIC, album: NUMERIC, playlist: NUMERIC },
+    origin: "https://widget.deezer.com",
+    url: (k, id) => `https://widget.deezer.com/widget/auto/${k}/${id}`,
+    height: 300,
+    autoplay: (u) => addParam(u, "autoplay=true"),
+  },
+  tiktok: {
+    label: "TikTok",
+    kinds: { video: /^\d{15,22}$/ },
+    origin: "https://www.tiktok.com",
+    url: (_k, id) => `https://www.tiktok.com/player/v1/${id}?rel=0`,
+    height: 580,
+    autoplay: (u) => addParam(u, "autoplay=1"),
+  },
+  archive: {
+    label: "Internet Archive",
+    // An archive.org item identifier: old concerts, radio shows, home videos, net.art.
+    kinds: { video: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, track: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/ },
+    origin: "https://archive.org",
+    url: (_k, id) => `https://archive.org/embed/${id}`,
+    height: 280,
+    autoplay: (u) => addParam(u, "autoplay=1"),
+  },
 };
 
 export interface EmbedRef {
@@ -169,6 +203,31 @@ export function parseEmbedLink(input: string): EmbedRef | null {
     const inner = host === "w.soundcloud.com" ? u.searchParams.get("url") : u.toString();
     const m = inner ? /api\.soundcloud\.com\/(tracks|playlists)\/(\d+)/.exec(decodeURIComponent(inner)) : null;
     return m ? ok("soundcloud", m[1] === "playlists" ? "playlist" : "track", m[2]) : null;
+  }
+  if (host === "mixcloud.com" || host === "player-widget.mixcloud.com") {
+    const feed = host === "mixcloud.com" ? u.pathname : (() => {
+      const f = u.searchParams.get("feed") ?? "";
+      try {
+        return f.startsWith("http") ? new URL(f).pathname : f;
+      } catch {
+        return "";
+      }
+    })();
+    const p = feed.split("/").filter(Boolean);
+    if (p[1] === "playlists") return ok("mixcloud", "playlist", p.slice(0, 3).join("/"));
+    return p.length === 2 ? ok("mixcloud", "track", p.join("/")) : null;
+  }
+  if (host === "deezer.com" || host === "widget.deezer.com") {
+    const i = parts.findIndex((p) => p === "track" || p === "album" || p === "playlist");
+    return i >= 0 ? ok("deezer", parts[i], parts[i + 1]) : null;
+  }
+  if (host === "tiktok.com") {
+    if (parts[0] === "player" || parts[0] === "embed") return ok("tiktok", "video", parts[parts.length - 1]);
+    if (parts[1] === "video") return ok("tiktok", "video", parts[2]);
+    return null;
+  }
+  if (host === "archive.org" && (parts[0] === "details" || parts[0] === "embed")) {
+    return ok("archive", "video", parts[1]);
   }
   if (host === "bandcamp.com" && parts[0] === "EmbeddedPlayer") {
     for (const p of parts) {
@@ -301,7 +360,7 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
   embed: {
     name: "embed",
     label: "Video or music embed",
-    description: "YouTube videos and playlists, Vimeo, Spotify, SoundCloud or Bandcamp. Loads only when a visitor clicks play.",
+    description: "YouTube, Vimeo, Spotify, SoundCloud, Bandcamp, Mixcloud, Deezer, TikTok or the Internet Archive. Loads only when a visitor clicks play.",
     defaultTitle: "",
     props: [
       { key: "provider", label: "Site", kind: "select", options: Object.keys(EMBED_PROVIDERS), default: "youtube" },
@@ -312,8 +371,9 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
       { key: "autoplay", label: "Play when the profile loads, for visitors who allow autoplay", kind: "boolean", default: false },
     ],
     frameOrigins: (p) => (p.src ? [EMBED_PROVIDERS[p.provider].origin] : []),
-    render: (p, { viewer }) => {
+    render: (p, { viewer, data }) => {
       if (!p.src) return `<p class="empty">Nothing to play yet.</p>`;
+      if (data.embedsOff?.includes(p.provider)) return `<p class="empty">${esc(EMBED_PROVIDERS[p.provider]?.label ?? "This")} players are switched off on OurSpace right now.</p>`;
       const prov = EMBED_PROVIDERS[p.provider];
       // Closed <details> + loading=lazy: the third-party frame is not fetched until the visitor
       // opens it, so nobody contacts YouTube & co. just by viewing a profile. No script needed.

@@ -24,6 +24,19 @@ describe("embed links", () => {
       { provider: "soundcloud", kind: "playlist", id: "1234567" },
     ],
     [`<iframe src="https://bandcamp.com/EmbeddedPlayer/album=3463798201/size=large/bgcol=ffffff/" seamless></iframe>`, { provider: "bandcamp", kind: "album", id: "3463798201" }],
+    ["https://www.mixcloud.com/spartacus/party-time/", { provider: "mixcloud", kind: "track", id: "spartacus/party-time" }],
+    ["https://www.mixcloud.com/spartacus/playlists/summer-mixes/", { provider: "mixcloud", kind: "playlist", id: "spartacus/playlists/summer-mixes" }],
+    [
+      `<iframe src="https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&feed=%2Fspartacus%2Fparty-time%2F"></iframe>`,
+      { provider: "mixcloud", kind: "track", id: "spartacus/party-time" },
+    ],
+    ["https://www.deezer.com/us/track/3135556", { provider: "deezer", kind: "track", id: "3135556" }],
+    ["https://www.deezer.com/en/album/302127", { provider: "deezer", kind: "album", id: "302127" }],
+    ["https://widget.deezer.com/widget/dark/playlist/1479458365", { provider: "deezer", kind: "playlist", id: "1479458365" }],
+    ["https://www.tiktok.com/@scout2015/video/6718335390845095173?lang=en", { provider: "tiktok", kind: "video", id: "6718335390845095173" }],
+    ["https://www.tiktok.com/embed/v2/6718335390845095173", { provider: "tiktok", kind: "video", id: "6718335390845095173" }],
+    ["https://archive.org/details/night_of_the_living_dead", { provider: "archive", kind: "video", id: "night_of_the_living_dead" }],
+    [`<iframe src="https://archive.org/embed/gd1977-05-08.sbd.hicks" width="500"></iframe>`, { provider: "archive", kind: "video", id: "gd1977-05-08.sbd.hicks" }],
   ])("reads %s", (link, ref) => {
     expect(parseEmbedLink(link)).toEqual(ref);
   });
@@ -36,6 +49,16 @@ describe("embed links", () => {
     "https://www.youtube.com/playlist?list=PL%22%3E%3Cscript%3E",
     "https://soundcloud.com/artist/track-name",
     "https://open.spotify.com/artist/0OdUWJ0sBjDrqHygGUXeCF",
+    "https://www.mixcloud.com/spartacus/",
+    "https://www.mixcloud.com/spartacus/party%22onload=x/",
+    "https://player-widget.mixcloud.com/widget/iframe/?feed=https%3A%2F%2Fevil.test%2Fa%2Fb%2Fc%2Fd",
+    "https://www.deezer.com/us/artist/27",
+    "https://www.deezer.com/us/track/12ab",
+    "https://www.tiktok.com/@scout2015",
+    "https://www.tiktok.com/@scout2015/video/123",
+    "https://archive.org/search?query=x",
+    "https://archive.org/details/..%2F..%2Fetc",
+    "https://archive.org.evil.test/details/item",
   ])("refuses %s", (link) => {
     expect(parseEmbedLink(link)).toBeNull();
   });
@@ -124,5 +147,30 @@ describe("embed links", () => {
 
   it("an unknown kind falls back to the provider's first kind", async () => {
     expect((await embed({ provider: "vimeo", kind: "playlist", id: "76979871" })).src).toBe("https://player.vimeo.com/video/76979871?dnt=1");
+  });
+
+  it("new sites build their player address from the id alone", async () => {
+    expect((await embed({ provider: "mixcloud", id: "https://www.mixcloud.com/spartacus/party-time/" })).src).toBe(
+      "https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&feed=https%3A%2F%2Fwww.mixcloud.com%2Fspartacus%2Fparty-time%2F",
+    );
+    expect((await embed({ provider: "deezer", id: "https://www.deezer.com/us/album/302127" })).src).toBe("https://widget.deezer.com/widget/auto/album/302127");
+    const tt = await embed({ provider: "tiktok", id: "https://www.tiktok.com/@scout2015/video/6718335390845095173" });
+    expect(tt.src).toBe("https://www.tiktok.com/player/v1/6718335390845095173?rel=0");
+    expect(tt.c.frameOrigins).toEqual(["https://www.tiktok.com"]);
+    expect(tt.html).toMatch(/<iframe[^>]*referrerpolicy="no-referrer"/);
+    expect((await embed({ provider: "archive", id: "night_of_the_living_dead" })).src).toBe("https://archive.org/embed/night_of_the_living_dead");
+  });
+
+  it("a switched-off site warns on save, keeps the embed, and renders a note with no frame", async () => {
+    const props = { provider: "tiktok", id: "6718335390845095173" };
+    const c = await compileLayout({ version: 1, containers: [{ id: "v", type: "embed", props }] }, { hooks: fakeHooks, mediaOrigin: MEDIA, embedsOff: ["tiktok"] });
+    expect(c.containers[0].props.src).toBe("https://www.tiktok.com/player/v1/6718335390845095173?rel=0");
+    expect(c.diagnostics[0].message).toContain("TikTok players are switched off");
+    const off = renderProfileDocument(c, { user: { name: "x" }, embedsOff: ["tiktok"] }, { mediaOrigin: MEDIA });
+    expect(off).toContain("TikTok players are switched off on OurSpace right now.");
+    expect(off).not.toContain("<iframe");
+    expect(off).not.toContain("tiktok.com/player");
+    // Another site switched off doesn't touch this one.
+    expect(renderProfileDocument(c, { user: { name: "x" }, embedsOff: ["youtube"] }, { mediaOrigin: MEDIA })).toContain("tiktok.com/player/v1/");
   });
 });

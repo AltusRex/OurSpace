@@ -4,6 +4,7 @@
  * safe range. The admin page edits them; both Workers read them.
  */
 import { DEFAULT_SCRIPT_LIMITS, normalizeLimits, type ScriptLimits } from "../../src/script/limits.js";
+import { EMBED_PROVIDERS } from "../../src/containers.js";
 import type { D1Database } from "./d1.js";
 
 export interface SettingSpec {
@@ -35,7 +36,30 @@ export const MEDIA_SETTINGS: SettingSpec[] = [
   { key: "audio_max_mib", label: "Maximum MP3 upload (MiB)", hint: "Maximum original file size, before metadata removal. Hard ceiling: 16 MiB.", kind: "number", min: 1, max: 16, default: 8 },
   { key: "audio_budget_mib", label: "Shared audio storage budget (MiB)", hint: "Includes pending reservations. Hard ceiling: 2048 MiB; photos share the R2 bucket but have separate limits.", kind: "number", min: 1, max: 2048, default: 512 },
 ];
-export const SETTINGS = [...SCRIPT_SETTINGS, ...MEDIA_SETTINGS];
+/** One on/off switch per embed site. Off hides that site's players on every profile at once. */
+export const EMBED_SETTINGS: SettingSpec[] = Object.entries(EMBED_PROVIDERS).map(([name, p]) => ({
+  key: `embed_${name}`,
+  label: p.label,
+  hint: `Players from ${new URL(p.origin).hostname}.`,
+  kind: "boolean",
+  min: 0,
+  max: 1,
+  default: 1,
+}));
+export const SETTINGS = [...SCRIPT_SETTINGS, ...MEDIA_SETTINGS, ...EMBED_SETTINGS];
+
+/** Embed sites switched off in these raw settings. */
+export function embedsOffFrom(raw: Record<string, number>): string[] {
+  return Object.keys(EMBED_PROVIDERS).filter((name) => raw[`embed_${name}`] === 0);
+}
+
+/** frameOrigins without the origins of switched-off embed sites (for the CSP and sandbox). */
+export function allowedFrameOrigins(frameOrigins: readonly string[], embedsOff: readonly string[]): string[] {
+  if (!embedsOff.length) return [...frameOrigins];
+  const on = new Set(Object.entries(EMBED_PROVIDERS).filter(([n]) => !embedsOff.includes(n)).map(([, p]) => p.origin));
+  const off = new Set(embedsOff.map((n) => EMBED_PROVIDERS[n]?.origin).filter((o) => o && !on.has(o)));
+  return frameOrigins.filter((o) => !off.has(o));
+}
 
 export interface AudioSettings { enabled: boolean; maxTracks: number; maxMiB: number; budgetMiB: number; maxBytes: number; budgetBytes: number }
 
@@ -45,6 +69,8 @@ export interface SiteSettings {
   scriptLimits: ScriptLimits;
   scoreSubmitsPerHour: number;
   audio: AudioSettings;
+  /** Embed sites an admin switched off. */
+  embedsOff: string[];
   raw: Record<string, number>;
 }
 
@@ -79,6 +105,7 @@ export async function loadSettings(db: D1Database, strict = false): Promise<Site
     }),
     scoreSubmitsPerHour: raw.score_submits_per_hour,
     audio: { enabled: raw.audio_uploads_enabled === 1, maxTracks: raw.audio_max_tracks, maxMiB: raw.audio_max_mib, budgetMiB: raw.audio_budget_mib, maxBytes: raw.audio_max_mib * 1024 * 1024, budgetBytes: raw.audio_budget_mib * 1024 * 1024 },
+    embedsOff: embedsOffFrom(raw),
     raw,
   };
 }

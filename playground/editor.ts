@@ -7,7 +7,7 @@
  * like any other edit, so the visual editor can never produce something raw CSS couldn't.
  */
 import { CONTAINER_TYPES, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
-import type { ContainerInstance, FreePlacement, Layout } from "../src/model.js";
+import type { ClassicPlacement, ContainerInstance, FreePlacement, GridPlacement, Layout } from "../src/model.js";
 import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store } from "./store.js";
 import { UPLOAD_LABELS } from "./samples.js";
 
@@ -79,6 +79,8 @@ export class Editor {
     moved: boolean;
     /** Turning: the box's centre on screen, the pointer's starting angle and the box's tilt. */
     turn?: { cx: number; cy: number; from: number; rot: number; now: number };
+    /** Rearranging in a classic or grid layout: where the box will land. */
+    arrange?: { classic?: ClassicDrop; grid?: GridCell };
   } = null;
 
   constructor(private store: Store, private els: EditorEls) {
@@ -225,7 +227,15 @@ export class Editor {
       e.preventDefault();
       return;
     }
-    if (!id || !this.free || !this.isTopLevel(id) || this.stacked) return;
+    if (!id || !this.isTopLevel(id) || this.stacked) return;
+    if (!this.free) {
+      // Classic and grid layouts: drag a box to another column, spot or grid cell.
+      const p = { x: 0, y: 0, w: 0, h: 0 };
+      this.drag = { id, handle: "move", startX: e.clientX, startY: e.clientY, start: p, now: p, moved: false, arrange: {} };
+      this.els.overlay.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
     const p = this.placementOf(id);
     this.drag = { id, handle: handle ?? "move", startX: e.clientX, startY: e.clientY, start: p, now: { ...p }, moved: false };
     this.els.overlay.setPointerCapture(e.pointerId);
@@ -235,13 +245,15 @@ export class Editor {
   private onMove(e: PointerEvent) {
     const d = this.drag;
     if (!d) {
-      this.els.overlay.style.cursor = this.active && this.boxAt(e.clientX, e.clientY) ? (this.free ? "move" : "pointer") : "default";
+      const over = this.active ? this.boxAt(e.clientX, e.clientY) : null;
+      this.els.overlay.style.cursor = over ? (this.isTopLevel(over) && !this.stacked ? "move" : "pointer") : "default";
       return;
     }
     const sc = this.scale;
     if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < 3) return;
     const dx = (e.clientX - d.startX) / sc, dy = (e.clientY - d.startY) / sc;
     d.moved = true;
+    if (d.arrange) return this.arrangeMove(d.id, d.arrange, e.clientX, e.clientY, dx, dy);
     if (d.turn) {
       const t = d.turn;
       const a = Math.atan2(e.clientY - t.cy, e.clientX - t.cx);
@@ -316,6 +328,16 @@ export class Editor {
     const d = this.drag;
     this.drag = null;
     if (this.els.overlay.hasPointerCapture(e.pointerId)) this.els.overlay.releasePointerCapture(e.pointerId);
+    if (d?.arrange) {
+      // Put the drawn box back; the layout edit re-renders it in its new place.
+      const el = this.doc?.getElementById(`u-${d.id}`);
+      if (el) Object.assign(el.style, { translate: "", opacity: "", zIndex: "", position: "" });
+      if (!d.moved) return this.refresh();
+      if (d.arrange.classic) this.store.update((l) => moveInClassic(l, d.id, d.arrange!.classic!), "design");
+      else if (d.arrange.grid) this.setGridCell(d.id, d.arrange.grid);
+      else this.refresh();
+      return;
+    }
     if (!d || !d.moved) return;
     if (d.turn) return this.setRotation(d.id, d.turn.now);
     this.setPlacement(d.id, d.now);
@@ -379,6 +401,80 @@ export class Editor {
       return { x: Math.round(r.left - c.left), y: Math.round(r.top - c.top), w: Math.round(r.width), h: Math.round(r.height) };
     }
     return { x: 0, y: 0, w: 300, h: 200 };
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Rearranging in classic and grid layouts
+
+  private arrangeMove(id: string, a: NonNullable<NonNullable<Editor["drag"]>["arrange"]>, clientX: number, clientY: number, dx: number, dy: number) {
+    const doc = this.doc;
+    const el = doc?.getElementById(`u-${id}`);
+    if (!doc || !el) return;
+    // The box follows the pointer, a little see-through, while the overlay shows where it lands.
+    Object.assign(el.style, { translate: `${dx}px ${dy}px`, opacity: "0.7", zIndex: "60", position: "relative" });
+    const fr = this.els.frame.getBoundingClientRect(), s = this.scale;
+    const px = (clientX - fr.left) / s, py = (clientY - fr.top) / s;
+    this.refresh();
+    const mark = (left: number, top: number, width: number, height: number, cls: string) => {
+      const m = document.createElement("div");
+      m.className = cls;
+      Object.assign(m.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+      this.els.overlay.append(m);
+    };
+    if (this.store.layout.canvas?.mode === "grid") {
+      const grid = doc.querySelector<HTMLElement>(".sc-grid");
+      const cell = grid && this.gridCellOf(id);
+      if (!grid || !cell) return;
+      const m = gridMetrics(grid, this.store.layout.canvas.columns ?? 12, this.store.layout.canvas.rowHeight ?? 40);
+      // Where the box's top-left corner is now, snapped to the nearest cell.
+      const col = Math.min(Math.max(1, m.nearestCol(m.colStart(cell.col) + dx)), m.columns - cell.colSpan + 1);
+      const row = Math.max(1, m.nearestRow(m.rowStart(cell.row) + dy));
+      a.grid = { ...cell, col, row };
+      const left = m.colStart(col), top = m.rowStart(row);
+      mark(left, top, m.colStart(col + cell.colSpan) - m.gap - left, m.rowStart(row + cell.rowSpan) - m.gap - top, "ov-drop");
+      return;
+    }
+    // Classic: the full-width strip on top, or the left or right column, then a spot in it.
+    const areas = { full: doc.querySelector<HTMLElement>(".sc-full"), left: doc.querySelector<HTMLElement>(".column.left"), right: doc.querySelector<HTMLElement>(".column.right") };
+    if (!areas.left || !areas.right) return;
+    const lr = areas.left.getBoundingClientRect(), rr = areas.right.getBoundingClientRect();
+    const fullR = areas.full?.getBoundingClientRect();
+    const column: ClassicColumn = py < Math.min(lr.top, rr.top) - 6 || (fullR && fullR.height > 0 && py <= fullR.bottom + 6) ? "full" : px < (lr.right + rr.left) / 2 ? "left" : "right";
+    const area = areas[column]!;
+    const ar = area.getBoundingClientRect();
+    const others = Array.from(area.children).filter((c): c is HTMLElement => c.classList.contains("sc-box") && c !== el);
+    const before = others.find((c) => {
+      const r = c.getBoundingClientRect();
+      return py < r.top + r.height / 2;
+    });
+    a.classic = { column, before: before ? before.id.replace(/^u-/, "") : null };
+    const last = others[others.length - 1]?.getBoundingClientRect();
+    const y = before ? before.getBoundingClientRect().top - 6 : last ? last.bottom + 6 : ar.top + 2;
+    const left = column === "full" ? Math.min(lr.left, ar.left) : ar.left;
+    const width = column === "full" ? Math.max(rr.right, ar.right) - left : ar.width;
+    mark(left, y - 2, width, 4, "ov-drop line");
+  }
+
+  /** A grid box's cells: its stored ones, or where the grid put it. */
+  private gridCellOf(id: string): GridCell | null {
+    const box = findBox(this.store.layout.containers, id)?.box;
+    const p = box?.placement as Partial<GridCell> | undefined;
+    if (p && typeof p.col === "number" && typeof p.row === "number") return { col: p.col, row: p.row, colSpan: p.colSpan ?? 1, rowSpan: p.rowSpan ?? 1, ...(p.layer ? { layer: p.layer } : {}) };
+    const doc = this.doc, el = doc?.getElementById(`u-${id}`), grid = doc?.querySelector<HTMLElement>(".sc-grid");
+    if (!el || !grid) return null;
+    const layout = this.store.layout;
+    const m = gridMetrics(grid, layout.canvas?.columns ?? 12, layout.canvas?.rowHeight ?? 40);
+    const r = el.getBoundingClientRect();
+    const col = m.nearestCol(r.left), row = m.nearestRow(r.top);
+    const colSpan = Math.max(1, Math.min(m.columns - col + 1, m.nearestCol(r.right + m.gap) - col));
+    return { col, row, colSpan, rowSpan: Math.max(1, m.nearestRow(r.bottom + m.gap) - row) };
+  }
+
+  private setGridCell(id: string, cell: GridCell) {
+    this.store.update((l) => {
+      const hit = findBox(l.containers, id);
+      if (hit) hit.box.placement = { ...cell };
+    }, "design");
   }
 
   /** A box's tilt in degrees (its own `rotate`, or the old free-placement one). */
@@ -509,7 +605,9 @@ export class Editor {
 
     if (!this.free) {
       const n = note(
-        "Boxes are in the classic two-column flow. Switch to free placement to drag them anywhere and resize them. Phones still get a single column.",
+        layout.canvas?.mode === "grid"
+          ? "Boxes sit on a grid. Drag a box to move it to other cells. Switch to free placement to put boxes anywhere and resize them. Phones still get a single column."
+          : "Boxes are in the classic two-column flow. Drag a box to move it to another column or spot. Switch to free placement to put boxes anywhere and resize them. Phones still get a single column.",
       );
       const b = button("Switch to free placement", () => this.convertToFree(), "primary");
       parts.push(section("Placement", n, b));
@@ -985,4 +1083,71 @@ export function resizeTilted(
   const cyl = handle.includes("n") ? (s.h - h) / 2 : (h - s.h) / 2;
   const cx = s.x + s.w / 2 + cxl * cos - cyl * sin, cy = s.y + s.h / 2 + cxl * sin + cyl * cos;
   return { x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+// -----------------------------------------------------------------------------------------
+// Rearranging in classic and grid layouts
+
+type ClassicColumn = ClassicPlacement["column"];
+/** Where a dragged box lands in a classic layout: a column, and the box it goes before (null: at the end). */
+export type ClassicDrop = { column: ClassicColumn; before: string | null };
+type GridCell = GridPlacement;
+
+/**
+ * A profile grid's lines as drawn, in the frame's coordinates. Rows grow to fit their boxes, so
+ * the real row sizes come from the page; below the last row, rows are the layout's row height.
+ */
+function gridMetrics(grid: HTMLElement, columns: number, rowHeight: number) {
+  const cs = getComputedStyle(grid);
+  const gap = parseFloat(cs.rowGap) || parseFloat(cs.columnGap) || 8;
+  const g = grid.getBoundingClientRect();
+  const cols = Math.max(1, columns);
+  const colStep = (g.width + gap) / cols;
+  const rows = (cs.gridTemplateRows || "").split(/\s+/).map(parseFloat).filter((n) => Number.isFinite(n));
+  const rowStarts = [g.top];
+  for (const h of rows) rowStarts.push(rowStarts[rowStarts.length - 1] + h + gap);
+  /** Where line n (1-based) of the rows starts. */
+  const rowStart = (n: number) => (n <= rowStarts.length ? rowStarts[Math.max(0, n - 1)] : rowStarts[rowStarts.length - 1] + (n - rowStarts.length) * (rowHeight + gap));
+  const colStart = (n: number) => g.left + (n - 1) * colStep;
+  const nearestCol = (x: number) => Math.min(cols + 1, Math.max(1, Math.round((x - g.left) / colStep) + 1));
+  const nearestRow = (y: number) => {
+    let best = 1;
+    for (let n = 1; n <= rowStarts.length + 200; n++) {
+      if (Math.abs(rowStart(n) - y) < Math.abs(rowStart(best) - y)) best = n;
+      if (rowStart(n) > y + rowHeight + gap) break;
+    }
+    return best;
+  };
+  return { columns: cols, gap, colStart, rowStart, nearestCol, nearestRow };
+}
+
+const columnOf = (b: ContainerInstance): ClassicColumn => {
+  const c = (b.placement as Partial<ClassicPlacement> | undefined)?.column;
+  return c === "right" || c === "full" ? c : "left";
+};
+
+/**
+ * Moves a box to a column of a classic layout, before another box (or to the end of that column).
+ * Page order is the order of the box list, so any old `order` numbers are folded into it first.
+ */
+export function moveInClassic(layout: Layout, id: string, drop: ClassicDrop): void {
+  const orderOf = (b: ContainerInstance, i: number) => {
+    const o = (b.placement as Partial<ClassicPlacement> | undefined)?.order;
+    return typeof o === "number" ? o : i;
+  };
+  const list = layout.containers.map((b, i) => ({ b, k: orderOf(b, i) })).sort((x, y) => x.k - y.k).map((x) => x.b);
+  for (const b of list) if (b.placement && "order" in b.placement) delete (b.placement as Partial<ClassicPlacement>).order;
+  const from = list.findIndex((b) => b.id === id);
+  if (from < 0) return;
+  const [box] = list.splice(from, 1);
+  box.placement = { column: drop.column };
+  let at = drop.before ? list.findIndex((b) => b.id === drop.before) : -1;
+  if (at < 0) {
+    // The end of that column: just after its last box, or at the very end if it has none.
+    let lastInColumn = -1;
+    list.forEach((b, i) => columnOf(b) === drop.column && (lastInColumn = i));
+    at = lastInColumn >= 0 ? lastInColumn + 1 : list.length;
+  }
+  list.splice(at, 0, box);
+  layout.containers = list;
 }

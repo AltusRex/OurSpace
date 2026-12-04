@@ -443,6 +443,8 @@ function normalizeCanvas(c: Canvas | undefined, _d: Diagnostics): CompiledCanvas
     width: clampInt(c?.width, 320, 2400, mode === "classic" ? 800 : 960),
     columns: clampInt(c?.columns, 1, 24, 12),
     rowHeight: clampInt(c?.rowHeight, 8, 400, 40),
+    fullWidth: c?.fullWidth === "anywhere" ? "anywhere" : "top",
+    split: clampInt(c?.split, 20, 80, 40),
   };
 }
 

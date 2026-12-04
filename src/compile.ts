@@ -3,7 +3,7 @@
  * validates it, sanitizes every piece, resolves every URL through the hooks, and returns a
  * CompiledProfile that is safe to store and render many times.
  */
-import { CONTAINER_TYPES, CONTAINER_TYPE_NAMES, EXTRA_HTML_KEY, EMBED_PROVIDERS, parseEmbedLink, type PropSpec } from "./containers.js";
+import { containerType, CONTAINER_TYPE_NAMES, EXTRA_HTML_KEY, EMBED_PROVIDERS, parseEmbedLink, type PropSpec } from "./containers.js";
 import { compileDeclarations, compileStylesheet, DEFAULT_LIMITS, ID_PREFIX, ROOT_CLASS, type CssEnv, type CssLimits } from "./css.js";
 import { Diagnostics, type Diagnostic } from "./diagnostics.js";
 import { ResolveCache, type Hooks } from "./hooks.js";
@@ -135,7 +135,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       return null;
     }
     seenIds.add(c.id);
-    const type = CONTAINER_TYPES[c.type];
+    const type = containerType(c.type);
     if (!type) {
       d.warn(label, `Unknown box type "${String(c.type).slice(0, 40)}"; skipped.`);
       return null;

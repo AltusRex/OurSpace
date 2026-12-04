@@ -114,6 +114,8 @@ describe("audio library", () => {
       const audio=await fetchContent(env,track.url,{headers:{Range:"bytes=0-416"}});
       expect(audio.status).toBe(206);
       expect(audio.headers.get("Content-Type")).toBe("audio/mpeg");
+      // Opened directly, the browser's player may load it, but nothing else: no scripts, no framing.
+      expect(audio.headers.get("Content-Security-Policy")).toBe("default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'");
       expect(new Uint8Array(await audio.arrayBuffer())).toEqual(mp3().slice(0,417));
     }
     const other=await join(env,await inviteLink(env,cookie),"other","password for testing");

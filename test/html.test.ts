@@ -5,6 +5,7 @@ import { CONTAINER_TYPE_NAMES } from "../src/containers.js";
 import { Diagnostics } from "../src/diagnostics.js";
 import { MEDIA, rehost } from "./helpers.js";
 import { parseDocument } from "htmlparser2";
+import { FORBIDDEN_ELEMENTS, HTML_ATTACKS as ATTACKS } from "./fixtures/html-attacks.js";
 
 /** Every element and attribute in the output, as a browser-like parser sees it. */
 function elements(html: string): { name: string; attribs: Record<string, string> }[] {
@@ -32,37 +33,14 @@ function clean(html: string) {
   return out;
 }
 
-const ATTACKS = [
-  `<script>alert(1)</script>`,
-  `<img src=x onerror=alert(1)>`,
-  `<svg><script>alert(1)</script></svg>`,
-  `<svg onload=alert(1)>`,
-  `<a href=" javascript:alert(1)">x</a>`,
-  `<a href="JaVaScRiPt:alert(1)">x</a>`,
-  `<a href="data:text/html,<script>alert(1)</script>">x</a>`,
-  `<iframe src="https://evil.test"></iframe>`,
-  `<object data="https://evil.test/x.swf"></object>`,
-  `<embed src="https://evil.test/x.swf">`,
-  `<form action="https://evil.test"><input name=p></form>`,
-  `<style>@import url(https://evil.test/x.css)</style>`,
-  `<link rel=stylesheet href="https://evil.test/x.css">`,
-  `<meta http-equiv="refresh" content="0;url=https://evil.test">`,
-  `<base href="https://evil.test/">`,
-  `<div style="background:url(https://evil.test/blocked.png)">x</div>`,
-  `<div style="x:1}body{background:url(https://evil.test/x)">x</div>`,
-  `<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>`,
-  `<noscript><p title="</noscript><img src=x onerror=alert(1)>">`,
-  `<img src="https://evil.test/blocked.gif">`,
-  `<font face="x;}body{background:url(https://evil.test)">x</font>`,
-  `<td bgcolor="red;background:url(https://evil.test)">x</td>`,
-];
+
 
 describe("HTML sanitizer attack corpus", () => {
   for (const a of ATTACKS) {
     it(`neutralizes ${a.slice(0, 60)}`, () => {
       const out = clean(a);
       for (const el of elements(out)) {
-        expect(["script", "iframe", "object", "embed", "form", "input", "style", "link", "meta", "base", "svg", "math"]).not.toContain(el.name);
+        expect(FORBIDDEN_ELEMENTS).not.toContain(el.name);
         for (const [k, v] of Object.entries(el.attribs)) {
           expect(k).not.toMatch(/^on/i);
           if (k === "href" || k === "src") expect(v).toMatch(/^(\/out\?u=|https:\/\/media\.test\/|mailto:)/);

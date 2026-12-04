@@ -6,7 +6,7 @@
  * gesture into an edit of the Layout (placement, style, props). The compiler then re-checks it
  * like any other edit, so the visual editor can never produce something raw CSS couldn't.
  */
-import { CONTAINER_TYPES, EXTRA_HTML_KEY, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
+import { CONTAINER_TYPES, containerType, EXTRA_HTML_KEY, EMBED_PROVIDERS, type PropSpec } from "../src/containers.js";
 import type { ClassicPlacement, ContainerInstance, FreePlacement, GridPlacement, Layout } from "../src/model.js";
 import { allIds, eachBox, findBox, renameCopy, renameRefs, uniqueId, type Store } from "./store.js";
 import { htmlFields } from "./html-tab.js";
@@ -844,7 +844,7 @@ export class Editor {
   }
 
   private inspector(box: ContainerInstance, depth: number): HTMLElement {
-    const type = CONTAINER_TYPES[box.type];
+    const type = containerType(box.type);
     const id = box.id;
     const edit = (fn: (b: ContainerInstance) => void, key: string) =>
       this.store.update((l) => {

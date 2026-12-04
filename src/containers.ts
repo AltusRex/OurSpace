@@ -425,3 +425,9 @@ for (const type of Object.values(CONTAINER_TYPES)) {
 }
 
 export const CONTAINER_TYPE_NAMES: ReadonlySet<string> = new Set(Object.keys(CONTAINER_TYPES));
+
+/** Look up a box type by name. Only real box types count: a saved layout naming
+ * "toString" or "__proto__" must not reach Object.prototype. */
+export function containerType(name: unknown): ContainerType | undefined {
+  return typeof name === "string" && Object.hasOwn(CONTAINER_TYPES, name) ? CONTAINER_TYPES[name] : undefined;
+}

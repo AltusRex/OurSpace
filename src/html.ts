@@ -44,7 +44,9 @@ export function sanitizeUserHtml(html: string, env: HtmlEnv, source: string): st
     d.error(source, "This HTML is larger than 64 KB, so it was not applied.");
     return "";
   }
-  return sanitize(html, {
+  // What the allowlist drops, so the editor can say so instead of "nothing removed".
+  const removedTags = new Set<string>(), removedAttrs = new Set<string>();
+  const out = sanitize(html, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: ALLOWED_ATTRS,
     allowedSchemes: ["http", "https", "mailto"],
@@ -57,9 +59,21 @@ export function sanitizeUserHtml(html: string, env: HtmlEnv, source: string): st
         const a = transformAttribs("span", attribs, env, source);
         return { tagName: "span", attribs: { ...a, class: `${a.class ?? ""} sc-blink`.trim() } };
       },
-      "*": (tagName, attribs) => ({ tagName, attribs: transformAttribs(tagName, attribs, env, source) }),
+      "*": (tagName, attribs) => {
+        const tag = tagName.toLowerCase();
+        if (!ALLOWED_TAGS.includes(tag)) removedTags.add(tag.slice(0, 20));
+        else {
+          const ok = new Set([...ALLOWED_ATTRS["*"], ...(ALLOWED_ATTRS[tag] ?? [])]);
+          for (const k of Object.keys(attribs)) if (!ok.has(k.toLowerCase())) removedAttrs.add(k.toLowerCase().slice(0, 20));
+        }
+        return { tagName, attribs: transformAttribs(tagName, attribs, env, source) };
+      },
     },
   });
+  const list = (set: Set<string>, what: string) => (set.size ? `${[...set].slice(0, 5).join(", ")}${set.size > 5 ? " and more" : ""} ${what}` : "");
+  const parts = [list(removedTags, "elements"), list(removedAttrs, "attributes")].filter(Boolean);
+  if (parts.length) d.warn(source, `Some HTML isn't allowed and was removed: ${parts.join("; ")}.`);
+  return out;
 }
 
 function transformAttribs(tag: string, attribs: Record<string, string>, env: HtmlEnv, source: string): Record<string, string> {

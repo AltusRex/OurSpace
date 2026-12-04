@@ -20,9 +20,14 @@ export function htmlTree(source: string): HtmlNode[] | null {
   if (new TextEncoder().encode(source).length > 64 * 1024) return null;
   const doc = parseDocument(source, { withStartIndices: true, withEndIndices: true });
   let count = 0, bad = false;
-  function visit(children: typeof doc.children, prefix: string, depth: number): HtmlNode[] {
+  function visit(children: typeof doc.children, prefix: string, depth: number, from: number, to: number): HtmlNode[] {
     const out: HtmlNode[] = [];
     if (depth > 24) { bad = true; return out; }
+    // Every byte must belong to a parsed node. The parser silently drops stray end tags
+    // ("</div>"), which would otherwise let a snippet close its parent once mounted.
+    let at = from;
+    for (const n of children) { if (n.startIndex !== at || n.endIndex == null) { bad = true; break; } at = n.endIndex + 1; }
+    if (at !== to) bad = true;
     for (const el of children) {
       if (el.type !== "tag" && el.type !== "script" && el.type !== "style") continue;
       if (++count > 500 || !TAGS.has(el.name) || el.startIndex == null || el.endIndex == null) { bad = true; continue; }
@@ -33,7 +38,7 @@ export function htmlTree(source: string): HtmlNode[] | null {
       const openEnd=start+opening[0].length, closeStart=closing ? end-closing[0].length : end;
       if (openEnd > closeStart) { bad=true; continue; }
       const path=prefix+out.length;
-      const nested=visit(el.children,path+".",depth+1);
+      const nested=visit(el.children,path+".",depth+1,openEnd,closeStart);
       if (nested.some(n=>n.start<openEnd || n.end>closeStart)) bad=true;
       const text=el.children.every(n=>n.type==="text") && !VOID.has(el.name) ? DomUtils.textContent(el) : null;
       const runs=el.children.flatMap(n=>n.type==="text" && n.startIndex!=null && n.endIndex!=null && n.startIndex>=openEnd && n.endIndex<closeStart ? [{start:n.startIndex,end:n.endIndex+1,text:n.data}] : []);
@@ -41,7 +46,7 @@ export function htmlTree(source: string): HtmlNode[] | null {
     }
     return out;
   }
-  const result=visit(doc.children,"",0);
+  const result=visit(doc.children,"",0,0,source.length);
   return bad ? null : result;
 }
 export function flattenHtml(nodes: HtmlNode[]): HtmlNode[] { return nodes.flatMap(n=>[n,...flattenHtml(n.children)]); }

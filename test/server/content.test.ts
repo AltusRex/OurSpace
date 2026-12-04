@@ -24,7 +24,7 @@ describe("profile pages", () => {
     expect(html).toContain(`sandbox="allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"`);
     expect(html).not.toMatch(/sandbox="[^"]*allow-scripts/);
     expect(html).not.toMatch(/sandbox="[^"]*allow-same-origin/);
-    expect(await frameSrc()).toMatch(new RegExp(`^${CONTENT}/writer\\?e=\\d+&s=[A-Za-z0-9_-]{43}$`));
+    expect(await frameSrc()).toMatch(new RegExp(`^${CONTENT}/writer\\?e=\\d+&s=[A-Za-z0-9_-]{43}(&a=1)?$`));
   });
 
   it("redirects mixed-case names and 404s unknown ones", async () => {

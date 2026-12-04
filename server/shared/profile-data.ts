@@ -23,7 +23,7 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
   const comments = await db
     .prepare(
       `SELECT u.username, u.display_name, c.body, c.created_at FROM comments c JOIN users u ON u.id = c.author_id
-       WHERE c.profile_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 50`,
+       WHERE c.profile_id = ? AND c.pending = 0 ORDER BY c.created_at DESC, c.id DESC LIMIT 50`,
     )
     .bind(owner.id)
     .all<{ username: string; display_name: string; body: string; created_at: number }>();

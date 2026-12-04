@@ -91,7 +91,7 @@ describe("profile scripts", () => {
 
     const palId = (env.DB.raw.prepare("SELECT id FROM users WHERE username = 'pal'").get() as { id: number }).id;
     const add = env.DB.raw.prepare("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', 0)");
-    add.run(palId, 1);
+    // Pal's inviter (the admin) is already a friend: one of the two needed.
     expect((await saveLayout(env, pal, game)).status).toBe(403);
     const joey = (await join(env, await inviteLink(env, admin, "joey"), "joey", "yet another password")).cookie;
     add.run(palId, 3);

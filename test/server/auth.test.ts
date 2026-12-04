@@ -336,7 +336,8 @@ describe("account deletion (schema)", () => {
     await join(env, await inviteLink(env, admin), "pal", "another good password");
     const db = env.DB.raw;
     const now = 1_800_000_000;
-    db.prepare("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (2, 1, 'accepted', ?), (1, 2, 'accepted', ?)").run(now, now);
+    // Joining already made pal and their inviter friends both ways.
+    expect(db.prepare("SELECT COUNT(*) AS n FROM friends").get()).toEqual({ n: 2 });
     db.prepare("INSERT INTO comments (profile_id, author_id, body, created_at) VALUES (1, 2, 'thanks for the add', ?), (2, 1, 'hi', ?)").run(now, now);
     db.prepare("INSERT INTO media (key, user_id, content_type, bytes, created_at) VALUES ('m1', 2, 'image/png', 10, ?)").run(now);
     db.prepare("DELETE FROM users WHERE username = 'pal'").run();

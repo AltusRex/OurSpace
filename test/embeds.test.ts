@@ -71,6 +71,17 @@ describe("embed links", () => {
     expect(sp.html).toContain('src="https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC"');
   });
 
+  it("a box set to open shows the player from the start, without the autoplay flag", async () => {
+    const yt = await embed({ provider: "youtube", id: "dQw4w9WgXcQ", open: true });
+    expect(yt.html).toContain('<details class="embed-gate" open><summary');
+    expect(yt.html).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
+    expect(yt.html).not.toContain("autoplay=1");
+    // Only a real boolean counts.
+    const str = await embed({ provider: "youtube", id: "dQw4w9WgXcQ", open: "true\" onload=\"x" });
+    expect(str.html).not.toMatch(/<details[^>]*\sopen/);
+    expect(str.html).not.toContain("onload");
+  });
+
   it("bare ids still work, per kind", async () => {
     expect((await embed({ provider: "youtube", kind: "playlist", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" })).src).toContain("videoseries?list=PL");
     expect((await embed({ provider: "soundcloud", kind: "playlist", id: "1234567" })).src).toContain("api.soundcloud.com/playlists/1234567");

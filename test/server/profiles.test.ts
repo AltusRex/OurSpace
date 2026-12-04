@@ -126,6 +126,28 @@ describe("saving a profile", () => {
     expect(csp).toMatch(/sandbox [^;]*allow-scripts/);
   });
 
+  it("Allow autoplay is off by default, saved in Settings, and reaches the profile frame", async () => {
+    const autoLayout: Layout = { version: 1, containers: [{ id: "v", type: "embed", props: { provider: "youtube", id: "dQw4w9WgXcQ", autoplay: true } }] };
+    await saveLayout(env, cookie, autoLayout);
+    expect(await frameSrc()).not.toContain("&a=1");
+    let doc = await (await fetchContent(env, await frameSrc())).text();
+    expect(doc).toContain('<details class="embed-gate"><summary');
+
+    let settings = await (await call(env, "GET", "/settings", { cookie })).text();
+    expect(settings).toMatch(/name="allow_autoplay">/);
+    const saved = await call(env, "POST", "/settings/autoplay", { cookie, form: { allow_autoplay: "on" } });
+    expect(saved.status).toBe(200);
+    settings = await (await call(env, "GET", "/settings", { cookie })).text();
+    expect(settings).toMatch(/name="allow_autoplay" checked>/);
+    expect(await frameSrc()).toContain("&a=1");
+    doc = await (await fetchContent(env, await frameSrc())).text();
+    expect(doc).toContain('<details class="embed-gate" open><summary');
+    expect(doc).toContain("autoplay=1");
+
+    await call(env, "POST", "/settings/autoplay", { cookie, form: {} });
+    expect(await frameSrc()).not.toContain("&a=1");
+  });
+
   it("loads the saved layout back for the editor", async () => {
     let res = await call(env, "GET", "/api/profile", { cookie });
     expect(((await res.json()) as { layout: unknown }).layout).toBeNull();

@@ -82,6 +82,30 @@ describe("embed links", () => {
     expect(str.html).not.toContain("onload");
   });
 
+  it("play on load needs the owner's box option AND the visitor's Allow autoplay", async () => {
+    const props = { provider: "youtube", id: "dQw4w9WgXcQ", autoplay: true };
+    const c = await compileLayout({ version: 1, containers: [{ id: "v", type: "embed", props }] }, { hooks: fakeHooks, mediaOrigin: MEDIA });
+    const render = (viewer: { allowAutoplay?: boolean }) => renderProfileDocument(c, { user: { name: "x" } }, { mediaOrigin: MEDIA, viewer });
+    const allowed = render({ allowAutoplay: true });
+    expect(allowed).toContain('<details class="embed-gate" open><summary');
+    expect(allowed).toMatch(/<iframe[^>]*src="[^"]*\?autoplay=1"[^>]*loading="eager"[^>]*allow="[^"]*autoplay/);
+    // Visitor didn't opt in (or no viewer at all): the usual closed, click-to-load gate.
+    for (const html of [render({}), render({ allowAutoplay: false }), renderProfileDocument(c, { user: { name: "x" } }, { mediaOrigin: MEDIA })]) {
+      expect(html).toContain('<details class="embed-gate"><summary');
+      expect(html).toMatch(/loading="lazy"/);
+    }
+    // Owner didn't ask for it: a visitor's setting alone never plays anything.
+    const plain = await embed({ provider: "youtube", id: "dQw4w9WgXcQ" });
+    const c2 = plain.c;
+    expect(renderProfileDocument(c2, { user: { name: "x" } }, { mediaOrigin: MEDIA, viewer: { allowAutoplay: true } })).toContain('<details class="embed-gate"><summary');
+    // Spotify has no autoplay flag, so it doesn't open or preload on its own either.
+    const sp = await compileLayout(
+      { version: 1, containers: [{ id: "v", type: "embed", props: { provider: "spotify", kind: "track", id: "4uLU6hMCjMI75M1A2tKUQC", autoplay: true } }] },
+      { hooks: fakeHooks, mediaOrigin: MEDIA },
+    );
+    expect(renderProfileDocument(sp, { user: { name: "x" } }, { mediaOrigin: MEDIA, viewer: { allowAutoplay: true } })).toContain('<details class="embed-gate"><summary');
+  });
+
   it("bare ids still work, per kind", async () => {
     expect((await embed({ provider: "youtube", kind: "playlist", id: "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI" })).src).toContain("videoseries?list=PL");
     expect((await embed({ provider: "soundcloud", kind: "playlist", id: "1234567" })).src).toContain("api.soundcloud.com/playlists/1234567");

@@ -11,6 +11,8 @@ export interface SessionUser {
   display_name: string;
   is_admin: number;
   can_invite: number;
+  /** The member allows profiles to play music and videos on their own (Settings). */
+  allow_autoplay: number;
   token_hash: string;
   /** Unread private messages and incoming friend requests, for the nav bar. */
   unread: number;
@@ -22,7 +24,7 @@ export async function loadSession(db: D1Database, req: Request, now: number): Pr
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   return db
     .prepare(
-      `SELECT u.id, u.username, u.display_name, u.is_admin, u.can_invite, s.token_hash,
+      `SELECT u.id, u.username, u.display_name, u.is_admin, u.can_invite, u.allow_autoplay, s.token_hash,
          (SELECT COUNT(*) FROM messages m WHERE m.recipient_id = u.id AND m.read_at IS NULL) AS unread,
          (SELECT COUNT(*) FROM friends f WHERE f.friend_id = u.id AND f.status = 'pending') AS requests
        FROM sessions s JOIN users u ON u.id = s.user_id

@@ -84,6 +84,6 @@ export interface ProfileData {
 }
 
 export interface Viewer {
-  /** Visitor's site-wide "mute profiles" setting. When false, autoplay is stripped. */
+  /** Visitor's own "Allow autoplay" setting (off by default). When not true, nothing plays on load. */
   allowAutoplay?: boolean;
 }

@@ -122,6 +122,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (join) return joinPost(ctx, join[1]);
     if (path === "/settings/password") return requireUser(ctx, (u) => changePassword(ctx, u));
     if (path === "/settings/authenticator") return requireUser(ctx, (u) => changeAuthenticator(ctx, u));
+    if (path === "/settings/autoplay") return requireUser(ctx, (u) => changeAutoplay(ctx, u));
     if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
     if (path === "/api/profile") return ctx.user ? profilePost(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (addFriend) return requireUser(ctx, (u) => friends.addFriend(ctx, u, addFriend[1]));
@@ -367,6 +368,15 @@ async function changeAuthenticator(ctx: Ctx, u: SessionUser): Promise<Response> 
   return page(views.settingsPage(u, base32Encode(newTotpSecret()), { ok: "Authenticator switched. Codes from the old one no longer work." }));
 }
 
+async function changeAutoplay(ctx: Ctx, u: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  if (!form) return formError(views.settingsPage(u, base32Encode(newTotpSecret()), { error: "That form didn't come through. Try again." }));
+  const on = form.get("allow_autoplay") === "on" ? 1 : 0;
+  await ctx.db.prepare("UPDATE users SET allow_autoplay = ? WHERE id = ?").bind(on, u.id).run();
+  const updated = { ...u, allow_autoplay: on };
+  return page(views.settingsPage(updated, base32Encode(newTotpSecret()), { ok: on ? "Autoplay is on. Profiles can start their music when you visit." : "Autoplay is off. Nothing plays until you press play." }));
+}
+
 async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
   await ctx.db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(u.id).run();
   return redirect("/login", { "Set-Cookie": clearSessionCookie() });
@@ -431,7 +441,8 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
     .first<{ id: number; username: string; display_name: string; compiled_json: string | null }>();
   if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
   const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
-  const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}`;
+  // `a=1` passes the visitor's own "Allow autoplay" setting to the profile frame.
+  const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}${u.allow_autoplay ? "&a=1" : ""}`;
   let frameOrigins: string[] = [];
   let hasScript = false;
   try {

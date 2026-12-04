@@ -20,7 +20,19 @@ export async function isLocked(db: D1Database, keys: string[], now: number): Pro
   return row !== null;
 }
 
+/**
+ * Failure rows hold an IP address (the "ip:" keys), so they don't outlive their purpose: rows
+ * whose window and lock both ended over a day ago are deleted on every sign-in, successful or
+ * not. The Privacy Policy (docs/PRIVACY.md) promises this.
+ */
+export const THROTTLE_KEEP_SECONDS = 86400;
+
+export async function pruneThrottle(db: D1Database, now: number): Promise<void> {
+  await db.prepare("DELETE FROM auth_throttle WHERE window_start < ?1 AND locked_until < ?1").bind(now - THROTTLE_KEEP_SECONDS).run();
+}
+
 export async function recordFailure(db: D1Database, key: string, rule: ThrottleRule, now: number): Promise<void> {
+  await pruneThrottle(db, now);
   const windowFloor = now - rule.windowSeconds;
   // On conflict, column names on the right-hand side refer to the row's old values.
   await db

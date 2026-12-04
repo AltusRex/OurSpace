@@ -3,6 +3,7 @@
 // as a string, so the profile frame starts it from a blob: URL with no network access.
 // Output: server/content/public/rt/lua-runtime.js (not committed; Wrangler runs this before deploys).
 import { build } from "esbuild";
+import { LICENSE_BANNER } from "./license-banner.mjs";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -51,7 +52,7 @@ const fengariPatches = {
   },
 };
 
-const common = { absWorkingDir: root, bundle: true, platform: "browser", target: "es2020", minify: true, legalComments: "none", logLevel: "warning", write: false };
+const common = { absWorkingDir: root, bundle: true, platform: "browser", target: "es2020", minify: true, legalComments: "none", banner: { js: LICENSE_BANNER }, logLevel: "warning", write: false };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.chdir(root);

@@ -50,6 +50,7 @@ ${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
 <main>
 ${content}
 </main>
+<footer class="site-foot"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/licenses">Licenses</a> · <a href="https://github.com/AltusRex/OurSpace" rel="noopener noreferrer">Source</a></footer>
 </body>
 </html>`;
 }
@@ -134,6 +135,7 @@ export function joinPage(token: string, secretB32: string, values: JoinValues, e
 <input type="password" id="pw-confirm" data-confirm="pw-new" autocomplete="new-password" required>
 <h2>Recovery</h2>
 ${authenticatorFields(secretB32, "member")}
+<p class="fine">By creating an account, you agree to the <a href="/terms" target="_blank">Terms of Service</a> and the <a href="/privacy" target="_blank">Privacy Policy</a>. You must be 13 or older.</p>
 <button type="submit">Create my account</button>
 <p class="form-status" role="status"></p>
 </form>`,
@@ -470,4 +472,9 @@ export function comingSoonPage(user: SessionUser, title: string, what: string): 
 
 export function messagePage(user: SessionUser | null, title: string, message: string): Html {
   return page(title, user, panel(title, html`<p>${message}</p><p><a href="/">Back to the front page</a></p>`, "narrow"));
+}
+
+/** /privacy and /terms: one of the documents in docs/, rendered by legal.ts. */
+export function legalPage(user: SessionUser | null, doc: { title: string; body: Html }): Html {
+  return page(doc.title, user, panel(doc.title, html`<div class="legal">${doc.body}</div>`));
 }

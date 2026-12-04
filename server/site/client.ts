@@ -111,6 +111,9 @@ main{max-width:960px;margin:16px auto;padding:0 16px}
 .panel{background:var(--panel);border:1px solid var(--line);margin-bottom:16px}
 .panel>h1,.panel>h2{margin:0;padding:6px 12px;background:var(--brand-2);color:#fff;font-size:15px}
 .panel>.body{padding:12px}
+.legal{max-width:46em}.legal h2{font-size:16px;margin:20px 0 6px;color:var(--brand-2)}.legal h3{font-size:14px;margin:16px 0 4px}.legal li{margin:4px 0}
+.fine{font-size:12px;color:var(--muted)}
+.site-foot{text-align:center;color:var(--muted);font-size:12px;padding:8px 16px 24px}.site-foot a{color:var(--muted)}
 .narrow{max-width:460px}
 label{display:block;font-weight:bold;margin:12px 0 4px}
 label .hint{font-weight:normal;color:var(--muted)}

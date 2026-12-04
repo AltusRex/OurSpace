@@ -1,6 +1,7 @@
 // Bundles the live profile editor (/edit) for the site Worker's static assets.
 // Output goes to server/site/public/static/ (not committed; Wrangler runs this before deploys).
 import { build } from "esbuild";
+import { LICENSE_BANNER } from "./license-banner.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +26,7 @@ await build({
   target: "es2022",
   minify: true,
   legalComments: "none",
+  banner: { js: LICENSE_BANNER },
   // Fengari (the Lua syntax check) reads process.env.FENGARICONF when it loads.
   define: { "process.env.NODE_ENV": '"production"', "process.env.FENGARICONF": "undefined", global: "globalThis" },
   plugins: [empty],

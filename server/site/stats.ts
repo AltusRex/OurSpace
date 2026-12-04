@@ -30,7 +30,7 @@ export type StatEvent =
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
-  [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback|bulletins)$/, ""],
+  [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback|bulletins|privacy|terms|licenses)$/, ""],
   [/^\/bulletins\/delete$/, ""],
   [/^\/join\/[^/]+$/, "/join/:invite"],
   [/^\/u\/[^/]+$/, "/u/:name"],

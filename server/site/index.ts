@@ -15,7 +15,7 @@ import * as friends from "./friends.js";
 import * as social from "./social.js";
 import { MAX_LAYOUT_BYTES, saveProfile } from "./profile-api.js";
 import { DUMMY_RECORD, hashForStorage, normalizeUsername, parseClientKey, PASSWORD_SCHEME, USERNAME_RE, verifyPassword } from "../shared/passwords.js";
-import { clearFailures, isLocked, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
+import { clearFailures, isLocked, pruneThrottle, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
 import { base32Decode, base32Encode, newTotpSecret, totpContext, verifyTotp } from "../shared/totp.js";
 import { CLIENT_JS, SITE_CSS } from "./client.js";
 import type { SiteEnv } from "./env.js";
@@ -30,6 +30,7 @@ import * as safety from "./safety.js";
 import * as bulletins from "./bulletins.js";
 import * as photos from "./photos.js";
 import * as savedBoxes from "./boxes.js";
+import * as legal from "./legal.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
@@ -83,6 +84,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     headers.set("Cache-Control", "no-cache");
     return new Response(res.body, { status: res.status, headers });
   }
+  if (method === "GET" && path === "/licenses") return asset(legal.noticesText, "text/plain; charset=utf-8");
   if (method === "GET" && path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8");
 
   if (method !== "GET" && method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD, POST" } });
@@ -110,6 +112,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
     if (path === "/") return homeView(ctx);
     if (path === "/login") return ctx.user ? redirect("/") : page(views.loginPage());
     if (path === "/recover") return page(views.recoverPage());
+    if (path === "/privacy") return page(views.legalPage(ctx.user, legal.privacy));
+    if (path === "/terms") return page(views.legalPage(ctx.user, legal.terms));
     if (join) return joinGet(ctx, join[1]);
     if (path === "/settings") return requireUser(ctx, async (u) => page(await settingsHtml(ctx, u, base32Encode(newTotpSecret()))));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.boardPage(ctx, u));
@@ -224,6 +228,7 @@ async function loginPost(ctx: Ctx): Promise<Response> {
     return formError(views.loginPage({ username, error: "Wrong username or password." }), 401);
   }
   await clearFailures(ctx.db, userKey);
+  await pruneThrottle(ctx.db, ctx.now);
   const session = await newSession(ctx.db, row.id, ctx.now);
   await ctx.db.batch(session.statements);
   ctx.track("login");

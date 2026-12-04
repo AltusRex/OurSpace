@@ -4,7 +4,7 @@
  *
  * Sitemap: /  /login  /recover  /join/:invite  /u/:name  /edit  /friends  /settings  /admin
  */
-import { ConfigError, decrypt, deriveKeys, encrypt, randomBytes, sha256Hex, timingSafeEqual, toB64url, utf8, type Keys } from "../shared/crypto.js";
+import { ConfigError, decrypt, deriveKeys, encrypt, sha256Hex, timingSafeEqual, utf8, type Keys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { signFrame } from "../shared/frame.js";
 import type { Html } from "../shared/html.js";
@@ -12,6 +12,7 @@ import { clearSessionCookie, clientIp, editorCsp, isSameOrigin, readForm, redire
 import { EMBED_PROVIDERS, profileSandbox } from "../../src/index.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import * as friends from "./friends.js";
+import * as social from "./social.js";
 import { MAX_LAYOUT_BYTES, saveProfile } from "./profile-api.js";
 import { DUMMY_RECORD, hashForStorage, normalizeUsername, parseClientKey, PASSWORD_SCHEME, USERNAME_RE, verifyPassword } from "../shared/passwords.js";
 import { clearFailures, isLocked, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
@@ -20,7 +21,10 @@ import { CLIENT_JS, SITE_CSS } from "./client.js";
 import type { SiteEnv } from "./env.js";
 import { loadSession, newSession, type SessionUser } from "./session.js";
 import * as views from "./views.js";
-import { asset, formError, json, page, requireAdmin, requireUser, type Ctx } from "./context.js";
+import * as invites from "./invites.js";
+import * as feedback from "./feedback.js";
+import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
+import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
 
@@ -30,10 +34,11 @@ const NO_JS = "Your browser needs JavaScript turned on to sign in here (it prote
 const INVITE_INVALID = "This invite link doesn't work. It may have been used already or expired. Ask the person who sent it for a new one.";
 
 export default {
-  async fetch(req: Request, env: SiteEnv): Promise<Response> {
+  async fetch(req: Request, env: SiteEnv, exec?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     let res: Response;
+    const events: StatEvent[] = [];
     try {
-      res = await route(req, env);
+      res = await route(req, env, events);
     } catch (err) {
       if (err instanceof ConfigError) {
         console.error(err.message);
@@ -46,11 +51,17 @@ export default {
     const headers = new Headers(res.headers);
     // Handlers may set a stricter or page-specific header (the editor's CSP); keep theirs.
     for (const [k, v] of Object.entries(siteSecurityHeaders(env.CONTENT_ORIGIN))) if (!headers.has(k)) headers.set(k, v);
+    const names = statNames(req.method, new URL(req.url).pathname, res.status, events);
+    if (names.length && env.DB) {
+      const write = recordStats(env.DB, nowSeconds(), names).catch((err) => console.error("stats", err));
+      if (exec) exec.waitUntil(write);
+      else await write;
+    }
     return new Response(req.method === "HEAD" ? null : res.body, { status: res.status, headers });
   },
 };
 
-async function route(req: Request, env: SiteEnv): Promise<Response> {
+async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
   const method = req.method === "HEAD" ? "GET" : req.method;
@@ -72,15 +83,17 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
   const now = nowSeconds();
   const db = env.DB;
   let keys: Promise<Keys> | undefined;
-  const ctx: Ctx = { req, env, db, url, now, user: await loadSession(db, req, now), keys: () => (keys ??= deriveKeys(env.AUTH_SECRET)) };
+  const ctx: Ctx = { req, env, db, url, now, user: await loadSession(db, req, now), keys: () => (keys ??= deriveKeys(env.AUTH_SECRET)), track: (e) => void events.push(e) };
 
   const join = /^\/join\/([A-Za-z0-9_-]{16,128})$/.exec(path);
   const profile = /^\/u\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const addFriend = /^\/friends\/add\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const friendsOf = /^\/friends\/of\/([A-Za-z0-9_]{3,20})$/.exec(path);
+  const convo = /^\/messages\/([A-Za-z0-9_]{3,20})$/.exec(path);
+  const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete)?$/.exec(path);
 
   if (method === "GET") {
-    if (path === "/") return page(views.homePage(ctx.user));
+    if (path === "/") return page(views.homePage(ctx.user, ctx.user ? await social.newMembersPanel(ctx, ctx.user) : undefined));
     if (path === "/login") return ctx.user ? redirect("/") : page(views.loginPage());
     if (path === "/recover") return page(views.recoverPage());
     if (join) return joinGet(ctx, join[1]);
@@ -92,6 +105,10 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
     if (addFriend) return requireUser(ctx, (u) => friends.addFriendPage(ctx, u, addFriend[1]));
     if (friendsOf) return requireUser(ctx, (u) => friends.friendsOfPage(ctx, u, friendsOf[1]));
+    if (path === "/messages") return requireUser(ctx, (u) => social.inboxPage(ctx, u));
+    if (convo) return requireUser(ctx, (u) => social.conversationPage(ctx, u, convo[1]));
+    if (path === "/invites") return requireInviter(ctx, (u) => invites.invitesPage(ctx, u));
+    if (path === "/feedback") return requireUser(ctx, (u) => feedback.feedbackPage(ctx, u, feedback.fromReferer(ctx), { sent: url.searchParams.has("sent") }));
   } else {
     if (path === "/login") return loginPost(ctx);
     if (path === "/logout") return logoutPost(ctx);
@@ -102,11 +119,17 @@ async function route(req: Request, env: SiteEnv): Promise<Response> {
     if (path === "/settings/signout-all") return requireUser(ctx, (u) => signOutEverywhere(ctx, u));
     if (path === "/api/profile") return ctx.user ? profilePost(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (addFriend) return requireUser(ctx, (u) => friends.addFriend(ctx, u, addFriend[1]));
+    if (convo) return requireUser(ctx, (u) => social.sendMessage(ctx, u, convo[1]));
+    if (comments) return requireUser(ctx, (u) => (comments[2] ? social.deleteComment(ctx, u, comments[1]) : commentPost(ctx, u, comments[1])));
     if (path === "/friends/respond") return requireUser(ctx, (u) => friends.respond(ctx, u));
     if (path === "/friends/remove") return requireUser(ctx, (u) => friends.cancelOrRemove(ctx, u));
     if (path === "/friends/top8") return requireUser(ctx, (u) => friends.saveTop8(ctx, u));
     if (path === "/admin/invites") return requireAdmin(ctx, (u) => createInvite(ctx, u));
     if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
+    if (path === "/admin/inviter") return requireAdmin(ctx, () => invites.setInviter(ctx));
+    if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
+    if (path === "/invites/revoke") return requireInviter(ctx, (u) => invites.revokePost(ctx, u));
+    if (path === "/feedback") return requireUser(ctx, (u) => feedback.feedbackPost(ctx, u));
   }
   return page(views.messagePage(ctx.user, "Not found", "There's nothing at this address."), 404);
 }
@@ -134,11 +157,13 @@ async function loginPost(ctx: Ctx): Promise<Response> {
   if (!row || !ok) {
     await recordFailure(ctx.db, userKey, LOGIN_PER_USER, ctx.now);
     await recordFailure(ctx.db, ipKey, LOGIN_PER_IP, ctx.now);
+    ctx.track("login-failed");
     return formError(views.loginPage({ username, error: "Wrong username or password." }), 401);
   }
   await clearFailures(ctx.db, userKey);
   const session = await newSession(ctx.db, row.id, ctx.now);
   await ctx.db.batch(session.statements);
+  ctx.track("login");
   return redirect("/", { "Set-Cookie": session.cookie });
 }
 
@@ -239,6 +264,7 @@ async function joinPost(ctx: Ctx, token: string): Promise<Response> {
   const user = await db.prepare("SELECT id FROM users WHERE username = ?").bind(username).first<{ id: number }>();
   const session = await newSession(db, user!.id, ctx.now);
   await db.batch(session.statements);
+  ctx.track("signup");
   return redirect(`/u/${username}`, { "Set-Cookie": session.cookie });
 }
 
@@ -283,6 +309,7 @@ async function recoverPost(ctx: Ctx): Promise<Response> {
   await ctx.db.batch(session.statements);
   await clearFailures(ctx.db, userKey);
   await clearFailures(ctx.db, `login:${username}`);
+  ctx.track("login");
   return redirect("/", { "Set-Cookie": session.cookie });
 }
 
@@ -339,29 +366,32 @@ async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
 /* ---------------------------------------------------------------- admin */
 
 async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
-  const [invites, users] = await Promise.all([
+  const [inviteRows, users, stats] = await Promise.all([
     ctx.db
       .prepare(
-        `SELECT i.id, i.note, i.created_at, i.expires_at, i.used_at, u.username AS used_by_name
-         FROM invites i LEFT JOIN users u ON u.id = i.used_by ORDER BY i.created_at DESC LIMIT 200`,
+        `SELECT i.id, i.note, i.created_at, i.expires_at, i.used_at, u.username AS used_by_name, c.username AS created_by_name
+         FROM invites i LEFT JOIN users u ON u.id = i.used_by LEFT JOIN users c ON c.id = i.created_by ORDER BY i.created_at DESC LIMIT 200`,
       )
       .all<views.InviteRow>(),
-    ctx.db.prepare("SELECT username, display_name, is_admin, created_at FROM users ORDER BY created_at LIMIT 500").all<views.UserRow>(),
+    ctx.db
+      .prepare(
+        `SELECT u.username, u.display_name, u.is_admin, u.can_invite, u.created_at, i.username AS invited_by_name
+         FROM users u LEFT JOIN users i ON i.id = u.invited_by ORDER BY u.created_at LIMIT 500`,
+      )
+      .all<views.UserRow>(),
+    ctx.db
+      .prepare("SELECT name, SUM(count) AS count FROM daily_stats WHERE day >= ? GROUP BY name ORDER BY count DESC LIMIT 40")
+      .bind(statDay(ctx.now - 6 * 86400))
+      .all<{ name: string; count: number }>(),
   ]);
-  return page(views.adminPage(u, invites.results, users.results, ctx.now, newLink, error), status);
+  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, ctx.now, newLink, error), status);
 }
 
 async function createInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
   if (!form) return adminView(ctx, u, undefined, "That form didn't come through.", 400);
-  const days = Math.min(30, Math.max(1, Math.floor(Number(form.get("days") ?? "7")) || 7));
-  const note = (form.get("note") ?? "").replace(CONTROL_CHARS, "").trim().slice(0, 80);
-  const token = toB64url(randomBytes(24));
-  await ctx.db
-    .prepare("INSERT INTO invites (token_hash, created_by, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(await sha256Hex(token), u.id, note, ctx.now, ctx.now + days * 86400)
-    .run();
-  return adminView(ctx, u, `${ctx.url.origin}/join/${token}`);
+  const { note, days } = invites.readInviteForm(form, 30);
+  return adminView(ctx, u, await invites.makeInvite(ctx, u, note, days));
 }
 
 async function revokeInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
@@ -373,7 +403,7 @@ async function revokeInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
 
 /* ---------------------------------------------------------------- profiles */
 
-async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<Response> {
+async function profileView(ctx: Ctx, u: SessionUser, rawName: string, commentError?: { error: string; draft: string }): Promise<Response> {
   const name = rawName.toLowerCase();
   if (name !== rawName) return redirect(`/u/${name}`);
   const owner = await ctx.db
@@ -387,8 +417,17 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   try {
     frameOrigins = owner.compiled_json ? ((JSON.parse(owner.compiled_json) as { frameOrigins?: string[] }).frameOrigins ?? []) : [];
   } catch {}
-  const rel = await friends.relation(ctx.db, u.id, owner.id);
-  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }), friends.friendButton(rel, owner)));
+  const [rel, list] = await Promise.all([friends.relation(ctx.db, u.id, owner.id), social.loadComments(ctx.db, owner.id)]);
+  const below = social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft);
+  return page(views.profilePage(u, owner, src, profileSandbox({ frameOrigins }), friends.friendButton(rel, owner), below), commentError ? 400 : 200);
+}
+
+async function commentPost(ctx: Ctx, u: SessionUser, name: string): Promise<Response> {
+  const owner = await friends.findUser(ctx.db, name);
+  if (!owner) return page(views.messagePage(u, "Not found", "Nobody here goes by that name."), 404);
+  const result = await social.postComment(ctx, u, owner);
+  if (!result.ok) return profileView(ctx, u, owner.username, result);
+  return redirect(`/u/${owner.username}#comments`);
 }
 
 /* ---------------------------------------------------------------- profile editing API */
@@ -419,6 +458,7 @@ async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {
     u.id,
     body,
   );
+  ctx.track(result.ok ? "profile-saved" : "profile-rejected");
   if (!result.ok) return json({ ok: false, error: result.error }, result.status);
   return json({ ok: true, diagnostics: result.compiled.diagnostics });
 }

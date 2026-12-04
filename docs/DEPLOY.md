@@ -105,3 +105,19 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   document itself still has `script-src 'none'`, lives on the cookieless content origin, and
   went through the sanitizer. Profiles without embeds keep the fully script-free sandbox.
 - **Free plan CPU:** compiling a typical layout takes about 2 ms, well inside the 10 ms limit.
+
+## Inviters, feedback and the weekly report
+
+- **Inviters.** On /admin, "Make inviter" lets a member invite people from their own Invite
+  page: up to 3 unused links at a time, 10 every 30 days, each lasting at most 7 days. Turning
+  it off deletes their unused links.
+- **Feedback.** Every page has a Feedback link. Notes are stored in D1, and
+  `.github/workflows/testbed-report.yml` files them as public GitHub issues (labelled
+  `feedback`) every 6 hours, without the member's name. The page tells members this first.
+- **Analytics.** The site counts page views by route (never usernames), failures and a few
+  events per day in `daily_stats`. /admin shows the last 7 days. Every Monday the same
+  workflow files a "Testbed report" issue with heuristic flags (errors, confusing pages, a
+  too-strict hustle filter, unused features).
+- **Setup.** Nothing new: the workflow reuses the `production` environment's
+  `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`. Run it by hand from
+  Actions → Testbed report → Run workflow.

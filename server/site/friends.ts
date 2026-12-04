@@ -70,9 +70,11 @@ export async function addFriend(ctx: Ctx, me: SessionUser, name: string): Promis
   const rel = await relation(ctx.db, me.id, them.id);
   if (rel === "received") {
     await ctx.db.batch(acceptStatements(ctx.db, me.id, them.id, ctx.now));
+    ctx.track("friend-accepted");
   } else if (rel === "none") {
     if ((await friendCount(ctx.db, me.id)) >= MAX_FRIENDS) return page(messageBox(me, "Too many friends", `You've reached ${MAX_FRIENDS} friends, the testbed's limit.`), 400);
     await ctx.db.prepare("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'pending', ?)").bind(me.id, them.id, ctx.now).run();
+    ctx.track("friend-request");
   }
   return redirect(back);
 }
@@ -81,7 +83,10 @@ export async function respond(ctx: Ctx, me: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
   const them = form ? await findUser(ctx.db, form.get("name") ?? "") : null;
   if (them) {
-    if (form!.get("action") === "accept") await ctx.db.batch(acceptStatements(ctx.db, me.id, them.id, ctx.now));
+    if (form!.get("action") === "accept") {
+      await ctx.db.batch(acceptStatements(ctx.db, me.id, them.id, ctx.now));
+      ctx.track("friend-accepted");
+    }
     else await ctx.db.prepare("DELETE FROM friends WHERE user_id = ? AND friend_id = ? AND status = 'pending'").bind(them.id, me.id).run();
   }
   return redirect(safeBack(form?.get("back") ?? null, "/friends"));

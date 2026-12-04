@@ -4,6 +4,7 @@ import type { Html } from "../shared/html.js";
 import { htmlResponse, redirect } from "../shared/http.js";
 import type { SiteEnv } from "./env.js";
 import type { SessionUser } from "./session.js";
+import type { StatEvent } from "./stats.js";
 import * as views from "./views.js";
 
 export interface Ctx {
@@ -14,6 +15,8 @@ export interface Ctx {
   now: number;
   user: SessionUser | null;
   keys: () => Promise<Keys>;
+  /** Counts an event in today's in-house analytics (server/site/stats.ts). */
+  track: (event: StatEvent) => void;
 }
 
 export const page = (body: Html, status = 200, headers: Record<string, string> = {}) => htmlResponse(body, status, headers);
@@ -33,6 +36,13 @@ export async function requireUser(ctx: Ctx, fn: (u: SessionUser) => Response | P
 export async function requireAdmin(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
   if (!ctx.user) return redirect("/login");
   if (!ctx.user.is_admin) return notFound(ctx);
+  return fn(ctx.user);
+}
+
+/** Admins and members an admin made inviters. */
+export async function requireInviter(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
+  if (!ctx.user) return redirect("/login");
+  if (!ctx.user.is_admin && !ctx.user.can_invite) return notFound(ctx);
   return fn(ctx.user);
 }
 

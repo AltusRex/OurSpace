@@ -4,6 +4,7 @@ import { MIN_PASSWORD_LENGTH } from "../shared/passwords.js";
 import { otpauthUri } from "../shared/totp.js";
 import { qrSvg } from "./qr.js";
 import type { SessionUser } from "./session.js";
+import { inviteTable, newLinkPanel } from "./invites.js";
 
 export const ASSET_VERSION = "1";
 
@@ -25,9 +26,12 @@ ${
   user
     ? html`<a class="nav" href="/u/${user.username}">My profile</a>
 <a class="nav" href="/edit">Edit</a>
-<a class="nav" href="/friends">Friends</a>
+<a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
+<a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
+${user.can_invite || user.is_admin ? html`<a class="nav" href="/invites">Invite</a>` : ""}
 <a class="nav" href="/settings">Settings</a>
 ${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
+<a class="nav" href="/feedback">Feedback</a>
 <form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form>`
     : html`<a class="nav" href="/login">Sign in</a>`
 }
@@ -44,7 +48,7 @@ const panel = (title: string, body: Html, cls = "") =>
 
 const errorLine = (error?: string) => (error ? html`<p class="error" role="alert">${error}</p>` : "");
 
-export function homePage(user: SessionUser | null): Html {
+export function homePage(user: SessionUser | null, extra?: Html): Html {
   if (!user) {
     return page(
       "Welcome",
@@ -58,19 +62,8 @@ No ads, no algorithms, no hustle.</p>
       ),
     );
   }
-  return page(
-    "Home",
-    user,
-    panel(
-      `Hi, ${user.display_name}!`,
-      html`<p>This is the testbed. Here's what works so far:</p>
-<ul>
-<li><a href="/u/${user.username}">Your profile page</a> (layouts arrive in the next stage)</li>
-<li><a href="/settings">Settings</a>: change your password or authenticator</li>
-${user.is_admin ? html`<li><a href="/admin">Admin</a>: invite people</li>` : ""}
-</ul>`,
-    ),
-  );
+  return page("Home", user, html`${panel(`Hi, ${user.display_name}!`, html`<p>Welcome to the OurSpace testbed.
+<a href="/edit">Decorate your profile</a>, find people below, and leave them a comment.</p>`)}${extra ?? ""}`);
 }
 
 export function loginPage(opts: { username?: string; error?: string } = {}): Html {
@@ -219,34 +212,37 @@ export interface InviteRow {
   expires_at: number;
   used_at: number | null;
   used_by_name: string | null;
+  created_by_name: string | null;
 }
 export interface UserRow {
   username: string;
   display_name: string;
   is_admin: number;
+  can_invite: number;
   created_at: number;
+  invited_by_name: string | null;
 }
 
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
-export function adminPage(user: SessionUser, invites: InviteRow[], users: UserRow[], now: number, newLink?: string, error?: string): Html {
+export function adminPage(
+  user: SessionUser,
+  invites: InviteRow[],
+  users: UserRow[],
+  stats: { name: string; count: number }[],
+  now: number,
+  newLink?: string,
+  error?: string,
+): Html {
   return page(
     "Admin",
     user,
     html`${errorLine(error)}
-${
-  newLink
-    ? panel(
-        "New invite link",
-        html`<p>Send this to the person you're inviting. It works once, and it won't be shown again.</p>
-<p class="link-box"><code>${newLink}</code></p>`,
-      )
-    : ""
-}
+${newLink ? newLinkPanel(newLink) : ""}
 ${panel(
   "Invite someone",
   html`<form method="post" action="/admin/invites">
-<label for="note">Who is it for? <span class="hint">(only admins see this)</span></label>
+<label for="note">Who is it for? <span class="hint">(only admins and you see this)</span></label>
 <input type="text" id="note" name="note" maxlength="80">
 <label for="days">Expires after (days)</label>
 <input type="number" id="days" name="days" value="7" min="1" max="30">
@@ -254,45 +250,39 @@ ${panel(
 </form>`,
   "narrow",
 )}
+${panel("Invites", inviteTable(invites, now, "/admin/invites/revoke", true))}
+<section class="panel" id="members"><h1>Members (${users.length})</h1><div class="body">
+<p class="muted">Inviters can make up to 3 open invite links at a time (10 every 30 days) from their Invite page. Turning it off deletes their unused links.</p>
+<table><thead><tr><th>Username</th><th>Name</th><th>Invited by</th><th>Joined</th><th>Can invite</th></tr></thead><tbody>${users.map(
+  (u) => html`<tr><td><a href="/u/${u.username}">${u.username}</a></td><td>${u.display_name}</td><td>${u.invited_by_name ?? ""}</td><td>${day(u.created_at)}</td><td>${
+    u.is_admin
+      ? "Admin"
+      : html`<form method="post" action="/admin/inviter"><input type="hidden" name="username" value="${u.username}"><input type="hidden" name="on" value="${u.can_invite ? "0" : "1"}"><button class="secondary small" type="submit">${u.can_invite ? "Inviter: turn off" : "Make inviter"}</button></form>`
+  }</td></tr>`,
+)}</tbody></table></div></section>
 ${panel(
-  "Invites",
-  invites.length
-    ? html`<table><thead><tr><th>For</th><th>Created</th><th>Status</th><th></th></tr></thead><tbody>${invites.map(
-        (i) => html`<tr><td>${i.note || "(no note)"}</td><td>${day(i.created_at)}</td><td>${
-          i.used_at
-            ? html`Used by <a href="/u/${i.used_by_name ?? ""}">${i.used_by_name ?? "a deleted account"}</a>`
-            : i.expires_at <= now
-              ? "Expired"
-              : html`Open until ${day(i.expires_at)}`
-        }</td><td>${
-          i.used_at
-            ? ""
-            : html`<form method="post" action="/admin/invites/revoke"><input type="hidden" name="id" value="${i.id}"><button class="secondary" type="submit">Delete</button></form>`
-        }</td></tr>`,
-      )}</tbody></table>`
-    : html`<p class="muted">No invites yet.</p>`,
-)}
-${panel(
-  `Members (${users.length})`,
-  html`<table><thead><tr><th>Username</th><th>Name</th><th>Joined</th></tr></thead><tbody>${users.map(
-    (u) => html`<tr><td><a href="/u/${u.username}">${u.username}</a>${u.is_admin ? " (admin)" : ""}</td><td>${u.display_name}</td><td>${day(u.created_at)}</td></tr>`,
-  )}</tbody></table>`,
+  "Last 7 days",
+  stats.length
+    ? html`<p class="muted">Daily counters only, no per-person tracking. The weekly report on GitHub flags anything unusual.</p>
+<table><thead><tr><th>What</th><th>Count</th></tr></thead><tbody>${stats.map((r) => html`<tr><td><code>${r.name}</code></td><td>${r.count}</td></tr>`)}</tbody></table>`
+    : html`<p class="muted">Nothing counted yet.</p>`,
 )}`,
   );
 }
 
-export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string, sandbox: string, friend: Html): Html {
+export function profilePage(user: SessionUser, owner: { username: string; display_name: string }, frameSrc: string, sandbox: string, friend: Html, below: Html): Html {
   const mine = user.username === owner.username;
   return page(
     owner.display_name,
     user,
     html`<div class="profile-bar"><h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>
-${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : friend}
-<a href="/friends/of/${owner.username}">Friends</a></div>
+${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
+<a href="/friends/of/${owner.username}">Friends</a> <a href="#comments">Comments</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
-  referrerpolicy="no-referrer" loading="eager"></iframe>`,
+  referrerpolicy="no-referrer" loading="eager"></iframe>
+${below}`,
   );
 }
 
@@ -308,7 +298,7 @@ export function editorPage(user: SessionUser): Html {
 <script src="/static/editor.js?v=${ASSET_VERSION}" defer></script>
 </head>
 <body class="editor-page">
-<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/friends">Friends</a><a href="/settings">Settings</a></nav>
+<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/friends">Friends</a><a href="/settings">Settings</a><a href="/feedback">Feedback</a></nav>
 <header class="band">
   <div class="head">
     <div>

@@ -37,7 +37,7 @@ export function feedbackIssue(row) {
       "",
       fence(row.body),
       "",
-      "_Filed automatically by `.github/workflows/testbed-report.yml`._",
+      "_Filed automatically by OurSpace feedback delivery._",
     ].join("\n"),
   };
 }
@@ -45,9 +45,9 @@ export function feedbackIssue(row) {
 export const ISSUE_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/issues\/\d+$/;
 
 /** SQL to mark one feedback row exported. id and url are checked, never interpolated raw. */
-export function markExportedSql(id, url, now) {
-  if (!Number.isInteger(id) || !Number.isInteger(now) || !ISSUE_URL_RE.test(url)) throw new Error("bad export values");
-  return `UPDATE feedback SET exported_at = ${now}, issue_url = '${url}' WHERE id = ${id} AND exported_at IS NULL`;
+export function markExportedSql(id, url, now, key) {
+  if (!Number.isInteger(id) || !Number.isInteger(now) || !ISSUE_URL_RE.test(url) || (key !== undefined && !/^[a-f0-9]{32}$/.test(key))) throw new Error("bad export values");
+  return `UPDATE feedback SET exported_at = ${now}, issue_url = '${url}' WHERE id = ${id}${key === undefined ? '' : ` AND export_key = '${key}'`} AND exported_at IS NULL`;
 }
 
 const sumWhere = (rows, pred) => rows.filter((r) => pred(r.name)).reduce((n, r) => n + r.count, 0);

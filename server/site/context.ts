@@ -17,6 +17,7 @@ export interface Ctx {
   keys: () => Promise<Keys>;
   /** Counts an event in today's in-house analytics (server/site/stats.ts). */
   track: (event: StatEvent) => void;
+  waitUntil?: (task: Promise<unknown>) => void;
 }
 
 export const page = (body: Html, status = 200, headers: Record<string, string> = {}) => htmlResponse(body, status, headers);

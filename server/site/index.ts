@@ -49,7 +49,7 @@ export default {
     let res: Response;
     const events: StatEvent[] = [];
     try {
-      res = await route(req, env, events);
+      res = await route(req, env, events, exec);
     } catch (err) {
       if (err instanceof ConfigError) {
         console.error(err.message);
@@ -77,7 +77,7 @@ export default {
   },
 };
 
-async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<Response> {
+async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
   const method = req.method === "HEAD" ? "GET" : req.method;
@@ -102,7 +102,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[]): Promise<R
   const now = nowSeconds();
   const db = env.DB;
   let keys: Promise<Keys> | undefined;
-  const ctx: Ctx = { req, env, db, url, now, user: await loadSession(db, req, now), keys: () => (keys ??= deriveKeys(env.AUTH_SECRET)), track: (e) => void events.push(e) };
+  const ctx: Ctx = { req, env, db, url, now, user: await loadSession(db, req, now), keys: () => (keys ??= deriveKeys(env.AUTH_SECRET)), track: (e) => void events.push(e), waitUntil: exec ? p => exec.waitUntil(p) : undefined };
 
   const join = /^\/join\/([A-Za-z0-9_-]{16,128})$/.exec(path);
   const profile = /^\/u\/([A-Za-z0-9_]{3,20})$/.exec(path);

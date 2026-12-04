@@ -50,13 +50,15 @@ jobs:
         env:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           BOOTSTRAP_INVITE: ${{ secrets.BOOTSTRAP_INVITE }}
+          GITHUB_FEEDBACK_TOKEN: ${{ secrets.GITHUB_FEEDBACK_TOKEN }}
         run: |
           node -e '
-            const { AUTH_SECRET, BOOTSTRAP_INVITE, RUNNER_TEMP } = process.env;
+            const { AUTH_SECRET, BOOTSTRAP_INVITE, GITHUB_FEEDBACK_TOKEN, RUNNER_TEMP } = process.env;
             if (!AUTH_SECRET || AUTH_SECRET.length < 32) { console.log("::error::AUTH_SECRET secret is missing or shorter than 32 characters"); process.exit(1); }
             const fs = require("fs");
             const site = { AUTH_SECRET };
             if (BOOTSTRAP_INVITE) site.BOOTSTRAP_INVITE = BOOTSTRAP_INVITE;
+            if (GITHUB_FEEDBACK_TOKEN) site.GITHUB_FEEDBACK_TOKEN = GITHUB_FEEDBACK_TOKEN;
             fs.writeFileSync(`${RUNNER_TEMP}/site-secrets.json`, JSON.stringify(site), { mode: 0o600 });
             fs.writeFileSync(`${RUNNER_TEMP}/content-secrets.json`, JSON.stringify({ AUTH_SECRET }), { mode: 0o600 });
           '

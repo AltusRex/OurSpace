@@ -9,6 +9,8 @@ export interface SiteEnv {
   CONTENT_ORIGIN: string;
   /** Optional one-time invite that creates the first (admin) account while there are no users. */
   BOOTSTRAP_INVITE?: string;
+  /** Optional repository-scoped Issues write token for immediate feedback delivery. */
+  GITHUB_FEEDBACK_TOKEN?: string;
   /** Static files built by scripts/build-editor.mjs (the editor bundle). */
   ASSETS?: { fetch(req: Request): Promise<Response> };
   /** The ourspace-photos R2 bucket. Missing until R2 is on for the account; photo uploads say so. */

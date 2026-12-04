@@ -135,8 +135,10 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
   page: up to 3 unused links at a time, 10 every 30 days, each lasting at most 7 days. Turning
   it off deletes their unused links.
 - **Feedback.** Every page has a Feedback link. Notes are stored in D1, and
-  `.github/workflows/testbed-report.yml` files them as public GitHub issues (labelled
-  `feedback`) every 6 hours, without the member's name. The page tells members this first.
+  `GITHUB_FEEDBACK_TOKEN` enables immediate background posting as public GitHub issues.
+  The recovery workflow runs every 30 minutes (subject to GitHub scheduling delays).
+  Migration 0011 adds a random delivery key and expiring claim; retries look for the
+  marker on existing issues before posting. The member's name is not included.
 - **Analytics.** The site counts page views by route (never usernames), failures and a few
   events per day in `daily_stats`. /admin shows the last 7 days. Every Monday the same
   workflow files a "Testbed report" issue with heuristic flags (errors, confusing pages, a
@@ -144,6 +146,15 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
 - **Setup.** Nothing new: the workflow reuses the `production` environment's
   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`. Run it by hand from
   Actions → Testbed report → Run workflow.
+
+### Enable immediate feedback delivery
+
+Create a fine-grained GitHub personal access token limited to AltusRex/OurSpace with
+repository Issues read/write permission. Add it as the **production** Actions environment
+secret `GITHUB_FEEDBACK_TOKEN` (not a variable). The next deployment installs it only on
+the site Worker. Without it, the D1 outbox and scheduled recovery still work. Never commit
+the token or include it in logs. The existing feedback workflow uses its ephemeral
+GITHUB_TOKEN, not this new credential.
 
 ## Editor diagnostics and UX signals
 

@@ -24,7 +24,8 @@ export type StatEvent =
   | "bulletin-hustle"
   | "block"
   | "comment-approved"
-  | "account-deleted";
+  | "account-deleted"
+  | "box-saved";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],

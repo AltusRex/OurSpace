@@ -5,7 +5,7 @@
  * Built by scripts/build-editor.mjs into server/site/public/static/editor.js.
  */
 import { compileLayout, type CompileOptions } from "../../../src/compile.js";
-import { renderProfileDocument } from "../../../src/render.js";
+import { hasScripts, renderProfileDocument } from "../../../src/render.js";
 import { EMBED_PROVIDERS } from "../../../src/containers.js";
 import type { Hooks } from "../../../src/hooks.js";
 import type { Diagnostic } from "../../../src/diagnostics.js";
@@ -23,6 +23,7 @@ import { STICKER_LABELS } from "../../shared/stickers.js";
 import { checkSyntax } from "../../../src/script/engine.js";
 import { DEFAULT_SCRIPT_LIMITS } from "../../../src/script/limits.js";
 import { setupScriptTab } from "../../../playground/script-tab.js";
+import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
 
 interface ProfileApi {
   username: string;
@@ -109,8 +110,9 @@ let savedJson = "";
 let ready = false;
 
 const store = new Store(livePreset(structuredClone(PRESETS.free.layout)));
-setupScriptTab(store, { checkSyntax });
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
+setupScriptTab(store, editor, { checkSyntax });
+setupMyBoxes(store, editor, apiLibrary());
 const viewport = new Viewport({ outer: $("frame-outer"), inner: $("frame-wrap"), frame: preview, overlay: $("overlay") }, () => editor.refresh());
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".views button"));
 for (const b of viewButtons)
@@ -174,8 +176,8 @@ function stopScript() {
 async function runScript() {
   if (!CONTENT) return;
   const compiled = await compileLayout(store.layout, compileOpts);
-  if (!compiled.script) {
-    status.textContent = "There's no script to run yet. Pick a starter in the Script tab.";
+  if (!hasScripts(compiled)) {
+    status.textContent = "There are no scripts to run yet. Pick a starter in the Script tab.";
     return;
   }
   const runtimeUrl = `${CONTENT}/rt/lua-runtime.js`;

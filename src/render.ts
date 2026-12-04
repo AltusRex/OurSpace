@@ -33,9 +33,12 @@ export interface ScriptRender {
   limits: ScriptLimits;
 }
 
-/** The runtime URL when this profile's script will run, else null. */
-const scriptRuntime = (profile: Pick<CompiledProfile, "script">, script?: ScriptRender | null): string | null =>
-  profile.script && script ? script.runtimeUrl : null;
+/** Whether the profile has any script: the profile script or one on a box. */
+export const hasScripts = (profile: Pick<CompiledProfile, "script" | "boxScripts">): boolean => !!profile.script || !!profile.boxScripts?.length;
+
+/** The runtime URL when this profile's scripts will run, else null. */
+const scriptRuntime = (profile: Pick<CompiledProfile, "script" | "boxScripts">, script?: ScriptRender | null): string | null =>
+  hasScripts(profile) && script ? script.runtimeUrl : null;
 
 export function contentSecurityPolicy(profile: CompiledProfile, mediaOrigin: string, script?: ScriptRender | null): string {
   const media = new URL(mediaOrigin).origin;
@@ -93,9 +96,11 @@ export function renderProfileDocument(profile: CompiledProfile, data: ProfileDat
   const viewer = opts.viewer ?? {};
   const body = renderBody(profile, data, viewer);
   const runtime = scriptRuntime(profile, opts.script);
-  // The script travels as an escaped data attribute: the runtime reads it as text.
+  // Scripts travel as escaped data attributes: the runtime reads them as text.
   const script = runtime
-    ? `\n<div id="sc-script" hidden data-src="${esc(profile.script)}" data-interactable="${profile.interactable ? "1" : "0"}" data-limits="${esc(
+    ? `\n<div id="sc-script" hidden data-src="${esc(profile.script ?? "")}" data-interactable="${profile.interactable ? "1" : "0"}" data-boxes="${esc(
+        JSON.stringify(profile.boxScripts ?? []),
+      )}" data-limits="${esc(
         JSON.stringify(opts.script!.limits),
       )}"></div>\n<script src="${esc(runtime)}" defer></script>`
     : "";

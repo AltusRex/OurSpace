@@ -195,7 +195,11 @@ return function(kind, a, b, c)
 end
 `;
 
-export function createEngine(source: string, limits: ScriptLimits, host: EngineHost): Engine {
+/**
+ * `owner` is the box the script is attached to: the script sees it as `self`. A profile-wide
+ * script has no owner.
+ */
+export function createEngine(source: string, limits: ScriptLimits, host: EngineHost, owner?: string): Engine {
   const L = laux.luaL_newstate();
   let running = false;
   let started = false;
@@ -363,6 +367,12 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
   budget = 1e9;
   if (lua.lua_pcall(L, 0, 1, 0) !== lua.LUA_OK) throw new Error("prelude failed: " + lua.lua_tojsstring(L, -1));
   const dispatchRef = laux.luaL_ref(L, lua.LUA_REGISTRYINDEX);
+  if (owner && BOX_NAME.test(owner)) {
+    lua.lua_getglobal(L, toLua("box"));
+    lua.lua_pushstring(L, toLua(owner));
+    if (lua.lua_pcall(L, 1, 1, 0) !== lua.LUA_OK) throw new Error("self failed: " + lua.lua_tojsstring(L, -1));
+    lua.lua_setglobal(L, toLua("self"));
+  }
 
   const stop = (reason: string) => {
     if (!running) return;

@@ -220,6 +220,17 @@ files may be refused. The system relies on members to upload only recordings the
 - **High scores.** `scores.submit(n)` goes frame → profile page → `POST /u/<name>/scores` as
   the signed-in visitor. Each visitor keeps their best score per profile, under their display
   name. Owners clear their board from the editor's Script tab.
+- **Shared boards (connected scripts, phase 1).** A host's script line `--@space starboard board`
+  opens a board when the profile is saved (`spaces`, migration `0014`); a friend's
+  `--@join host/starboard` pairs their profile with it (`space_members`), only while the two are
+  friends. In Lua, `space()` gives a handle with `submit`, `top` and `on_update`; the engine
+  refuses spaces the header didn't declare, and Lua never learns who the visitor is. A score goes
+  frame → profile page → `POST /spaces/submit` with the page's owner as `via`. The first time on
+  a board, the server answers 428 and the page (site origin, outside the profile's reach) asks
+  the visitor to Join; nothing is saved before they do (`space_players`). Pairing, friendship
+  and blocks are checked again on every score. Removing the `--@space` line closes the board but
+  keeps its scores. /admin → Settings: shared boards on or off, boards per profile, boards
+  joined per profile, profiles per board. Design: the "Connected Lua scripts" doc.
 - **Limits are settings.** /admin → Settings changes them live, with safe ranges: scripts on
   or off for the whole site, friends needed to unlock scripting (0 = everyone; admins and
   inviters always can), script size, steps per callback, errors before pausing, timers,

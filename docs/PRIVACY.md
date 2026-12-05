@@ -23,7 +23,7 @@ encrypted.
 
 **What you make and post.** Your profile (layout, CSS, HTML, boxes, scripts, headline and
 mood), photos and albums, saved boxes, comments, bulletins, private messages, friends and your Top 8, blocks, your
-comment-approval setting, your autoplay setting, high scores you set in profile games, invites
+comment-approval setting, your autoplay setting, high scores you set in profile games (and the shared boards you joined), invites
 you create (with any note you add), and feedback you send.
 
 **Audio uploads.** Your audio library stores the recordings you choose, your track labels,
@@ -86,7 +86,10 @@ you press play.
 
 Profile scripts run in your browser in a locked-down sandbox. They can't make network requests,
 read cookies, or learn who you are. If a profile has a high-score game, scores you set are saved
-with your username and shown on that profile.
+with your username and shown on that profile. Some games share a board between friends'
+profiles. The first time you score on a shared board, OurSpace asks whether you want to join it.
+If you do, your display name and best score are saved and shown on every profile that shows that
+board. Nothing is saved if you don't join.
 
 ## Who can see what
 

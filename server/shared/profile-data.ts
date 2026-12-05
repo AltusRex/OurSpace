@@ -2,6 +2,7 @@
 import type { ProfileData } from "../../src/model.js";
 import type { D1Database } from "./d1.js";
 import { photoUrl } from "./r2.js";
+import { loadSpaceBoards } from "./spaces.js";
 
 /** SQL for a member's profile-picture object key, given their users row alias. */
 const PICTURE = (u: string) => `(SELECT p.object_key FROM photos p WHERE p.id = ${u}.picture_photo_id AND p.user_id = ${u}.id)`;
@@ -63,6 +64,7 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
       text: c.body,
     })),
     scores: scores.results.map((r) => ({ name: r.display_name, url: `${site}/u/${r.username}`, score: r.score })),
+    spaceBoards: await loadSpaceBoards(db, owner, siteOrigin),
     blog: blog.results.map((b) => ({
       title: b.title,
       url: `${site}/blog/${b.id}`,

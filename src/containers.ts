@@ -9,6 +9,7 @@
  * `render` runs per page view. It only ever sees props that were already normalized at save
  * time (HTML sanitized, media re-hosted, links checked), and it must escape all text.
  */
+import { SPACE_REF } from "./script/spaces.js";
 import type { ProfileData, Viewer } from "./model.js";
 import type { AssetKind } from "./hooks.js";
 
@@ -397,12 +398,26 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
   "high-scores": {
     name: "high-scores",
     label: "High scores",
-    description: "The best scores from your profile script's game (scores.submit in your script).",
+    description: "The best scores from your profile script's game (scores.submit in your script), or from a board shared with friends.",
     defaultTitle: "High Scores",
-    props: [{ key: "count", label: "Scores shown", kind: "number", min: 1, max: 25, default: 10 }],
+    props: [
+      { key: "count", label: "Scores shown", kind: "number", min: 1, max: 25, default: 10 },
+      {
+        key: "space",
+        label: "Shared board (optional)",
+        kind: "text",
+        maxLength: 53,
+        default: "",
+        pattern: SPACE_REF,
+        patternHint: "a board name, like starboard, or a friend's board, like altusrex/starboard",
+      },
+    ],
     render: (p, { data }) => {
-      const rows = (data.scores ?? []).slice(0, p.count);
-      return `<ol class="high-scores" data-count="${esc(p.count)}">${rows
+      const want = String(p.space ?? "");
+      const shared = want ? data.spaceBoards?.find((b) => b.names.includes(want) || b.space === want) : undefined;
+      const rows = (want ? shared?.scores ?? [] : data.scores ?? []).slice(0, p.count);
+      const space = want ? ` data-space="${esc(shared?.space ?? want)}"` : "";
+      return `<ol class="high-scores" data-count="${esc(p.count)}"${space}>${rows
         .map((r) => `<li><a class="who" href="${esc(r.url)}" target="_top">${esc(r.name)}</a> <span class="score">${esc(r.score)}</span></li>`)
         .join("")}</ol>${rows.length ? "" : `<p class="empty">No scores yet. Be the first!</p>`}`;
     },

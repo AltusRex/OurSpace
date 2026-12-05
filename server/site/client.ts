@@ -90,10 +90,74 @@ export const CLIENT_JS = `"use strict";
     } catch {}
   });
 })();
+
+// Shared boards (connected scripts): a score for a board shared between friends' profiles. The
+// first time a visitor scores on a board, this page (not the profile, which can't draw here or
+// click for them) asks whether to Join. Nothing is saved until they do.
+(() => {
+  const frame = document.querySelector("iframe.profile-frame[data-via]");
+  if (!frame) return;
+  const via = frame.dataset.via;
+  const declined = new Set();
+  let prompt = null;
+  async function submit(space, score, join) {
+    try {
+      const res = await fetch("/spaces/submit", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ space: space, via: via, score: score, join: join === true }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 428 && body && body.join) return ask(space, score, body);
+      if (!res.ok || !body || !Array.isArray(body.top) || typeof body.space !== "string") return;
+      const names = body.space === space ? [space] : [space, body.space];
+      frame.contentWindow.postMessage({ type: "ourspace:space-board", space: body.space, names: names, list: body.top }, "*");
+    } catch {}
+  }
+  function ask(space, score, info) {
+    if (declined.has(space)) return;
+    if (prompt) {
+      if (prompt.space === space) prompt.score = Math.max(prompt.score, score);
+      return;
+    }
+    const box = document.createElement("div");
+    box.className = "space-join";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Join a shared board");
+    const text = document.createElement("p");
+    const pages = Number(info.pages) || 1;
+    text.textContent = "Join " + String(info.host || "") + "'s \u201c" + String(info.board || "") + "\u201d board? Your display name and best score will show on it, on " +
+      (pages === 1 ? "1 profile" : pages + " profiles") + ". Anyone who can see those profiles will see them.";
+    const yes = document.createElement("button");
+    yes.type = "button";
+    yes.textContent = "Join and post my score";
+    const no = document.createElement("button");
+    no.type = "button";
+    no.className = "secondary";
+    no.textContent = "Not now";
+    box.append(text, yes, " ", no);
+    prompt = { space: space, score: score, box: box };
+    const close = () => { box.remove(); prompt = null; };
+    yes.addEventListener("click", () => { const s = prompt.score; close(); submit(space, s, true); });
+    no.addEventListener("click", () => { declined.add(space); close(); });
+    document.body.appendChild(box);
+    yes.focus();
+  }
+  window.addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data;
+    if (!m || m.type !== "ourspace:space-score" || typeof m.space !== "string" || m.space.length > 60) return;
+    if (typeof m.score !== "number" || !isFinite(m.score)) return;
+    submit(m.space, Math.round(m.score), false);
+  });
+})();
 `;
 
 export const SITE_CSS = `
 *,*::before,*::after{box-sizing:border-box}
+.space-join{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;max-width:min(560px,calc(100vw - 32px));background:var(--panel);color:var(--ink);border:2px solid var(--accent);border-radius:8px;padding:12px 16px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.space-join p{margin:0 0 8px}
 :root{--bg:#e5e5e5;--panel:#fff;--ink:#111;--muted:#555;--brand:#036;--brand-2:#6699cc;--accent:#f60;--line:#b1d0f0;--bad:#b00020;--good:#06702a;
   font:14px/1.5 Verdana,Arial,sans-serif;color:var(--ink);background:var(--bg)}
 @media (prefers-color-scheme:dark){:root{--bg:#14161c;--panel:#1f232b;--ink:#e8e8ea;--muted:#a4a8b3;--brand:#0b1a2e;--brand-2:#3d6b99;--line:#33465e;--bad:#ff6b81;--good:#6fd68f}}

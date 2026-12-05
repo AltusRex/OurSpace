@@ -17,54 +17,54 @@ export interface ScriptStarter {
 
 const plain = { background: "transparent", "border-color": "transparent" };
 
-export const SCRIPT_STARTERS: Record<string, ScriptStarter> = {
-  "catch-the-star": {
-    label: "Catch the Star (game)",
-    description: "Visitors press Play, then click a jumping star as many times as they can in 20 seconds. Scores go to a High scores box.",
-    boxes: [
-      {
-        // One box holds the whole game, so it works in any layout: the star only ever jumps
-        // around inside it.
-        id: "game",
-        type: "group",
-        title: "Catch the Star!",
-        props: { direction: "column", gap: 0 },
-        style: { "min-height": "300px" },
-        placement: { x: 24, y: 24, w: 420, h: 320, z: 1 },
-        children: [
-          {
-            id: "score-label",
-            type: "box",
-            props: { html: "<p>Press Play, then click the star as many times as you can in 20 seconds!</p>" },
-            style: { ...plain, "font-weight": "bold", "text-align": "center" },
+/** The boxes of the Catch the Star game (without its scoreboard). */
+function starGame(): ContainerInstance[] {
+  return [
+    {
+      // One box holds the whole game, so it works in any layout: the star only ever jumps
+      // around inside it.
+      id: "game",
+      type: "group",
+      title: "Catch the Star!",
+      props: { direction: "column", gap: 0 },
+      style: { "min-height": "300px" },
+      placement: { x: 24, y: 24, w: 420, h: 320, z: 1 },
+      children: [
+        {
+          id: "score-label",
+          type: "box",
+          props: { html: "<p>Press Play, then click the star as many times as you can in 20 seconds!</p>" },
+          style: { ...plain, "font-weight": "bold", "text-align": "center" },
+        },
+        {
+          id: "star",
+          type: "box",
+          // Bare text, not a paragraph: paragraph margins would push the star out of its box.
+          props: { html: "★" },
+          style: {
+            ...plain,
+            "box-shadow": "none",
+            width: "48px",
+            height: "48px",
+            padding: "0",
+            margin: "8px auto 0",
+            "font-size": "40px",
+            "line-height": "48px",
+            "text-align": "center",
+            color: "#f60",
+            cursor: "pointer",
+            "user-select": "none",
           },
-          {
-            id: "star",
-            type: "box",
-            // Bare text, not a paragraph: paragraph margins would push the star out of its box.
-            props: { html: "★" },
-            style: {
-              ...plain,
-              "box-shadow": "none",
-              width: "48px",
-              height: "48px",
-              padding: "0",
-              margin: "8px auto 0",
-              "font-size": "40px",
-              "line-height": "48px",
-              "text-align": "center",
-              color: "#f60",
-              cursor: "pointer",
-              "user-select": "none",
-            },
-          },
-        ],
-      },
-      { id: "scores", type: "high-scores", props: { count: 10 }, placement: { x: 468, y: 24, w: 300, h: 320, z: 1 } },
-    ],
-    scriptBox: "game",
-    script: `--@interactable
--- Catch the Star: click the star as many times as you can in 20 seconds.
+        },
+      ],
+    },
+  ];
+}
+
+/** The Catch the Star script. `header` goes after --@interactable; `submit` replaces the score line. */
+function starScript(header: string, submit: string): string {
+  return `--@interactable
+${header}-- Catch the Star: click the star as many times as you can in 20 seconds.
 -- This script lives on the game box, so "self" is the game box.
 -- "--@interactable" covers it with a Play button: the game only starts
 -- when a visitor wants to play.
@@ -84,7 +84,7 @@ star:on("click", function()
     after(20, function()
       playing = false
       label:set_text("Time! You caught the star " .. score .. " times. Click it to play again.")
-      scores.submit(score)   -- goes to the High scores box
+      ${submit}
       sound.play("win")
     end)
   end
@@ -96,7 +96,46 @@ end)
 
 every(1.2, function() if playing then jump() end end)
 label:set_text("Click the star to start! You have 20 seconds.")
+`;
+}
+
+export const SCRIPT_STARTERS: Record<string, ScriptStarter> = {
+  "catch-the-star": {
+    label: "Catch the Star (game)",
+    description: "Visitors press Play, then click a jumping star as many times as they can in 20 seconds. Scores go to a High scores box.",
+    boxes: [...starGame(), { id: "scores", type: "high-scores", props: { count: 10 }, placement: { x: 468, y: 24, w: 300, h: 320, z: 1 } }],
+    scriptBox: "game",
+    script: starScript("", "scores.submit(score)   -- goes to the High scores box"),
+  },
+
+  "star-board-host": {
+    label: "Catch the Star, shared with friends (host)",
+    description: "The star game with a scoreboard your friends' profiles can share. Friends add the \"join\" starter with your username.",
+    boxes: [...starGame(), { id: "star-board", type: "high-scores", title: "Friends' Star Board", props: { count: 10, space: "starboard" }, placement: { x: 468, y: 24, w: 300, h: 320, z: 1 } }],
+    scriptBox: "game",
+    script: starScript(
+      `--@space starboard board
+-- "--@space" opens a board named "starboard" that friends' profiles can join.
+-- Friends pick the "join" starter and put your username in it.
+local board = space()
 `,
+      "board:submit(score)   -- goes to the shared board",
+    ),
+  },
+
+  "star-board-member": {
+    label: "Catch the Star, shared with friends (join a friend's board)",
+    description: "The star game, posting to a friend's shared board. Change \"yourfriend\" (twice) to the username of the friend who hosts it.",
+    boxes: [...starGame(), { id: "star-board", type: "high-scores", title: "Friends' Star Board", props: { count: 10, space: "yourfriend/starboard" }, placement: { x: 468, y: 24, w: 300, h: 320, z: 1 } }],
+    scriptBox: "game",
+    script: starScript(
+      `--@join yourfriend/starboard
+-- Change "yourfriend" above to the username of the friend who hosts the board,
+-- and in the High scores box's "Shared board" setting too. You need to be friends.
+local board = space()
+`,
+      "board:submit(score)   -- goes to your friend's shared board",
+    ),
   },
 
   slideshow: {

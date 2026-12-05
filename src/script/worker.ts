@@ -13,6 +13,8 @@ const t0 = performance.now();
 const handles = new Map<string, { h: ReturnType<typeof setTimeout>; repeat: boolean }>();
 const engines = new Map<string, Engine>();
 let bounds: { all: any; page: any } | null = null;
+const boards = new Map<string, { name: string; score: number }[]>();
+const rows = (list: any[]) => list.slice(0, 100).map((r: any) => ({ name: String(r?.name ?? ""), score: Number(r?.score) }));
 let batch: Command[] = [];
 
 function flush() {
@@ -54,6 +56,7 @@ function startUnit(unit: string, src: string, owner: string | undefined, rawLimi
   );
   engines.set(unit, engine);
   if (bounds) engine.bounds(bounds.all, bounds.page);
+  for (const [name, list] of boards) engine.space(name, list);
   engine.start();
 }
 
@@ -66,6 +69,11 @@ self_.onmessage = (e) => {
   if (m.t === "bounds" && m.bounds && typeof m.bounds === "object") {
     bounds = { all: m.bounds, page: m.page };
     for (const en of engines.values()) en.bounds(m.bounds, m.page);
+  } else if (m.t === "space" && typeof m.name === "string" && Array.isArray(m.list)) {
+    if (!boards.has(m.name) && boards.size >= 20) return;
+    const list = rows(m.list);
+    boards.set(m.name, list);
+    for (const en of engines.values()) en.space(m.name, list);
   } else if (m.t === "start") {
     startUnit(String(m.unit ?? "page"), String(m.src ?? ""), typeof m.owner === "string" ? m.owner : undefined, m.limits);
   } else {
@@ -73,7 +81,7 @@ self_.onmessage = (e) => {
       if (m.t === "event") en.event(String(m.box), m.ev);
       else if (m.t === "key") en.key(String(m.key));
       else if (m.t === "mouse") en.mouse(Number(m.x), Number(m.y));
-      else if (m.t === "scores" && Array.isArray(m.list)) en.scores(m.list.map((r: any) => ({ name: String(r?.name ?? ""), score: Number(r?.score) })));
+      else if (m.t === "scores" && Array.isArray(m.list)) en.scores(rows(m.list));
     }
   }
   flush();

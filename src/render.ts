@@ -103,7 +103,7 @@ export function renderProfileDocument(profile: CompiledProfile, data: ProfileDat
         JSON.stringify(profile.boxScripts ?? []),
       )}" data-limits="${esc(
         JSON.stringify(opts.script!.limits),
-      )}"></div>\n<script src="${esc(runtime)}" defer></script>`
+      )}" data-boards="${esc(JSON.stringify((data.spaceBoards ?? []).map((b) => ({ names: b.names, scores: b.scores.map((r) => ({ name: r.name, score: r.score })) }))))}"></div>\n<script src="${esc(runtime)}" defer></script>`
     : "";
   return `<!doctype html>
 <html lang="en">

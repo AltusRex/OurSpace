@@ -26,6 +26,8 @@ export interface ScriptLimits {
   scoreInterval: number;
   /** Sounds and notes the whole profile may start per second. 0 turns script sound off. */
   soundsPerSecond: number;
+  /** Memory one script may keep alive, in MB. Past it the script is stopped for good. */
+  maxMemoryMB: number;
 }
 
 export const DEFAULT_SCRIPT_LIMITS: ScriptLimits = {
@@ -40,6 +42,7 @@ export const DEFAULT_SCRIPT_LIMITS: ScriptLimits = {
   maxText: 500,
   scoreInterval: 2,
   soundsPerSecond: 8,
+  maxMemoryMB: 16,
 };
 
 /** Clamps untrusted limit values (from settings or the page) into ranges that stay safe. */
@@ -59,6 +62,7 @@ export function normalizeLimits(raw: Partial<Record<keyof ScriptLimits, unknown>
   clamp("flashesPerSecond", 1, 10);
   clamp("maxText", 10, 5000);
   clamp("scoreInterval", 0.5, 600);
+  clamp("maxMemoryMB", 1, 256);
   clamp("soundsPerSecond", 0, 30);
   return out;
 }

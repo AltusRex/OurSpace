@@ -46,8 +46,8 @@ comments, and block anyone. Blocking works both ways.
 
 ## Embeds, autoplay and outside services
 
-Profiles can embed players from YouTube, Vimeo, Spotify, SoundCloud and Bandcamp. Those
-services have their own terms and privacy policies, and we don't control them. Autoplay is on by
+Profiles can embed players from YouTube, Vimeo, Spotify, SoundCloud, Bandcamp, Mixcloud,
+Deezer, TikTok and the Internet Archive. Those services have their own terms and privacy policies, and we don't control them. Autoplay is on by
 default, so a profile may start playing music when you open it; you can turn that off in
 Settings.
 

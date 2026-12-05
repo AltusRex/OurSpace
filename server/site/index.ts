@@ -26,7 +26,7 @@ import * as invites from "./invites.js";
 import * as feedback from "./feedback.js";
 import { collectEditorDiagnostic, editorDiagnosticsPage, recordServerDiagnostic } from "./editor-diagnostics.js";
 import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
-import { canScript, loadSettings, saveSettings, SCRIPT_SETTINGS, MEDIA_SETTINGS } from "../shared/settings.js";
+import { allowedFrameOrigins, canScript, loadSettings, saveSettings, SCRIPT_SETTINGS, MEDIA_SETTINGS, EMBED_SETTINGS } from "../shared/settings.js";
 import * as scores from "./scores.js";
 import * as safety from "./safety.js";
 import * as bulletins from "./bulletins.js";
@@ -222,7 +222,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/admin/invites/revoke") return requireAdmin(ctx, (u) => revokeInvite(ctx, u));
     if (path === "/admin/inviter") return requireAdmin(ctx, () => invites.setInviter(ctx));
     if (path === "/admin/settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u));
-    if (path === "/admin/media-settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u, true));
+    if (path === "/admin/media-settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u, "media"));
+    if (path === "/admin/embed-settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u, "embeds"));
     if (scorePost) return ctx.user ? scores.submit(ctx, ctx.user, scorePost[1]) : json({ error: "Sign in first." }, 401);
     if (path === "/scores/clear") return requireUser(ctx, (u) => scores.clear(ctx, u));
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
@@ -600,13 +601,14 @@ async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: str
   return page(views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, audioUsage, !!ctx.env.PHOTOS, newLink, error), status);
 }
 
-async function saveAdminSettings(ctx: Ctx, u: SessionUser, media = false): Promise<Response> {
+async function saveAdminSettings(ctx: Ctx, u: SessionUser, group: "script" | "media" | "embeds" = "script"): Promise<Response> {
   const form = await readForm(ctx.req);
   if (!form) return adminView(ctx, u, undefined, "That form didn't come through.", 400);
   const values: Record<string, unknown> = {};
-  for (const spec of media ? MEDIA_SETTINGS : SCRIPT_SETTINGS) values[spec.key] = spec.kind === "boolean" ? (form.get(spec.key) === "1" ? 1 : 0) : form.get(spec.key) ?? spec.default;
+  const specs = group === "media" ? MEDIA_SETTINGS : group === "embeds" ? EMBED_SETTINGS : SCRIPT_SETTINGS;
+  for (const spec of specs) values[spec.key] = spec.kind === "boolean" ? (form.get(spec.key) === "1" ? 1 : 0) : form.get(spec.key) ?? spec.default;
   await saveSettings(ctx.db, values, ctx.now);
-  return redirect(media ? "/admin#media-settings" : "/admin#settings");
+  return redirect(group === "media" ? "/admin#media-settings" : group === "embeds" ? "/admin#embed-settings" : "/admin#settings");
 }
 
 async function createInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
@@ -648,7 +650,9 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
     frameOrigins = compiled.frameOrigins ?? [];
     hasScript = (typeof compiled.script === "string" && compiled.script.length > 0) || (Array.isArray(compiled.boxScripts) && compiled.boxScripts.length > 0);
   } catch {}
-  const scripted = hasScript && (await loadSettings(ctx.db)).scriptingEnabled;
+  const settings = await loadSettings(ctx.db);
+  frameOrigins = allowedFrameOrigins(frameOrigins, settings.embedsOff);
+  const scripted = hasScript && settings.scriptingEnabled;
   const rel = await friends.relation(ctx.db, u.id, owner.id);
   const bar = blocked === "i-blocked" ? safety.blockButton(blocked, owner) : html`${friends.friendButton(rel, owner)} ${rel === "self" ? "" : safety.blockButton(blocked, owner)}`;
   // Friends (and the owner) see a birthday note in the bar on the day itself.
@@ -716,7 +720,7 @@ async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {
     { db: ctx.db, keys: await ctx.keys(), contentOrigin: ctx.env.CONTENT_ORIGIN, fetch: ctx.env.FETCH ?? ((url, init) => fetch(url, init)), now: ctx.now },
     u.id,
     body,
-    { maxScriptBytes: settings.scriptLimits.maxBytes, maxScripts: settings.scriptLimits.maxScripts },
+    { maxScriptBytes: settings.scriptLimits.maxBytes, maxScripts: settings.scriptLimits.maxScripts, embedsOff: settings.embedsOff },
   );
   ctx.track(result.ok ? "profile-saved" : "profile-rejected");
   if (!result.ok) return json({ ok: false, error: result.error }, result.status);

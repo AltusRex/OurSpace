@@ -24,6 +24,8 @@ export interface CompileOptions {
   maxScriptBytes?: number;
   /** How many scripts one profile may have: the profile script plus box scripts (default 20). */
   maxScripts?: number;
+  /** Embed sites an admin switched off (keys of EMBED_PROVIDERS). Saving warns; the content Worker hides them. */
+  embedsOff?: readonly string[];
 }
 
 /** A normalized container: every prop is safe to print (after escaping text). */
@@ -158,6 +160,9 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
         props.id = id;
       }
       const prov = EMBED_PROVIDERS[props.provider as string];
+      if (opts.embedsOff?.includes(props.provider as string)) {
+        d.warn(label, `${prov.label} players are switched off on OurSpace right now. This one is saved, but visitors see a note instead until an admin turns ${prov.label} back on.`);
+      }
       const kinds = Object.keys(prov.kinds);
       const kind = kinds.includes(props.kind as string) ? (props.kind as string) : kinds[0];
       props.kind = kind;

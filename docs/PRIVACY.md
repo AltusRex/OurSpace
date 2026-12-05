@@ -75,8 +75,8 @@ working right away.
 
 ## Embedded players
 
-Music and video boxes play from YouTube (privacy-enhanced mode), Vimeo, Spotify, SoundCloud and
-Bandcamp. When a player loads, your browser connects to that service, which sees your IP address
+Music and video boxes play from YouTube (privacy-enhanced mode), Vimeo, Spotify, SoundCloud,
+Bandcamp, Mixcloud, Deezer, TikTok and the Internet Archive. When a player loads, your browser connects to that service, which sees your IP address
 and follows its own privacy policy. Players load when you press play, or as soon as you open a
 profile whose owner turned autoplay on. In the spirit of the old days, "Let profiles play music
 and videos when I visit" is **on by default**. Turn it off in Settings and nothing loads until

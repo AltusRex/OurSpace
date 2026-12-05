@@ -107,6 +107,8 @@ export interface ProfileData {
   blog?: { title: string; url: string; date: string; mood?: string }[];
   /** Link to the member's whole blog. */
   blogUrl?: string;
+  /** Embed sites an admin switched off: their players show a note instead and never load. */
+  embedsOff?: string[];
   /** Platform-generated links for the contact box (add friend, message, ...). */
   actions?: { label: string; url: string }[];
 }

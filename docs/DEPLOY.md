@@ -121,7 +121,9 @@ Then open `http://localhost:8787/join/<BOOTSTRAP_INVITE>`.
 - **Links** are checked at save time: every redirect is followed and each hop is compared with
   the blocklist (built-in list in `server/shared/links.ts` plus the `link_blocklist` table).
   Daily per-domain counts go to `link_stats`, with no user ids.
-- **Embeds** (YouTube videos and playlists, Vimeo, Spotify, SoundCloud, Bandcamp) can be added
+- **Embeds** (YouTube videos and playlists, Vimeo, Spotify, SoundCloud, Bandcamp, Mixcloud,
+  Deezer, TikTok, Internet Archive) can be added. Admins can switch each site off on /admin;
+  its players then show a note and leave the CSP. They can be added
   by pasting the link or the site's embed code; only the id is kept and the player address is
   rebuilt. A profile with an embed gets `allow-scripts allow-same-origin` on its frame, because
   a nested player can never have more permissions than the frame around it. The profile

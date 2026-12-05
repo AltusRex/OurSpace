@@ -110,11 +110,21 @@ export interface ProfileData {
   /** Best scores from this profile's script game, highest first (High scores box). */
   scores?: { name: string; url: string; score: number }[];
   /**
-   * Shared boards (connected scripts) this profile hosts or has joined. `space` is the full name
+   * Shared spaces (connected scripts: boards, stores, counters) this profile hosts or has joined. `space` is the full name
    * (host/name); `names` are the names this profile's boxes and scripts may use for it (the short
    * name too, on the host's own profile).
    */
-  spaceBoards?: { space: string; names: string[]; scores: { name: string; url: string; score: number }[] }[];
+  spaceBoards?: {
+    space: string;
+    names: string[];
+    /** "board" (default), "store" or "counter". */
+    kind?: string;
+    scores: { name: string; url: string; score: number }[];
+    /** A store's entries, newest first (no names: scripts never learn who wrote what). */
+    entries?: { key: string; value: string | number | boolean }[];
+    /** A counter's number. */
+    value?: number;
+  }[];
   /** Latest blog entries anyone who can see the profile may read, newest first (Blog box). */
   blog?: { title: string; url: string; date: string; mood?: string }[];
   /** Link to the member's whole blog. */

@@ -138,6 +138,95 @@ local board = space()
     ),
   },
 
+  "hug-counter": {
+    label: "Hug counter, shared with friends",
+    description: "A button that sends a hug. One count is shared by your page and every friend's page that joins it with --@join yourname/hugs.",
+    boxes: [
+      {
+        id: "hugs",
+        type: "group",
+        title: "Hugs",
+        props: { direction: "column", gap: 8 },
+        placement: { x: 24, y: 680, w: 300, h: 160, z: 1 },
+        children: [
+          { id: "hug-count", type: "box", props: { html: "<p>Hugs: loading…</p>" }, style: { ...plain, "font-size": "20px", "text-align": "center", "font-weight": "bold" } },
+          { id: "hug-button", type: "box", props: { html: "<p>🤗 Send a hug</p>" }, style: { "text-align": "center", cursor: "pointer", "border-radius": "8px" } },
+        ],
+      },
+    ],
+    scriptBox: "hugs",
+    script: `--@space hugs counter
+-- One shared number. Friends join it from their own pages with a script
+-- that starts with: --@join yourname/hugs  (put your username in).
+-- Visitors don't have to Join to add a hug: a counter keeps no names.
+
+local hugs = space()
+local count = box("hug-count")
+
+local function show(n) count:set_text("Hugs: " .. n) end
+hugs:on_change(show)
+show(hugs:value())
+
+box("hug-button"):on("click", function(b)
+  hugs:add(1)
+  b:scale(1.15, 0.1)
+  after(0.15, function() b:scale(1, 0.1) end)
+end)
+`,
+  },
+
+  "mood-poll": {
+    label: "Mood poll, shared with friends",
+    description: "Visitors pick their mood; the tally is shared by every friend's page that joins it with --@join yourname/moods. Each visitor has one vote and can change it.",
+    boxes: [
+      {
+        id: "moods",
+        type: "group",
+        title: "How's everyone feeling?",
+        props: { direction: "column", gap: 6 },
+        placement: { x: 348, y: 680, w: 320, h: 260, z: 1 },
+        children: [
+          { id: "mood-happy", type: "box", props: { html: "<p>😄 Happy</p>" }, style: { cursor: "pointer" } },
+          { id: "mood-sleepy", type: "box", props: { html: "<p>😴 Sleepy</p>" }, style: { cursor: "pointer" } },
+          { id: "mood-hyper", type: "box", props: { html: "<p>⚡ Hyper</p>" }, style: { cursor: "pointer" } },
+          { id: "mood-emo", type: "box", props: { html: "<p>🖤 Emo</p>" }, style: { cursor: "pointer" } },
+        ],
+      },
+    ],
+    scriptBox: "moods",
+    script: `--@space moods store
+-- A shared store: each visitor keeps their own "mood" entry, and everyone
+-- sees the tally. Friends join it with: --@join yourname/moods
+-- The first vote asks the visitor to Join; votes never show names.
+
+local moods = space()
+local choices = {
+  { box = "mood-happy", key = "happy", label = "😄 Happy" },
+  { box = "mood-sleepy", key = "sleepy", label = "😴 Sleepy" },
+  { box = "mood-hyper", key = "hyper", label = "⚡ Hyper" },
+  { box = "mood-emo", key = "emo", label = "🖤 Emo" },
+}
+
+local function tally()
+  local counts = {}
+  for _, e in ipairs(moods:entries()) do
+    if e.key == "mood" then counts[e.value] = (counts[e.value] or 0) + 1 end
+  end
+  local mine = moods:mine("mood")
+  for _, c in ipairs(choices) do
+    local mark = (mine == c.key) and "  ← you" or ""
+    box(c.box):set_text(c.label .. ": " .. (counts[c.key] or 0) .. mark)
+  end
+end
+
+for _, c in ipairs(choices) do
+  box(c.box):on("click", function() moods:set("mood", c.key) end)
+end
+moods:on_change(tally)
+tally()
+`,
+  },
+
   slideshow: {
     label: "Slideshow",
     description: "Fades between the pictures in a box every 3 seconds.",

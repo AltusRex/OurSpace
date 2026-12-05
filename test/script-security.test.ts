@@ -136,6 +136,19 @@ describe("scripted profiles", () => {
     expect(doc.match(/<script/g)).toHaveLength(1);
     expect(/data-boards="([^"]*)"/.exec(doc)![1]).not.toMatch(/[<>"]/);
   });
+
+  it("keeps shared store values inert in the page", async () => {
+    const evil = `"><script>alert(1)</script><img src=x onerror=alert(1)>`;
+    const c = await compileLayout(scripted("--@join pal/b\n"), { hooks: fakeHooks, mediaOrigin: MEDIA });
+    const doc = renderProfileDocument(
+      c,
+      { user: { name: "x" }, spaceBoards: [{ space: "pal/b", names: ["pal/b"], kind: "store", scores: [], entries: [{ key: "k", value: evil }] }] },
+      { mediaOrigin: MEDIA, script },
+    );
+    expect(doc.match(/<script/g)).toHaveLength(1);
+    expect(doc).not.toMatch(/<img src=x/);
+    expect(/data-boards="([^"]*)"/.exec(doc)![1]).not.toMatch(/[<>"]/);
+  });
 });
 
 describe("runtime build patches", () => {

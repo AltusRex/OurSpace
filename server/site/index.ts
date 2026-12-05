@@ -136,6 +136,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (join) return joinGet(ctx, join[1]);
     if (path === "/settings") return requireUser(ctx, async (u) => page(await settingsHtml(ctx, u, base32Encode(newTotpSecret()))));
     if (path === "/settings/profile") return requireUser(ctx, (u) => profileSettings(ctx, u));
+    if (path === "/spaces/read") return ctx.user ? spaces.read(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/audio") return requireUser(ctx, (u) => audio.audioPage(ctx, u));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.boardPage(ctx, u));
     if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
@@ -229,6 +230,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/scores/clear") return requireUser(ctx, (u) => scores.clear(ctx, u));
     if (path === "/spaces/submit") return ctx.user ? spaces.submit(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/spaces/clear") return requireUser(ctx, (u) => spaces.clear(ctx, u));
+    if (path === "/spaces/write") return ctx.user ? spaces.write(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/spaces/leave") return requireUser(ctx, (u) => spaces.leave(ctx, u));
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
     if (path === "/invites/revoke") return requireInviter(ctx, (u) => invites.revokePost(ctx, u));
     if (path === "/feedback") return requireUser(ctx, (u) => feedback.feedbackPost(ctx, u));
@@ -511,7 +514,8 @@ async function changeAccessibility(ctx: Ctx, u: SessionUser): Promise<Response> 
 
 async function settingsHtml(ctx: Ctx, u: SessionUser, newSecretB32: string, msg: views.SettingsMessages = {}): Promise<Html> {
   const prefs = await safety.loadPrivacy(ctx.db, u.id);
-  return views.settingsPage(u, newSecretB32, msg, safety.settingsPanels(u, prefs, ctx.url.searchParams.get("saved")));
+  const joined = spaces.joinedPanel(await spaces.joinedSpaces(ctx.db, u.id));
+  return views.settingsPage(u, newSecretB32, msg, html`${safety.settingsPanels(u, prefs, ctx.url.searchParams.get("saved"))}${joined}`);
 }
 
 type ProfileDraft = { displayName: string; headline: string; mood: string; birthMonth: string; birthDay: string };

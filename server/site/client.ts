@@ -91,65 +91,106 @@ export const CLIENT_JS = `"use strict";
   });
 })();
 
-// Shared boards (connected scripts): a score for a board shared between friends' profiles. The
-// first time a visitor scores on a board, this page (not the profile, which can't draw here or
-// click for them) asks whether to Join. Nothing is saved until they do.
+// Shared spaces (connected scripts): boards, stores and counters shared between friends'
+// profiles. The first time a visitor writes to a board or a store, this page (not the profile,
+// which can't draw here or click for them) asks whether to Join. Nothing is saved until they do.
+// While the profile is open, stores and counters are refreshed every so often.
 (() => {
   const frame = document.querySelector("iframe.profile-frame[data-via]");
   if (!frame) return;
   const via = frame.dataset.via;
   const declined = new Set();
   let prompt = null;
-  async function submit(space, score, join) {
+  const deliver = (asked, body) => {
+    if (!body || typeof body.space !== "string" || !body.data) return;
+    const names = body.space === asked ? [asked] : [asked, body.space];
+    frame.contentWindow.postMessage({ type: "ourspace:space-data", space: body.space, names: names, data: body.data }, "*");
+  };
+  async function send(url, asked, payload, join) {
     try {
-      const res = await fetch("/spaces/submit", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ space: space, via: via, score: score, join: join === true }),
-      });
+      payload.space = asked;
+      payload.via = via;
+      payload.join = join === true;
+      const res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await res.json().catch(() => ({}));
-      if (res.status === 428 && body && body.join) return ask(space, score, body);
-      if (!res.ok || !body || !Array.isArray(body.top) || typeof body.space !== "string") return;
-      const names = body.space === space ? [space] : [space, body.space];
-      frame.contentWindow.postMessage({ type: "ourspace:space-board", space: body.space, names: names, list: body.top }, "*");
+      if (res.status === 428 && body && body.join) return ask(url, asked, payload, body);
+      if (res.ok) deliver(asked, body);
     } catch {}
   }
-  function ask(space, score, info) {
-    if (declined.has(space)) return;
+  function ask(url, asked, payload, info) {
+    if (declined.has(asked)) return;
     if (prompt) {
-      if (prompt.space === space) prompt.score = Math.max(prompt.score, score);
+      // One question at a time; a later score on the same board replaces a lower one.
+      if (prompt.asked === asked && typeof payload.score === "number" && payload.score > (prompt.payload.score || -Infinity)) prompt.payload = payload;
       return;
     }
     const box = document.createElement("div");
     box.className = "space-join";
     box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", "Join a shared board");
+    box.setAttribute("aria-label", "Join a shared space");
     const text = document.createElement("p");
     const pages = Number(info.pages) || 1;
-    text.textContent = "Join " + String(info.host || "") + "'s \u201c" + String(info.board || "") + "\u201d board? Your display name and best score will show on it, on " +
-      (pages === 1 ? "1 profile" : pages + " profiles") + ". Anyone who can see those profiles will see them.";
+    const where = pages === 1 ? "1 profile" : pages + " profiles";
+    const what = info.kind === "store"
+      ? "What you add will show on it, on " + where + ", without your name."
+      : "Your display name and best score will show on it, on " + where + ".";
+    text.textContent = "Join " + String(info.host || "") + "'s “" + String(info.board || "") + "” " + (info.kind === "store" ? "space" : "board") + "? " + what +
+      " Anyone who can see those profiles will see it. You can leave and remove yours in Settings.";
     const yes = document.createElement("button");
     yes.type = "button";
-    yes.textContent = "Join and post my score";
+    yes.textContent = "Join";
     const no = document.createElement("button");
     no.type = "button";
     no.className = "secondary";
     no.textContent = "Not now";
     box.append(text, yes, " ", no);
-    prompt = { space: space, score: score, box: box };
+    prompt = { asked: asked, payload: payload, box: box };
     const close = () => { box.remove(); prompt = null; };
-    yes.addEventListener("click", () => { const s = prompt.score; close(); submit(space, s, true); });
-    no.addEventListener("click", () => { declined.add(space); close(); });
+    yes.addEventListener("click", () => { const p = prompt.payload; close(); send(url, asked, p, true); });
+    no.addEventListener("click", () => { declined.add(asked); close(); });
     document.body.appendChild(box);
     yes.focus();
   }
+  // Refreshing: ask for every space the scripts use, then keep asking for stores and counters.
+  let watched = [];
+  let timer = 0;
+  async function refresh() {
+    clearTimeout(timer);
+    if (!watched.length) return;
+    let wait = 20;
+    try {
+      const q = new URLSearchParams({ via: via });
+      watched.forEach((n) => q.append("space", n));
+      const res = await fetch("/spaces/read?" + q, { credentials: "same-origin" });
+      const body = await res.json();
+      if (Number(body.poll) >= 5) wait = Number(body.poll);
+      const live = [];
+      for (const s of Array.isArray(body.spaces) ? body.spaces : []) {
+        if (typeof s.asked !== "string") continue;
+        deliver(s.asked, s);
+        if (s.data && s.data.kind !== "board") live.push(s.asked);
+      }
+      watched = live;
+    } catch {}
+    if (watched.length) timer = setTimeout(() => (document.hidden ? (timer = setTimeout(refresh, wait * 1000)) : refresh()), wait * 1000);
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && watched.length) refresh(); });
   window.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow) return;
     const m = e.data;
-    if (!m || m.type !== "ourspace:space-score" || typeof m.space !== "string" || m.space.length > 60) return;
-    if (typeof m.score !== "number" || !isFinite(m.score)) return;
-    submit(m.space, Math.round(m.score), false);
+    if (!m || typeof m.type !== "string") return;
+    if (m.type === "ourspace:space-watch" && Array.isArray(m.names)) {
+      watched = m.names.filter((n) => typeof n === "string" && n.length <= 60).slice(0, 20);
+      refresh();
+      return;
+    }
+    if (typeof m.space !== "string" || m.space.length > 60) return;
+    if (m.type === "ourspace:space-score" && typeof m.score === "number" && isFinite(m.score)) send("/spaces/submit", m.space, { score: Math.round(m.score) });
+    else if (m.type === "ourspace:space-write" && m.op === "add" && typeof m.n === "number" && isFinite(m.n)) send("/spaces/write", m.space, { op: "add", n: Math.round(m.n) });
+    else if (m.type === "ourspace:space-write" && m.op === "set" && typeof m.key === "string") {
+      const v = m.value;
+      if (v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && isFinite(v))) send("/spaces/write", m.space, { op: "set", key: m.key.slice(0, 40), value: typeof v === "string" ? v.slice(0, 200) : v });
+    }
   });
 })();
 `;

@@ -15,7 +15,16 @@ export const MAX_STRING = 1024 * 1024;
 
 /** Source patches applied to Fengari. Each must match exactly once, or the build fails. */
 export const PATCHES = {
-  "lstrlib.js": [["const MAXSIZE = 2147483647;", `const MAXSIZE = ${MAX_STRING};`]],
+  "lstrlib.js": [
+    ["const MAXSIZE = 2147483647;", `const MAXSIZE = ${MAX_STRING};`],
+    // Pattern matching runs in JavaScript, where the instruction hook can't see it, so a pattern
+    // like ".-.-.-b" on a long string could spin for minutes. Each matcher call draws on a step
+    // budget the engine refills every callback (l_G.matchsteps; see src/script/engine.ts).
+    [
+      "const match = function(ms, s, p) {\n    let gotodefault = false;",
+      `const match = function(ms, s, p) {\n    if (--ms.L.l_G.matchsteps < 0) luaL_error(ms.L, to_luastring("this pattern took too long"));\n    let gotodefault = false;`,
+    ],
+  ],
   "lauxlib.js": [
     [
       "const luaL_prepbuffsize = function(B, sz) {\n    let newend = B.n + sz;",

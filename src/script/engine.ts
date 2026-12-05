@@ -8,6 +8,10 @@
  *    io, os, package/require, debug, load, loadstring, dofile, loadfile or collectgarbage.
  *  - Source is loaded as text only (no precompiled bytecode).
  *  - Every callback runs with an instruction budget; a script that keeps blowing it is paused.
+ *    Lua pattern matching (string.find & co.) runs in JavaScript, outside that count, so the
+ *    runtime build patches Fengari's matcher to draw on its own step budget (MATCH_STEPS).
+ *  - Memory is measured: at most every MEMORY_CHECK_INTERVAL seconds the engine walks what the
+ *    script keeps alive (luaLiveBytes) and stops it for good past `maxMemoryMB`.
  *  - The only way out is emit(), which turns calls into plain-data Commands. The frame checks
  *    every Command again before touching the page (see commands.ts).
  */
@@ -73,6 +77,8 @@ export interface EngineHost {
 }
 
 export interface Engine {
+  /** The Lua state, for tests that measure it. */
+  readonly _L: unknown;
   /** Runs the script's top level. Returns an error message, or null. */
   start(): string | null;
   timer(id: number): void;
@@ -254,12 +260,97 @@ end
  * `owner` is the box the script is attached to: the script sees it as `self`. A profile-wide
  * script has no owner.
  */
+/** Pattern-matching steps one callback may take (each step is one call of Fengari's matcher). */
+export const MATCH_STEPS = 2_000_000;
+/** Seconds between memory measurements of a running script. */
+export const MEMORY_CHECK_INTERVAL = 0.25;
+/** Objects one memory measurement may visit before it counts the script as too big. */
+const WALK_LIMIT = 4_000_000;
+
+/**
+ * Roughly how many bytes a Lua state keeps alive: every string, table entry, closure and
+ * coroutine reachable from its registry, globals, stacks and metatables. Stops counting once
+ * past `cap` (or after WALK_LIMIT objects) and returns Infinity, so a measurement stays cheap.
+ * It reads Fengari's internal objects; test/script-memory.test.ts fails if they change shape.
+ */
+export function luaLiveBytes(L: any, cap = Infinity): number {
+  const seen = new Set<object>();
+  const todo: any[] = [];
+  let bytes = 0;
+  let visits = 0;
+  const value = (tv: any) => {
+    if (!tv || tv.value === null || typeof tv.value !== "object") return;
+    if (!seen.has(tv.value)) {
+      seen.add(tv.value);
+      todo.push(tv.value);
+    }
+  };
+  const obj = (o: any) => {
+    if (o && typeof o === "object" && !seen.has(o)) {
+      seen.add(o);
+      todo.push(o);
+    }
+  };
+  value(L.l_G.l_registry);
+  for (const mt of L.l_G.mt ?? []) obj(mt);
+  obj(L);
+  while (todo.length) {
+    const o = todo.pop();
+    if (++visits > WALK_LIMIT || bytes > cap) return Infinity;
+    if (o.realstring instanceof Uint8Array) {
+      bytes += 32 + o.realstring.length; // a string
+    } else if (o.strong instanceof Map) {
+      // A table: its live entries, and the dead ones it keeps for next().
+      bytes += 64;
+      for (const map of [o.strong, o.dead_strong]) {
+        for (const e of map.values()) {
+          bytes += 48;
+          value(e.key);
+          value(e.value);
+        }
+        visits += map.size;
+      }
+      obj(o.metatable);
+    } else if (Array.isArray(o.stack) && o.l_G) {
+      // A thread (the main state or a coroutine): its whole stack.
+      bytes += 64 + o.stack.length * 16;
+      for (const tv of o.stack) value(tv);
+      visits += o.stack.length;
+    } else if (Array.isArray(o.upvals)) {
+      bytes += 32 + o.upvals.length * 16; // a Lua function; its code is capped by the script size
+      for (const tv of o.upvals) value(tv);
+    } else if (Array.isArray(o.upvalue)) {
+      bytes += 32 + o.upvalue.length * 16; // a native function with upvalues
+      for (const tv of o.upvalue) value(tv);
+    } else if ("uservalue" in o) {
+      bytes += 32;
+      obj(o.metatable);
+      value(o.uservalue);
+    }
+  }
+  return bytes;
+}
+
 export function createEngine(source: string, limits: ScriptLimits, host: EngineHost, owner?: string): Engine {
   const L = laux.luaL_newstate();
   let running = false;
   let started = false;
   let strikes = 0;
   let budget = 0;
+  // Memory: measured now and then (see luaLiveBytes). Once over the limit the script is stopped
+  // for good, not just this callback: what it holds stays allocated until it's let go.
+  const maxBytes = limits.maxMemoryMB * 1024 * 1024;
+  let lastMeasure = -Infinity;
+  let tooBig = false;
+  const TOO_BIG = `this script used more than ${limits.maxMemoryMB} MB of memory and was stopped`;
+  const overMemory = (): boolean => {
+    if (tooBig) return true;
+    const t = host.now();
+    if (t - lastMeasure < MEMORY_CHECK_INTERVAL) return false;
+    lastMeasure = t;
+    tooBig = luaLiveBytes(L, maxBytes) > maxBytes;
+    return tooBig;
+  };
   let windowStart = 0;
   let sentThisSecond = 0;
   const live = new Map<number, boolean>(); // timer id -> repeats
@@ -292,6 +383,7 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
     (L2: unknown) => {
       budget -= 1000;
       if (budget < 0) laux.luaL_error(L2, toLua("this script took too long and was stopped (is there a loop that never ends?)"));
+      if (overMemory()) laux.luaL_error(L2, toLua(TOO_BIG));
     },
     lua.LUA_MASKCOUNT,
     1000,
@@ -477,16 +569,39 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
     host.stopped(reason);
   };
 
+  /** Stops the script and lets go of everything it holds, so the memory can be reclaimed. */
+  const release = (reason: string) => {
+    stop(reason);
+    lua.lua_settop(L, 0);
+    lua.lua_pushglobaltable(L);
+    lua.lua_pushnil(L);
+    while (lua.lua_next(L, -2) !== 0) {
+      lua.lua_pop(L, 1);
+      lua.lua_pushvalue(L, -1);
+      lua.lua_pushnil(L);
+      lua.lua_rawset(L, -4);
+    }
+    lua.lua_settop(L, 0);
+    laux.luaL_unref(L, lua.LUA_REGISTRYINDEX, dispatchRef);
+  };
+
   /** Runs the function on top of the stack (with `nargs` args above it) under a fresh budget. */
   const call = (nargs: number): string | null => {
     budget = limits.instructionsPerCall;
+    L.l_G.matchsteps = MATCH_STEPS; // read by the patched pattern matcher (scripts/build-runtime.mjs)
     const status = lua.lua_pcall(L, nargs, 0, 0);
+    if (status === lua.LUA_OK && overMemory()) {
+      host.emit({ op: "log", text: `Error: ${TOO_BIG}` });
+      release(TOO_BIG);
+      return TOO_BIG;
+    }
     if (status === lua.LUA_OK) return null;
     const msg = lua.lua_type(L, -1) === lua.LUA_TSTRING ? String(lua.lua_tojsstring(L, -1)) : "the script stopped with an error";
     lua.lua_pop(L, 1);
     const clean = msg.replace(/^script:/, "line ").replace(/^prelude:\d+: /, "");
     host.emit({ op: "log", text: `Error: ${clean}`.slice(0, 500) });
-    if (++strikes >= limits.strikes) stop(clean);
+    if (tooBig) release(TOO_BIG);
+    else if (++strikes >= limits.strikes) stop(clean);
     return clean;
   };
 
@@ -512,6 +627,7 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
   };
 
   return {
+    _L: L,
     get running() {
       return running;
     },

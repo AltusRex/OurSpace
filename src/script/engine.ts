@@ -22,6 +22,7 @@ import coMod from "fengari/src/lcorolib.js";
 import defsMod from "fengari/src/defs.js";
 import type { ScriptLimits } from "./limits.js";
 import { isSoundName, MAX_NOTE, noteFrequency, SOUND_NAMES, WAVES, type Wave } from "./sound.js";
+import { declaredSpaceNames, parseSpaceTags } from "./spaces.js";
 
 const lua = luaMod as any;
 const laux = lauxMod as any;
@@ -46,6 +47,8 @@ export type Command =
   | { op: "listen"; box: string; event: ListenEvent }
   | { op: "keys" }
   | { op: "score"; n: number }
+  /** A score for a shared board (a space), by the name the script declared. */
+  | { op: "space"; space: string; n: number }
   | { op: "sound"; name: string; volume: number; pitch: number }
   | { op: "note"; freq: number; time: number; volume: number; wave: Wave }
   | { op: "log"; text: string };
@@ -79,6 +82,8 @@ export interface Engine {
   /** Where each named box is, and the size of the whole profile canvas. */
   bounds(all: Record<string, BoxBounds>, page?: { w: number; h: number }): void;
   scores(list: { name: string; score: number }[]): void;
+  /** The latest top scores of a shared board, by a name the script may use for it. */
+  space(name: string, list: { name: string; score: number }[]): void;
   readonly running: boolean;
 }
 
@@ -175,6 +180,24 @@ scores = {
   on_update = function(fn) handlers["\0scores"] = fn end,
   top = function() return board end,
 }
+-- Shared boards (spaces). A script may only open the spaces its header declares:
+-- "--@space name board" for its own, "--@join host/name" for a friend's.
+local spacelists, spacehandlers = {}, {}
+local Space = {}
+Space.__index = Space
+Space.__tostring = function(s) return "space(" .. s.name .. ")" end
+function space(name)
+  if name ~= nil and type(name) ~= "string" then error("space() needs a space name, like space(\"altusrex/starboard\")", 2) end
+  name = emit("space-check", name)
+  return setmetatable({ name = name }, Space)
+end
+function Space:submit(n) emit("space", self.name, check(n, "score", "submit")); return self end
+function Space:top() return spacelists[self.name] or {} end
+function Space:on_update(fn)
+  if type(fn) ~= "function" then error("on_update() needs a function to run", 2) end
+  spacehandlers[self.name] = fn
+  return self
+end
 local function sound_opts(o, fn)
   if o == nil then return 1, 0, "sine" end
   if type(o) ~= "table" then error(fn .. " options must be a table like { volume = 0.5 }", 3) end
@@ -219,6 +242,10 @@ return function(kind, a, b, c)
     board = a
     local h = handlers["\0scores"]
     if h then h(a) end
+  elseif kind == "space" then
+    spacelists[a] = b
+    local h = spacehandlers[a]
+    if h then h(b) end
   end
 end
 `;
@@ -236,6 +263,7 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
   let windowStart = 0;
   let sentThisSecond = 0;
   const live = new Map<number, boolean>(); // timer id -> repeats
+  const spaceNames = declaredSpaceNames(parseSpaceTags(source));
 
   for (const [name, open] of [
     ["_G", (baseMod as any).luaopen_base],
@@ -353,6 +381,31 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
         if (n !== null) send({ op: "score", n: Math.round(n) });
         break;
       }
+      case "space-check": {
+        // space() with no name means the one space the header declares.
+        let name = argStr(2);
+        if (name === null && lua.lua_type(Lc, 2) <= 0 && spaceNames.size === 1) name = [...spaceNames][0];
+        name = name?.toLowerCase() ?? null;
+        if (name === null || !spaceNames.has(name)) {
+          const shown = name === null ? "space()" : `space("${name.slice(0, 60)}")`;
+          laux.luaL_error(
+            Lc,
+            toLua(
+              name === null && spaceNames.size > 1
+                ? "space() needs a name when the script declares more than one space"
+                : `${shown} needs a line at the top of the script: --@join host/name for a friend's board, or --@space name board for your own`,
+            ),
+          );
+        }
+        lua.lua_pushstring(Lc, toLua(name!));
+        return 1;
+      }
+      case "space": {
+        const name = argStr(2);
+        const n = finite(argNum(3), -1e12, 1e12);
+        if (name !== null && spaceNames.has(name) && n !== null) send({ op: "space", space: name, n: Math.round(n) });
+        break;
+      }
       case "sound": {
         const name = argStr(2);
         if (name === null || !isSoundName(name)) laux.luaL_error(Lc, toLua(`sound.play knows ${SOUND_NAMES.map((n) => `"${n}"`).join(", ")}, not "${String(name).slice(0, 20)}"`));
@@ -444,6 +497,20 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
     call(push());
   };
 
+  /** Pushes a board as a Lua list of { name = ..., score = ... } tables. */
+  const pushBoard = (list: { name: string; score: number }[]) => {
+    const rows = Array.isArray(list) ? list.slice(0, 100) : [];
+    lua.lua_createtable(L, rows.length, 0);
+    rows.forEach((row, i) => {
+      lua.lua_createtable(L, 0, 2);
+      lua.lua_pushstring(L, toLua(String(row?.name ?? "").slice(0, 60)));
+      lua.lua_setfield(L, -2, toLua("name"));
+      pushNum(Number.isFinite(row?.score) ? row.score : 0);
+      lua.lua_setfield(L, -2, toLua("score"));
+      lua.lua_rawseti(L, -2, i + 1);
+    });
+  };
+
   return {
     get running() {
       return running;
@@ -519,18 +586,19 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
         return 4;
       });
     },
+    space(name, list) {
+      if (!spaceNames.has(name)) return;
+      dispatch(() => {
+        lua.lua_pushliteral(L, "space");
+        lua.lua_pushstring(L, toLua(name));
+        pushBoard(list);
+        return 3;
+      });
+    },
     scores(list) {
       dispatch(() => {
         lua.lua_pushliteral(L, "scores");
-        lua.lua_createtable(L, list.length, 0);
-        list.slice(0, 100).forEach((row, i) => {
-          lua.lua_createtable(L, 0, 2);
-          lua.lua_pushstring(L, toLua(String(row.name).slice(0, 60)));
-          lua.lua_setfield(L, -2, toLua("name"));
-          pushNum(Number.isFinite(row.score) ? row.score : 0);
-          lua.lua_setfield(L, -2, toLua("score"));
-          lua.lua_rawseti(L, -2, i + 1);
-        });
+        pushBoard(list);
         return 2;
       });
     },

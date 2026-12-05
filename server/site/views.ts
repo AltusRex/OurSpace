@@ -361,7 +361,7 @@ export function profilePage(
 ${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
 <a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/photos">Photos</a> <a href="/u/${owner.username}/blog">Blog</a> <a href="/u/${owner.username}/comments">Comments</a></div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
-  sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores"` : ""}
+  sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores" data-via="${owner.username}"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
   referrerpolicy="no-referrer" loading="eager"></iframe>`,
     { script: scripted, bodyClass: "profile-view" },
@@ -456,12 +456,14 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
             <li><code>b:on("click" | "hover" | "leave", function(b) ... end)</code>, <code>on_key(function(key) ... end)</code>, <code>mouse()</code>, <code>page_size()</code>, <code>all_boxes()</code> (every box on the profile, top to bottom)</li>
             <li><code>after(seconds, fn)</code>, <code>every(seconds, fn)</code>, <code>cancel(id)</code>, <code>random(a, b)</code>, <code>now()</code>, <code>print(...)</code></li>
             <li><code>scores.submit(n)</code> sends a score to your High scores box; <code>scores.on_update(fn)</code>, <code>scores.top()</code></li>
+            <li>Shared boards with friends: put <code>--@space starboard board</code> at the top of a script to host a board named "starboard". A friend puts <code>--@join yourname/starboard</code> at the top of theirs. Then <code>local b = space()</code>, <code>b:submit(n)</code>, <code>b:on_update(fn)</code>, <code>b:top()</code>. Set a High scores box's "Shared board" to show it. Visitors press Join before their name goes on a shared board, and only friends' profiles can join yours.</li>
             <li>Start a script with <code>--@interactable</code> to make visitors press Play first. On a box's script, the Play button covers that box; add a box name, like <code>--@interactable game</code>, to put it on another box.</li>
             <li>Like a box you made? "Save to My boxes" in the Design tab keeps it, script and all, to add again later.</li>
           </ul>
           <p>Scripts can't reach the internet, other pages or anyone's account, and one that runs too long is paused.</p>
         </details>
         <form method="post" action="/scores/clear" class="panel-note"><button type="submit" class="secondary">Clear my high scores</button></form>
+        <form method="post" action="/spaces/clear" class="panel-note"><label>Clear a shared board you host: <input name="name" required pattern="[a-z][a-z0-9-]{0,31}" maxlength="32" placeholder="starboard" aria-label="Board name"></label> <button type="submit" class="secondary">Clear board</button></form>
       </div>
       <div id="pane-boxes" role="tabpanel" aria-labelledby="tab-boxes" hidden>
         <p class="panel-note">The boxes on your profile: type, placement, settings and styles.</p>

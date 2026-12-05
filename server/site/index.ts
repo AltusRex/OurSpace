@@ -28,6 +28,7 @@ import { collectEditorDiagnostic, editorDiagnosticsPage, recordServerDiagnostic 
 import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
 import { allowedFrameOrigins, canScript, loadSettings, saveSettings, SCRIPT_SETTINGS, MEDIA_SETTINGS, EMBED_SETTINGS } from "../shared/settings.js";
 import * as scores from "./scores.js";
+import * as spaces from "./spaces.js";
 import * as safety from "./safety.js";
 import * as bulletins from "./bulletins.js";
 import * as photos from "./photos.js";
@@ -226,6 +227,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/admin/embed-settings") return requireAdmin(ctx, (u) => saveAdminSettings(ctx, u, "embeds"));
     if (scorePost) return ctx.user ? scores.submit(ctx, ctx.user, scorePost[1]) : json({ error: "Sign in first." }, 401);
     if (path === "/scores/clear") return requireUser(ctx, (u) => scores.clear(ctx, u));
+    if (path === "/spaces/submit") return ctx.user ? spaces.submit(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/spaces/clear") return requireUser(ctx, (u) => spaces.clear(ctx, u));
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
     if (path === "/invites/revoke") return requireInviter(ctx, (u) => invites.revokePost(ctx, u));
     if (path === "/feedback") return requireUser(ctx, (u) => feedback.feedbackPost(ctx, u));
@@ -724,5 +727,7 @@ async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {
   );
   ctx.track(result.ok ? "profile-saved" : "profile-rejected");
   if (!result.ok) return json({ ok: false, error: result.error }, result.status);
-  return json({ ok: true, diagnostics: result.compiled.diagnostics });
+  // Shared boards follow the scripts' --@space and --@join lines.
+  const boardNotes = await spaces.syncSpaces(ctx.db, u, result.compiled, settings.spaces, ctx.now);
+  return json({ ok: true, diagnostics: [...result.compiled.diagnostics, ...boardNotes] });
 }

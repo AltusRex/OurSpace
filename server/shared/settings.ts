@@ -27,7 +27,11 @@ export const SCRIPT_SETTINGS: SettingSpec[] = [
   { key: "script_max_timers", label: "Timers at once", hint: "after() and every() timers waiting at the same time.", kind: "number", min: 1, max: 500, default: DEFAULT_SCRIPT_LIMITS.maxTimers },
   { key: "script_flashes", label: "Flashes per second per box", hint: "Show/hide and colour changes. Keep this at 3 or less to protect people from strobing.", kind: "number", min: 1, max: 10, default: DEFAULT_SCRIPT_LIMITS.flashesPerSecond },
   { key: "script_sounds_per_second", label: "Script sounds per second", hint: "Per profile. Sounds only play after the visitor clicks or presses a key in the profile. 0 = scripts make no sound.", kind: "number", min: 0, max: 30, default: DEFAULT_SCRIPT_LIMITS.soundsPerSecond },
-  { key: "score_submits_per_hour", label: "Score submissions per hour", hint: "Per visitor, per profile.", kind: "number", min: 1, max: 1000, default: 30 },
+  { key: "score_submits_per_hour", label: "Score submissions per hour", hint: "Per visitor, per profile, and per shared board.", kind: "number", min: 1, max: 1000, default: 30 },
+  { key: "spaces_enabled", label: "Connected scripts run", hint: "Shared boards between friends' profiles (--@space and --@join). Turn off to stop every shared board at once; boards are kept.", kind: "boolean", min: 0, max: 1, default: 1 },
+  { key: "spaces_per_profile", label: "Shared boards one profile may host", hint: "--@space lines. Extra ones are ignored with a warning on save.", kind: "number", min: 1, max: 20, default: 3 },
+  { key: "space_joins_per_profile", label: "Shared boards one profile may join", hint: "--@join lines. Keeps profiles from turning into link farms.", kind: "number", min: 1, max: 50, default: 5 },
+  { key: "space_members_max", label: "Friends' profiles per shared board", hint: "How many other profiles may pair with one board.", kind: "number", min: 2, max: 500, default: 25 },
 ];
 
 export const MEDIA_SETTINGS: SettingSpec[] = [
@@ -61,6 +65,8 @@ export function allowedFrameOrigins(frameOrigins: readonly string[], embedsOff: 
   return frameOrigins.filter((o) => !off.has(o));
 }
 
+export interface SpaceSettings { enabled: boolean; perProfile: number; joinsPerProfile: number; membersMax: number }
+
 export interface AudioSettings { enabled: boolean; maxTracks: number; maxMiB: number; budgetMiB: number; maxBytes: number; budgetBytes: number }
 
 export interface SiteSettings {
@@ -68,6 +74,7 @@ export interface SiteSettings {
   scriptUnlockFriends: number;
   scriptLimits: ScriptLimits;
   scoreSubmitsPerHour: number;
+  spaces: SpaceSettings;
   audio: AudioSettings;
   /** Embed sites an admin switched off. */
   embedsOff: string[];
@@ -104,6 +111,7 @@ export async function loadSettings(db: D1Database, strict = false): Promise<Site
       soundsPerSecond: raw.script_sounds_per_second,
     }),
     scoreSubmitsPerHour: raw.score_submits_per_hour,
+    spaces: { enabled: raw.spaces_enabled === 1, perProfile: raw.spaces_per_profile, joinsPerProfile: raw.space_joins_per_profile, membersMax: raw.space_members_max },
     audio: { enabled: raw.audio_uploads_enabled === 1, maxTracks: raw.audio_max_tracks, maxMiB: raw.audio_max_mib, budgetMiB: raw.audio_budget_mib, maxBytes: raw.audio_max_mib * 1024 * 1024, budgetBytes: raw.audio_budget_mib * 1024 * 1024 },
     embedsOff: embedsOffFrom(raw),
     raw,

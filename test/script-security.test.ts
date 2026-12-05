@@ -122,6 +122,20 @@ describe("scripted profiles", () => {
     expect(attr).not.toMatch(/[<>"]/);
     expect(doc).toContain('data-interactable="1"');
   });
+
+  it("keeps shared board names and players' names inert", async () => {
+    const evil = `"><script>alert(1)</script>`;
+    const c = await compileLayout(scripted("--@join pal/b\n", { containers: [{ id: "hs", type: "high-scores", props: { space: evil } }] }), { hooks: fakeHooks, mediaOrigin: MEDIA });
+    // A board name that isn't a board name is dropped at compile time.
+    expect(c.containers[0].props.space).toBe("");
+    const doc = renderProfileDocument(
+      c,
+      { user: { name: "x" }, spaceBoards: [{ space: "pal/b", names: ["pal/b"], scores: [{ name: evil, url: "https://site.test/u/x", score: 1 }] }] },
+      { mediaOrigin: MEDIA, script },
+    );
+    expect(doc.match(/<script/g)).toHaveLength(1);
+    expect(/data-boards="([^"]*)"/.exec(doc)![1]).not.toMatch(/[<>"]/);
+  });
 });
 
 describe("runtime build patches", () => {

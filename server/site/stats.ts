@@ -21,6 +21,8 @@ export type StatEvent =
   | "invite-created"
   | "feedback"
   | "score"
+  | "space-join"
+  | "space-score"
   | "bulletin"
   | "bulletin-hustle"
   | "block"
@@ -65,6 +67,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/settings\/[a-z-]+$/, ""],
   [/^\/admin\/[a-z/-]+$/, ""],
   [/^\/scores\/clear$/, ""],
+  [/^\/spaces\/(submit|clear)$/, ""],
   [/^\/invites\/revoke$/, ""],
   [/^\/api\/profile$/, ""],
   [/^\/api\/audio$/, ""],

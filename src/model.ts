@@ -9,6 +9,8 @@
  * turned into CSS text and then validated exactly like hand-written CSS.
  */
 
+import type { BoxEffects, PageEffects } from "./effects.js";
+
 export const LAYOUT_VERSION = 1 as const;
 
 /** Theme tokens. Each becomes a CSS custom property (`--bg`, `--text`, ...) on the profile root. */
@@ -66,6 +68,8 @@ export interface ContainerInstance {
   title?: string;
   /** Tilt in degrees, -180..180, around the box's centre. Works in every layout mode. */
   rotate?: number;
+  /** No-code effects (src/effects.ts): named motion for this box, picked in the editor. */
+  effects?: BoxEffects;
   hidden?: boolean;
   /**
    * A Lua script attached to this box (see src/script/). It sees this box as `self`, and like
@@ -88,6 +92,8 @@ export interface Layout {
    * profile's own boxes, by their ids. Runs in a worker inside the sandboxed profile frame.
    */
   script?: string;
+  /** No-code page effects (src/effects.ts), such as falling snow. */
+  effects?: PageEffects;
 }
 
 /** Per-render data supplied by the platform (never by the layout author). */

@@ -17,6 +17,7 @@ import { containerType, EXTRA_HTML_KEY, esc } from "./containers.js";
 import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
 import type { ProfileData, Viewer } from "./model.js";
 import type { ScriptLimits } from "./script/limits.js";
+import { EFFECTS_CSS, weatherHtml } from "./effects.js";
 
 export interface RenderOptions {
   mediaOrigin: string;
@@ -116,7 +117,7 @@ export function renderProfileDocument(profile: CompiledProfile, data: ProfileDat
 <style>${profile.css}</style>${viewer.straightenBoxes ? `\n<style>.sc-root .sc-box{rotate:none!important}</style>` : ""}
 </head>
 <body>
-${body}${script}
+${body}${profile.effects ? weatherHtml(profile.effects) : ""}${script}
 </body>
 </html>`;
 }
@@ -239,6 +240,7 @@ body{background:var(--page-bg,#e5e5e5)}
 .empty{opacity:.6;font-style:italic}
 @keyframes sc-blink{50%{visibility:hidden}}
 .sc-blink{animation:sc-blink 1s step-end infinite}
+${EFFECTS_CSS.trim()}
 @media (max-width:640px){.sc-classic{grid-template-columns:1fr;grid-template-areas:"full" "left" "right"}.sc-cols{grid-template-columns:1fr}.sc-grid{grid-template-columns:1fr;grid-auto-rows:auto}.sc-grid>.box{grid-column:auto!important;grid-row:auto!important}.sc-free{width:auto;height:auto!important;display:flex;flex-direction:column;gap:12px}.sc-free>.box{position:static!important;width:auto!important;height:auto!important;transform:none!important}.sc-root .sc-box{rotate:none!important}.friends-grid{grid-template-columns:repeat(2,1fr)}}
 @media (prefers-reduced-motion:reduce){.sc-root *{animation-duration:0s!important;animation-iteration-count:1!important}}
 `.trim();

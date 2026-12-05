@@ -9,7 +9,7 @@ import { allowFlash, EASE_CSS, isFlash, safeStyle } from "./commands.js";
 import type { BoxBounds, Command } from "./engine.js";
 import { isInteractable, normalizeLimits, playBox } from "./limits.js";
 import { isSoundName, MAX_NOTE, playEffect, playNote, WAVES } from "./sound.js";
-import { declaredSpaceNames, mergeSpaceTags } from "./spaces.js";
+import { cleanSpaceData, declaredSpaceNames, mergeSpaceTags, type SpaceData } from "./spaces.js";
 
 declare const WORKER_SOURCE: string;
 
@@ -39,20 +39,22 @@ declare const WORKER_SOURCE: string;
           units.push({ id: `box:${b.box}`, src: b.script, owner: b.box });
   } catch {}
   if (!units.length) return;
-  // Shared boards: only the spaces the scripts' headers declare may be written to.
+  // Shared spaces: only the spaces the scripts' headers declare may be read or written.
   const spaceNames = declaredSpaceNames(mergeSpaceTags(units.map((u) => u.src)));
   const lastSpaceScore = new Map<string, number>();
-  type Row = { name: string; score: number };
-  const cleanRows = (list: unknown): Row[] =>
-    Array.isArray(list) ? list.slice(0, 100).map((r: any) => ({ name: String(r?.name ?? "").slice(0, 60), score: Number(r?.score) || 0 })) : [];
-  // Boards as they were when the page was made, by every name a script may use for them.
-  const boards = new Map<string, Row[]>();
+  const spaceWrites: number[] = [];
+  // Spaces as they were when the page was made, by every name a script may use for them.
+  const spaces = new Map<string, SpaceData>();
   try {
     const initial = JSON.parse(holder.getAttribute("data-boards") ?? "[]");
     if (Array.isArray(initial))
-      for (const b of initial.slice(0, 20))
-        if (Array.isArray(b?.names)) for (const n of b.names.slice(0, 4)) if (typeof n === "string" && spaceNames.has(n)) boards.set(n, cleanRows(b.scores));
+      for (const b of initial.slice(0, 20)) {
+        const data = cleanSpaceData(b?.data);
+        if (data && Array.isArray(b?.names)) for (const n of b.names.slice(0, 4)) if (typeof n === "string" && spaceNames.has(n)) spaces.set(n, data);
+      }
   } catch {}
+  // The page around the frame keeps stores and counters fresh while the profile is open.
+  if (spaceNames.size) window.parent.postMessage({ type: "ourspace:space-watch", names: [...spaceNames].slice(0, 20) }, "*");
 
   interface BoxState {
     el: HTMLElement;
@@ -221,6 +223,21 @@ declare const WORKER_SOURCE: string;
       window.parent.postMessage({ type: "ourspace:space-score", space: cmd.space, score: Math.round(cmd.n) }, "*");
       return;
     }
+    if (cmd.op === "space-set" || cmd.op === "space-add") {
+      // At most 10 store and counter writes a second leave the frame; the server limits more.
+      if (!spaceNames.has(cmd.space)) return;
+      const now = performance.now();
+      while (spaceWrites.length && now - spaceWrites[0] >= 1000) spaceWrites.shift();
+      if (spaceWrites.length >= 10) return;
+      spaceWrites.push(now);
+      window.parent.postMessage(
+        cmd.op === "space-set"
+          ? { type: "ourspace:space-write", space: cmd.space, op: "set", key: cmd.key, value: cmd.value }
+          : { type: "ourspace:space-write", space: cmd.space, op: "add", n: cmd.n },
+        "*",
+      );
+      return;
+    }
     if (cmd.op === "keys") {
       if (!listening.has("\0keys")) {
         listening.add("\0keys");
@@ -314,7 +331,7 @@ declare const WORKER_SOURCE: string;
     };
     worker.onerror = () => stop("they hit an error");
     worker.postMessage({ t: "bounds", bounds: allBounds(), page: pageSize() });
-    for (const [name, list] of boards) worker.postMessage({ t: "space", name, list });
+    for (const [name, data] of spaces) worker.postMessage({ t: "space", name, data });
 
     const watchdog = setInterval(() => {
       if (!worker) return clearInterval(watchdog);
@@ -352,14 +369,15 @@ declare const WORKER_SOURCE: string;
       const list = m.list.slice(0, 100).map((r: any) => ({ name: String(r?.name ?? "").slice(0, 60), score: Number(r?.score) || 0 }));
       renderBoard(list);
       worker?.postMessage({ t: "scores", list });
-    } else if (m?.type === "ourspace:space-board" && typeof m.space === "string" && Array.isArray(m.names)) {
-      // `space` is the board's full name (host/name), `names` every name a script here uses for it.
-      const list = cleanRows(m.list);
-      renderBoard(list, m.space.slice(0, 60));
+    } else if (m?.type === "ourspace:space-data" && typeof m.space === "string" && Array.isArray(m.names)) {
+      // `space` is the full name (host/name), `names` every name a script here uses for it.
+      const data = cleanSpaceData(m.data);
+      if (!data) return;
+      if (data.kind === "board") renderBoard(data.top, m.space.slice(0, 60));
       for (const n of m.names.slice(0, 4)) {
         if (typeof n !== "string" || !spaceNames.has(n)) continue;
-        boards.set(n, list);
-        worker?.postMessage({ t: "space", name: n, list });
+        spaces.set(n, data);
+        worker?.postMessage({ t: "space", name: n, data });
       }
     }
   });

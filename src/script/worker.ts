@@ -7,13 +7,14 @@
  */
 import { createEngine, type Command, type Engine } from "./engine.js";
 import { normalizeLimits } from "./limits.js";
+import { cleanSpaceData, type SpaceData } from "./spaces.js";
 
 const self_ = globalThis as unknown as { postMessage(m: unknown): void; onmessage: ((e: { data: any }) => void) | null };
 const t0 = performance.now();
 const handles = new Map<string, { h: ReturnType<typeof setTimeout>; repeat: boolean }>();
 const engines = new Map<string, Engine>();
 let bounds: { all: any; page: any } | null = null;
-const boards = new Map<string, { name: string; score: number }[]>();
+const spaces = new Map<string, SpaceData>();
 const rows = (list: any[]) => list.slice(0, 100).map((r: any) => ({ name: String(r?.name ?? ""), score: Number(r?.score) }));
 let batch: Command[] = [];
 
@@ -56,7 +57,7 @@ function startUnit(unit: string, src: string, owner: string | undefined, rawLimi
   );
   engines.set(unit, engine);
   if (bounds) engine.bounds(bounds.all, bounds.page);
-  for (const [name, list] of boards) engine.space(name, list);
+  for (const [name, data] of spaces) engine.space(name, data);
   engine.start();
 }
 
@@ -69,11 +70,11 @@ self_.onmessage = (e) => {
   if (m.t === "bounds" && m.bounds && typeof m.bounds === "object") {
     bounds = { all: m.bounds, page: m.page };
     for (const en of engines.values()) en.bounds(m.bounds, m.page);
-  } else if (m.t === "space" && typeof m.name === "string" && Array.isArray(m.list)) {
-    if (!boards.has(m.name) && boards.size >= 20) return;
-    const list = rows(m.list);
-    boards.set(m.name, list);
-    for (const en of engines.values()) en.space(m.name, list);
+  } else if (m.t === "space" && typeof m.name === "string") {
+    const data = cleanSpaceData(m.data);
+    if (!data || (!spaces.has(m.name) && spaces.size >= 20)) return;
+    spaces.set(m.name, data);
+    for (const en of engines.values()) en.space(m.name, data);
   } else if (m.t === "start") {
     startUnit(String(m.unit ?? "page"), String(m.src ?? ""), typeof m.owner === "string" ? m.owner : undefined, m.limits);
   } else {

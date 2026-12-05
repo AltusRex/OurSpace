@@ -418,7 +418,7 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
     ],
     render: (p, { data }) => {
       const want = String(p.space ?? "");
-      const shared = want ? data.spaceBoards?.find((b) => b.names.includes(want) || b.space === want) : undefined;
+      const shared = want ? data.spaceBoards?.find((b) => (b.kind ?? "board") === "board" && (b.names.includes(want) || b.space === want)) : undefined;
       const rows = (want ? shared?.scores ?? [] : data.scores ?? []).slice(0, p.count);
       const space = want ? ` data-space="${esc(shared?.space ?? want)}"` : "";
       return `<ol class="high-scores" data-count="${esc(p.count)}"${space}>${rows

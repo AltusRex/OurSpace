@@ -32,6 +32,10 @@ export const SCRIPT_SETTINGS: SettingSpec[] = [
   { key: "spaces_per_profile", label: "Shared boards one profile may host", hint: "--@space lines. Extra ones are ignored with a warning on save.", kind: "number", min: 1, max: 20, default: 3 },
   { key: "space_joins_per_profile", label: "Shared boards one profile may join", hint: "--@join lines. Keeps profiles from turning into link farms.", kind: "number", min: 1, max: 50, default: 5 },
   { key: "space_members_max", label: "Friends' profiles per shared board", hint: "How many other profiles may pair with one board.", kind: "number", min: 2, max: 500, default: 25 },
+  { key: "space_writes_per_minute", label: "Shared store and counter writes per minute", hint: "Per visitor, per space. Extra writes are refused until the minute is up.", kind: "number", min: 1, max: 600, default: 30 },
+  { key: "space_store_rows", label: "Entries per shared store", hint: "All visitors together. A full store refuses new keys; changing your own entries still works.", kind: "number", min: 10, max: 10000, default: 500 },
+  { key: "space_value_bytes", label: "Shared store value size (bytes)", hint: "The longest text one store entry may hold.", kind: "number", min: 64, max: 4096, default: 512 },
+  { key: "space_poll_seconds", label: "Seconds between shared space refreshes", hint: "How often an open profile asks for fresh store and counter values. Lower is livelier and costs more requests.", kind: "number", min: 5, max: 300, default: 20 },
 ];
 
 export const MEDIA_SETTINGS: SettingSpec[] = [
@@ -65,7 +69,7 @@ export function allowedFrameOrigins(frameOrigins: readonly string[], embedsOff: 
   return frameOrigins.filter((o) => !off.has(o));
 }
 
-export interface SpaceSettings { enabled: boolean; perProfile: number; joinsPerProfile: number; membersMax: number }
+export interface SpaceSettings { enabled: boolean; perProfile: number; joinsPerProfile: number; membersMax: number; writesPerMinute: number; storeRows: number; valueBytes: number; pollSeconds: number }
 
 export interface AudioSettings { enabled: boolean; maxTracks: number; maxMiB: number; budgetMiB: number; maxBytes: number; budgetBytes: number }
 
@@ -111,7 +115,7 @@ export async function loadSettings(db: D1Database, strict = false): Promise<Site
       soundsPerSecond: raw.script_sounds_per_second,
     }),
     scoreSubmitsPerHour: raw.score_submits_per_hour,
-    spaces: { enabled: raw.spaces_enabled === 1, perProfile: raw.spaces_per_profile, joinsPerProfile: raw.space_joins_per_profile, membersMax: raw.space_members_max },
+    spaces: { enabled: raw.spaces_enabled === 1, perProfile: raw.spaces_per_profile, joinsPerProfile: raw.space_joins_per_profile, membersMax: raw.space_members_max, writesPerMinute: raw.space_writes_per_minute, storeRows: raw.space_store_rows, valueBytes: raw.space_value_bytes, pollSeconds: raw.space_poll_seconds },
     audio: { enabled: raw.audio_uploads_enabled === 1, maxTracks: raw.audio_max_tracks, maxMiB: raw.audio_max_mib, budgetMiB: raw.audio_budget_mib, maxBytes: raw.audio_max_mib * 1024 * 1024, budgetBytes: raw.audio_budget_mib * 1024 * 1024 },
     embedsOff: embedsOffFrom(raw),
     raw,

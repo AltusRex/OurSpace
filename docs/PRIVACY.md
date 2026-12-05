@@ -89,7 +89,9 @@ read cookies, or learn who you are. If a profile has a high-score game, scores y
 with your username and shown on that profile. Some games share a board between friends'
 profiles. The first time you score on a shared board, OurSpace asks whether you want to join it.
 If you do, your display name and best score are saved and shown on every profile that shows that
-board. Nothing is saved if you don't join.
+board. Nothing is saved if you don't join. Shared stores work the same way: what you add (a
+vote, a mood, a word) shows on every profile that uses the store, without your name, and you can
+leave and remove it under Settings. Shared counters only keep a total, nothing about who added.
 
 ## Who can see what
 

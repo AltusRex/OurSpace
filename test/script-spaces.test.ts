@@ -38,7 +38,7 @@ describe("space tags", () => {
     expect(t.joins).toEqual([]);
     const problems = spaceTagProblems(src).join("\n");
     expect(problems).toMatch(/lowercase letters/);
-    expect(problems).toMatch(/only "board"/);
+    expect(problems).toMatch(/a "board", a "store" or a "counter"/);
     expect(problems).toMatch(/name the host too/);
   });
 
@@ -63,7 +63,7 @@ describe("space() in Lua", () => {
     expect(r.error).toBeNull();
     expect(r.cmds).toContainEqual({ op: "space", space: "pal/starboard", n: 12 });
     r.cmds.length = 0;
-    r.engine.space("pal/starboard", [{ name: "Joe", score: 40 }]);
+    r.engine.space("pal/starboard", { kind: "board", top: [{ name: "Joe", score: 40 }] });
     expect(r.cmds).toEqual([{ op: "log", text: "1 Joe 40" }]);
   });
 
@@ -93,7 +93,7 @@ describe("space() in Lua", () => {
     const r = run(`--@join pal/starboard
       space():on_update(function() print("updated") end)`);
     r.cmds.length = 0;
-    r.engine.space("joe/other", [{ name: "x", score: 1 }]);
+    r.engine.space("joe/other", { kind: "board", top: [{ name: "x", score: 1 }] });
     expect(r.cmds).toEqual([]);
   });
 });
@@ -125,5 +125,63 @@ describe("High scores box for a shared board", () => {
     const c = await compileLayout({ version: 1, containers: [{ id: "b", type: "high-scores", props: { space: "Not A Board!" } }] }, { hooks: fakeHooks, mediaOrigin: MEDIA });
     expect(c.diagnostics.map((d) => d.message).join()).toMatch(/Shared board/);
     expect(c.containers[0].props.space).toBe("");
+  });
+});
+
+describe("stores and counters in Lua", () => {
+  it("sets the visitor's own store entries and reads the shared ones", () => {
+    const r = run(`--@join pal/moods
+      local s = space()
+      s:on_change(function(list) print("changed", #list) end)
+      s:set("mood", "happy"); s:set("level", 3); s:set("ok", true); s:set("mood", nil)
+      print(s:get("mood"), s:mine("mood"), #s:entries())`);
+    expect(r.error).toBeNull();
+    expect(r.cmds.filter((c) => c.op === "space-set")).toEqual([
+      { op: "space-set", space: "pal/moods", key: "mood", value: "happy" },
+      { op: "space-set", space: "pal/moods", key: "level", value: 3 },
+      { op: "space-set", space: "pal/moods", key: "ok", value: true },
+      { op: "space-set", space: "pal/moods", key: "mood", value: null },
+    ]);
+    r.cmds.length = 0;
+    r.engine.space("pal/moods", { kind: "store", entries: [{ key: "mood", value: "emo" }, { key: "mood", value: "happy", mine: true }] });
+    expect(r.cmds).toEqual([{ op: "log", text: "changed 2" }]);
+  });
+
+  it("finds the newest entry with get() and the visitor's own with mine()", () => {
+    const r = run(`--@join pal/moods
+      local s = space()
+      s:on_change(function() print(s:get("mood"), s:mine("mood"), s:get("nope")) end)`);
+    r.engine.space("pal/moods", { kind: "store", entries: [{ key: "mood", value: "emo" }, { key: "mood", value: "happy", mine: true }] });
+    expect(r.cmds).toEqual([{ op: "log", text: "emo happy nil" }]);
+  });
+
+  it("refuses bad keys and values", () => {
+    expect(run(`--@join pal/m\nspace():set("<b>", 1)`).error).toMatch(/needs a key/);
+    expect(run(`--@join pal/m\nspace():set("${"k".repeat(41)}", 1)`).error).toMatch(/needs a key/);
+    expect(run(`--@join pal/m\nspace():set("k", {})`).error).toMatch(/stores text, a number/);
+    const long = run(`--@join pal/m\nspace():set("k", string.rep("x", 500))`);
+    expect((long.cmds[0] as { value: string }).value).toHaveLength(200);
+  });
+
+  it("adds to a counter in small steps", () => {
+    const r = run(`--@space hugs counter
+      local c = space()
+      c:add(); c:add(5); c:add(1000); c:add(0); c:add(-2)
+      c:on_change(function(n) print("now", n, c:value()) end)`);
+    expect(r.cmds.filter((c) => c.op === "space-add").map((c) => (c as { n: number }).n)).toEqual([1, 5, 100, -2]);
+    r.cmds.length = 0;
+    r.engine.space("hugs", { kind: "counter", value: 42 });
+    expect(r.cmds).toEqual([{ op: "log", text: "now 42 42" }]);
+  });
+
+  it("cleans space data from outside before a script sees it", async () => {
+    const { cleanSpaceData } = await import("../src/script/spaces.js");
+    expect(cleanSpaceData({ kind: "store", entries: [{ key: "<x>", value: 1 }, { key: "a", value: { evil: 1 } }, { key: "b", value: "y".repeat(300), mine: "yes" }] })).toEqual({
+      kind: "store",
+      entries: [{ key: "b", value: "y".repeat(200) }],
+    });
+    expect(cleanSpaceData({ kind: "counter", value: "9" })).toEqual({ kind: "counter", value: 0 });
+    expect(cleanSpaceData({ kind: "chat" })).toBeNull();
+    expect(cleanSpaceData(null)).toBeNull();
   });
 });

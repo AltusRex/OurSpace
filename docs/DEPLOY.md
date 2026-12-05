@@ -231,6 +231,15 @@ files may be refused. The system relies on members to upload only recordings the
   and blocks are checked again on every score. Removing the `--@space` line closes the board but
   keeps its scores. /admin → Settings: shared boards on or off, boards per profile, boards
   joined per profile, profiles per board. Design: the "Connected Lua scripts" doc.
+- **Shared stores and counters (phase 2).** `--@space name store` and `--@space name counter`
+  work like boards. Stores (`space_entries`, migration `0016`) hold small text, number or
+  true/false values; each visitor writes only their own entries, newest first, with no names
+  given to scripts (`mine` marks the reader's own). Store writes need a Join, go through the
+  anti-hustle check, and stop at the per-store and per-visitor caps. Counters (`spaces.counter`)
+  move 1 to 100 at a time and keep nothing about who added, so they need no Join. Writes go to
+  `POST /spaces/write`; the profile page refreshes stores and counters from `GET /spaces/read`
+  every few seconds while it's visible. Members leave and remove their entries in Settings.
+  New settings: writes per minute, entries per store, value size, seconds between refreshes.
 - **Limits are settings.** /admin → Settings changes them live, with safe ranges: scripts on
   or off for the whole site, friends needed to unlock scripting (0 = everyone; admins and
   inviters always can), script size, steps per callback, errors before pausing, timers,

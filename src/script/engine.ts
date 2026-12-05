@@ -22,7 +22,7 @@ import coMod from "fengari/src/lcorolib.js";
 import defsMod from "fengari/src/defs.js";
 import type { ScriptLimits } from "./limits.js";
 import { isSoundName, MAX_NOTE, noteFrequency, SOUND_NAMES, WAVES, type Wave } from "./sound.js";
-import { declaredSpaceNames, parseSpaceTags } from "./spaces.js";
+import { declaredSpaceNames, MAX_COUNTER_STEP, MAX_STORE_TEXT, parseSpaceTags, STORE_KEY, type SpaceData, type SpaceValue } from "./spaces.js";
 
 const lua = luaMod as any;
 const laux = lauxMod as any;
@@ -49,6 +49,10 @@ export type Command =
   | { op: "score"; n: number }
   /** A score for a shared board (a space), by the name the script declared. */
   | { op: "space"; space: string; n: number }
+  /** A store entry of the visitor's own (null removes it). */
+  | { op: "space-set"; space: string; key: string; value: SpaceValue | null }
+  /** An amount to add to a shared counter. */
+  | { op: "space-add"; space: string; n: number }
   | { op: "sound"; name: string; volume: number; pitch: number }
   | { op: "note"; freq: number; time: number; volume: number; wave: Wave }
   | { op: "log"; text: string };
@@ -83,7 +87,7 @@ export interface Engine {
   bounds(all: Record<string, BoxBounds>, page?: { w: number; h: number }): void;
   scores(list: { name: string; score: number }[]): void;
   /** The latest top scores of a shared board, by a name the script may use for it. */
-  space(name: string, list: { name: string; score: number }[]): void;
+  space(name: string, data: SpaceData): void;
   readonly running: boolean;
 }
 
@@ -182,7 +186,7 @@ scores = {
 }
 -- Shared boards (spaces). A script may only open the spaces its header declares:
 -- "--@space name board" for its own, "--@join host/name" for a friend's.
-local spacelists, spacehandlers = {}, {}
+local spacedata, spacehandlers = {}, {}
 local Space = {}
 Space.__index = Space
 Space.__tostring = function(s) return "space(" .. s.name .. ")" end
@@ -191,13 +195,30 @@ function space(name)
   name = emit("space-check", name)
   return setmetatable({ name = name }, Space)
 end
+local function sd(s) return spacedata[s.name] or {} end
+-- Boards
 function Space:submit(n) emit("space", self.name, check(n, "score", "submit")); return self end
-function Space:top() return spacelists[self.name] or {} end
+function Space:top() return sd(self).top or {} end
+-- Stores: each visitor writes only their own entries.
+function Space:set(key, value) emit("space-set", self.name, key, value); return self end
+function Space:entries() return sd(self).entries or {} end
+function Space:get(key)
+  for _, e in ipairs(sd(self).entries or {}) do if e.key == key then return e.value end end
+  return nil
+end
+function Space:mine(key)
+  for _, e in ipairs(sd(self).entries or {}) do if e.mine and e.key == key then return e.value end end
+  return nil
+end
+-- Counters
+function Space:add(n) emit("space-add", self.name, check(n or 1, "amount", "add")); return self end
+function Space:value() return sd(self).value or 0 end
 function Space:on_update(fn)
   if type(fn) ~= "function" then error("on_update() needs a function to run", 2) end
   spacehandlers[self.name] = fn
   return self
 end
+Space.on_change = Space.on_update
 local function sound_opts(o, fn)
   if o == nil then return 1, 0, "sine" end
   if type(o) ~= "table" then error(fn .. " options must be a table like { volume = 0.5 }", 3) end
@@ -243,9 +264,11 @@ return function(kind, a, b, c)
     local h = handlers["\0scores"]
     if h then h(a) end
   elseif kind == "space" then
-    spacelists[a] = b
+    spacedata[a] = b
     local h = spacehandlers[a]
-    if h then h(b) end
+    if h then
+      if b.kind == "board" then h(b.top) elseif b.kind == "store" then h(b.entries) else h(b.value) end
+    end
   end
 end
 `;
@@ -393,7 +416,7 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
             toLua(
               name === null && spaceNames.size > 1
                 ? "space() needs a name when the script declares more than one space"
-                : `${shown} needs a line at the top of the script: --@join host/name for a friend's board, or --@space name board for your own`,
+                : `${shown} needs a line at the top of the script: --@join host/name for a friend's space, or --@space name board (or store, or counter) for your own`,
             ),
           );
         }
@@ -404,6 +427,29 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
         const name = argStr(2);
         const n = finite(argNum(3), -1e12, 1e12);
         if (name !== null && spaceNames.has(name) && n !== null) send({ op: "space", space: name, n: Math.round(n) });
+        break;
+      }
+      case "space-set": {
+        const name = argStr(2);
+        const key = argStr(3);
+        if (key === null || !STORE_KEY.test(key)) laux.luaL_error(Lc, toLua("set() needs a key of 1 to 40 letters, digits, spaces or , . _ : # -"));
+        const t = lua.lua_type(Lc, 4);
+        let value: SpaceValue | null;
+        if (t === lua.LUA_TSTRING) value = (argStr(4) as string).slice(0, MAX_STORE_TEXT);
+        else if (t === lua.LUA_TNUMBER) value = finite(argNum(4), -1e12, 1e12);
+        else if (t === lua.LUA_TBOOLEAN) value = !!lua.lua_toboolean(Lc, 4);
+        else if (t <= 0) value = null;
+        else {
+          laux.luaL_error(Lc, toLua("set() stores text, a number or true/false (nil removes your entry)"));
+          break;
+        }
+        if (name !== null && spaceNames.has(name)) send({ op: "space-set", space: name, key: key!, value });
+        break;
+      }
+      case "space-add": {
+        const name = argStr(2);
+        const n = finite(argNum(3), -MAX_COUNTER_STEP, MAX_COUNTER_STEP);
+        if (name !== null && spaceNames.has(name) && n !== null && Math.round(n) !== 0) send({ op: "space-add", space: name, n: Math.round(n) });
         break;
       }
       case "sound": {
@@ -586,12 +632,37 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
         return 4;
       });
     },
-    space(name, list) {
-      if (!spaceNames.has(name)) return;
+    space(name, data) {
+      if (!spaceNames.has(name) || !data) return;
       dispatch(() => {
         lua.lua_pushliteral(L, "space");
         lua.lua_pushstring(L, toLua(name));
-        pushBoard(list);
+        lua.lua_createtable(L, 0, 2);
+        lua.lua_pushstring(L, toLua(data.kind));
+        lua.lua_setfield(L, -2, toLua("kind"));
+        if (data.kind === "board") {
+          pushBoard(data.top);
+          lua.lua_setfield(L, -2, toLua("top"));
+        } else if (data.kind === "store") {
+          const rows = data.entries.slice(0, 1000);
+          lua.lua_createtable(L, rows.length, 0);
+          rows.forEach((e, i) => {
+            lua.lua_createtable(L, 0, 3);
+            lua.lua_pushstring(L, toLua(e.key));
+            lua.lua_setfield(L, -2, toLua("key"));
+            if (typeof e.value === "string") lua.lua_pushstring(L, toLua(e.value));
+            else if (typeof e.value === "boolean") lua.lua_pushboolean(L, e.value);
+            else pushNum(Number.isFinite(e.value) ? e.value : 0);
+            lua.lua_setfield(L, -2, toLua("value"));
+            lua.lua_pushboolean(L, e.mine === true);
+            lua.lua_setfield(L, -2, toLua("mine"));
+            lua.lua_rawseti(L, -2, i + 1);
+          });
+          lua.lua_setfield(L, -2, toLua("entries"));
+        } else {
+          pushNum(Number.isFinite(data.value) ? data.value : 0);
+          lua.lua_setfield(L, -2, toLua("value"));
+        }
         return 3;
       });
     },

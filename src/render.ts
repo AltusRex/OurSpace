@@ -93,6 +93,17 @@ export function profileHeaders(profile: CompiledProfile, mediaOrigin: string, ma
   };
 }
 
+/** A shared space as the profile's scripts get it: no links, and no names except a board's. */
+function spaceForScript(b: NonNullable<ProfileData["spaceBoards"]>[number]) {
+  const data =
+    b.kind === "store"
+      ? { kind: "store", entries: (b.entries ?? []).map((e) => ({ key: e.key, value: e.value })) }
+      : b.kind === "counter"
+        ? { kind: "counter", value: b.value ?? 0 }
+        : { kind: "board", top: b.scores.map((r) => ({ name: r.name, score: r.score })) };
+  return { names: b.names, data };
+}
+
 export function renderProfileDocument(profile: CompiledProfile, data: ProfileData, opts: RenderOptions): string {
   const viewer = opts.viewer ?? {};
   const body = renderBody(profile, data, viewer);
@@ -103,7 +114,7 @@ export function renderProfileDocument(profile: CompiledProfile, data: ProfileDat
         JSON.stringify(profile.boxScripts ?? []),
       )}" data-limits="${esc(
         JSON.stringify(opts.script!.limits),
-      )}" data-boards="${esc(JSON.stringify((data.spaceBoards ?? []).map((b) => ({ names: b.names, scores: b.scores.map((r) => ({ name: r.name, score: r.score })) }))))}"></div>\n<script src="${esc(runtime)}" defer></script>`
+      )}" data-boards="${esc(JSON.stringify((data.spaceBoards ?? []).map(spaceForScript)))}"></div>\n<script src="${esc(runtime)}" defer></script>`
     : "";
   return `<!doctype html>
 <html lang="en">

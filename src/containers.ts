@@ -309,8 +309,12 @@ export const CONTAINER_TYPES: Record<string, ContainerType> = {
     defaultTitle: "{name}'s Friend Space",
     props: [{ key: "count", label: "How many friends", kind: "number", min: 1, max: 40, default: 8 }],
     render: (p, { data }) => {
-      const friends = (data.friends ?? []).slice(0, p.count);
-      return `<p class="count">${esc(data.user.name)} has <b>${(data.friends ?? []).length}</b> friends.</p><div class="friends-grid">${friends
+      const all = data.friends ?? [];
+      // Once the owner has picked a Top 8, show only those picks; until then, the first friends.
+      const picked = all.filter((f) => f.top === true);
+      const friends = (picked.length ? picked : all).slice(0, p.count);
+      const total = typeof data.friendCount === "number" && data.friendCount >= all.length ? Math.floor(data.friendCount) : all.length;
+      return `<p class="count">${esc(data.user.name)} has <b>${total}</b> friends.</p><div class="friends-grid">${friends
         .map(
           (f) =>
             `<a class="friend" href="${esc(f.url)}" target="_top">${f.picture ? `<img src="${esc(f.picture)}" alt="">` : ""}<span class="friend-name">${esc(f.name)}</span></a>`,

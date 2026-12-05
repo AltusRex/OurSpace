@@ -99,7 +99,13 @@ export interface Layout {
 /** Per-render data supplied by the platform (never by the layout author). */
 export interface ProfileData {
   user: { name: string; picture?: string; headline?: string; mood?: string; status?: string; online?: boolean };
-  friends?: { name: string; url: string; picture?: string }[];
+  /**
+   * Friends in Top 8 order (ranked first, then the rest). `top` marks the ones the owner picked
+   * for their Top 8: once any are picked, the Top friends box shows only those.
+   */
+  friends?: { name: string; url: string; picture?: string; top?: boolean }[];
+  /** How many friends the profile has in all (`friends` may be cut short). */
+  friendCount?: number;
   comments?: { author: string; authorUrl: string; picture?: string; date: string; text: string }[];
   /** Best scores from this profile's script game, highest first (High scores box). */
   scores?: { name: string; url: string; score: number }[];

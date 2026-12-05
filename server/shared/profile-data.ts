@@ -22,12 +22,16 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
   const me = await db.prepare(`SELECT ${PICTURE("u")} AS picture FROM users u WHERE u.id = ?`).bind(owner.id).first<{ picture: string | null }>();
   const friends = await db
     .prepare(
-      `SELECT u.username, u.display_name, ${PICTURE("u")} AS picture FROM friends f JOIN users u ON u.id = f.friend_id
+      `SELECT u.username, u.display_name, ${PICTURE("u")} AS picture, f.top_rank FROM friends f JOIN users u ON u.id = f.friend_id
        WHERE f.user_id = ? AND f.status = 'accepted'
        ORDER BY f.top_rank IS NULL, f.top_rank, f.created_at LIMIT 40`,
     )
     .bind(owner.id)
-    .all<{ username: string; display_name: string; picture: string | null }>();
+    .all<{ username: string; display_name: string; picture: string | null; top_rank: number | null }>();
+  const friendCount = await db
+    .prepare("SELECT COUNT(*) AS n FROM friends WHERE user_id = ? AND status = 'accepted'")
+    .bind(owner.id)
+    .first<{ n: number }>();
   const comments = await db
     .prepare(
       `SELECT u.username, u.display_name, ${PICTURE("u")} AS picture, c.body, c.created_at FROM comments c JOIN users u ON u.id = c.author_id
@@ -55,7 +59,8 @@ export async function loadProfileData(db: D1Database, owner: ProfileOwner, siteO
     .catch(() => ({ results: [] as { id: number; title: string; mood: string; created_at: number }[] }));
   return {
     user: { name: owner.display_name, picture: pic(me?.picture ?? null), headline: owner.headline || undefined, mood: owner.mood || undefined },
-    friends: friends.results.map((f) => ({ name: f.display_name, url: `${site}/u/${f.username}`, picture: pic(f.picture) })),
+    friends: friends.results.map((f) => ({ name: f.display_name, url: `${site}/u/${f.username}`, picture: pic(f.picture), top: f.top_rank != null || undefined })),
+    friendCount: friendCount?.n ?? friends.results.length,
     comments: comments.results.map((c) => ({
       author: c.display_name,
       authorUrl: `${site}/u/${c.username}`,

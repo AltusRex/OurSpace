@@ -269,6 +269,17 @@ describe("friends", () => {
     doc = await (await fetchContent(env, await frameSrc())).text();
     expect(doc.indexOf(">Jo<")).toBeLessThan(doc.indexOf(">Pal<"));
     expect(doc).toContain(`href="${SITE}/u/joey" target="_top"`);
+    // Picking only some friends shows only those (issue 43), while the count stays the full total.
+    await call(env, "POST", "/friends/top8", { cookie, form: { top1: "joey" } });
+    doc = await (await fetchContent(env, await frameSrc())).text();
+    expect(doc).toContain(">Jo<");
+    expect(doc).not.toContain(">Pal<");
+    expect(doc).toContain("has <b>2</b> friends.");
+    // Clearing every pick goes back to showing everyone.
+    await call(env, "POST", "/friends/top8", { cookie, form: {} });
+    doc = await (await fetchContent(env, await frameSrc())).text();
+    expect(doc).toContain(">Pal<");
+    expect(doc).toContain(">Jo<");
     // Ranking a non-friend does nothing.
     await call(env, "POST", "/friends/top8", { cookie: pal, form: { top1: "joey" } });
     expect(rows().filter((r) => (r as { user_id: number }).user_id === 2)).toEqual([{ user_id: 2, friend_id: 1, status: "accepted", top_rank: null }]);

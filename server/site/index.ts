@@ -38,6 +38,7 @@ import * as legal from "./legal.js";
 import * as blog from "./blog.js";
 import * as birthdays from "./birthdays.js";
 import * as privacy from "./privacy.js";
+import * as library from "./library.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
@@ -121,6 +122,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   const boxDelete = /^\/api\/boxes\/(\d{1,12})\/delete$/.exec(path);
   const audioDelete = /^\/audio\/(\d{1,12})\/delete$/.exec(path);
   const userBlog = /^\/u\/([A-Za-z0-9_]{3,20})\/blog$/.exec(path);
+  const libraryApi = /^\/api\/library\/(\d{1,12})(\/use|\/delete)?$/.exec(path);
+  const libraryDelete = /^\/library\/(\d{1,12})\/delete$/.exec(path);
   const blogPath = /^\/blog\/(\d{1,12})(\/edit|\/delete|\/comments|\/comments\/delete)?$/.exec(path);
 
   if (method === "GET") {
@@ -136,6 +139,9 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.boardPage(ctx, u));
     if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
     if (path === "/blog") return requireUser(ctx, (u) => redirect(`/u/${u.username}/blog`));
+    if (path === "/library") return requireUser(ctx, (u) => library.libraryPage(ctx, u));
+    if (path === "/api/library") return ctx.user ? library.listApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (libraryApi && !libraryApi[2]) return ctx.user ? library.getApi(ctx, ctx.user, Number(libraryApi[1])) : json({ error: "Sign in first." }, 401);
     if (userBlog) return requireUser(ctx, (u) => blog.blogPage(ctx, u, userBlog[1].toLowerCase()));
     if (blogPath && !blogPath[2]) return requireUser(ctx, (u) => blog.postPage(ctx, u, Number(blogPath[1])));
     if (blogPath && blogPath[2] === "/edit") return requireUser(ctx, (u) => blog.editPage(ctx, u, Number(blogPath[1])));
@@ -183,6 +189,9 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/settings/comments") return requireUser(ctx, (u) => safety.commentSettingsPost(ctx, u));
     if (path === "/settings/privacy") return requireUser(ctx, (u) => privacy.privacySettingsPost(ctx, u));
     if (path === "/blog") return requireUser(ctx, (u) => blog.createPost(ctx, u));
+    if (path === "/api/library") return ctx.user ? library.publishApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (libraryApi && libraryApi[2]) return ctx.user ? (libraryApi[2] === "/use" ? library.useApi : library.removeApi)(ctx, ctx.user, Number(libraryApi[1])) : json({ error: "Sign in first." }, 401);
+    if (libraryDelete) return requireUser(ctx, (u) => library.deletePost(ctx, u, Number(libraryDelete[1])));
     if (blogPath && blogPath[2]) {
       const id = Number(blogPath[1]);
       const action = { "/edit": blog.editPost, "/delete": blog.deletePost, "/comments": blog.commentPost, "/comments/delete": blog.commentDeletePost }[blogPath[2]]!;

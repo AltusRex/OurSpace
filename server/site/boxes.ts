@@ -14,7 +14,7 @@ export const MAX_SAVED_BOX_BYTES = 64 * 1024;
 const SAFE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** A box tree the editor could have made: known types, safe names, not too deep or too big. */
-function plausibleBox(b: unknown, depth = 0): b is ContainerInstance {
+export function plausibleBox(b: unknown, depth = 0): b is ContainerInstance {
   if (!b || typeof b !== "object" || Array.isArray(b) || depth > 3) return false;
   const c = b as ContainerInstance;
   if (typeof c.id !== "string" || !SAFE_ID.test(c.id) || !CONTAINER_TYPE_NAMES.has(c.type)) return false;

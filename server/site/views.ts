@@ -8,6 +8,8 @@ import { inviteTable, newLinkPanel } from "./invites.js";
 import { SCRIPT_SETTINGS, MEDIA_SETTINGS, EMBED_SETTINGS } from "../shared/settings.js";
 import type { AudioUsage } from "./audio.js";
 import { CLIENT_JS, SITE_CSS } from "./client.js";
+import { activityPanel, dailyTable, type DailyStatRow, type HourlyStatRow } from "./activity.js";
+export type { DailyStatRow, HourlyStatRow } from "./activity.js";
 
 /** Changes whenever the site's own CSS or script changes, so browsers never keep an old copy. */
 export const ASSET_VERSION = contentHash(SITE_CSS + CLIENT_JS);
@@ -280,13 +282,14 @@ export function adminPage(
   user: SessionUser,
   invites: InviteRow[],
   users: UserRow[],
-  stats: { name: string; count: number }[],
+  stats: DailyStatRow[],
   settings: Record<string, number>,
   now: number,
   audio: AudioUsage,
   audioStorageAvailable: boolean,
   newLink?: string,
   error?: string,
+  hourly: HourlyStatRow[] = [],
 ): Html {
   const mib = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
   const audioPct = audio.bytes / (settings.audio_budget_mib * 1024 * 1024) * 100;
@@ -335,11 +338,12 @@ ${audioPct >= 100 ? html`<p class="error" role="status">The configured audio bud
 <section class="panel" id="embed-settings"><h1>Embed sites</h1><div class="body">
 <p class="muted">Turn a site off to hide its players on every profile at once. Saved embeds are kept, so turning the site back on brings them back.</p>
 <form method="post" action="/admin/embed-settings" class="settings-form">${EMBED_SETTINGS.map((s) => html`<label class="check"><input type="checkbox" name="${s.key}" value="1"${settings[s.key] ? html` checked` : ""}> ${s.label}</label><p class="hint">${s.hint}</p>`)}<button type="submit">Save embed sites</button></form></div></section>
+<section class="panel" id="activity"><h1>Activity</h1><div class="body">${activityPanel(hourly, now)}</div></section>
 ${panel(
-  "Last 7 days",
+  "Last 7 days, by counter",
   stats.length
     ? html`<p class="muted">Daily counters only, no per-person tracking. The weekly report on GitHub flags anything unusual.</p><p><a href="/admin/diagnostics">Editor diagnostics and UX signals</a></p>
-<table><thead><tr><th>What</th><th>Count</th></tr></thead><tbody>${stats.map((r) => html`<tr><td><code>${r.name}</code></td><td>${r.count}</td></tr>`)}</tbody></table>`
+${dailyTable(stats, now)}`
     : html`<p class="muted">Nothing counted yet.</p><p><a href="/admin/diagnostics">Editor diagnostics and UX signals</a></p>`,
 )}`,
   );

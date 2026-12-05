@@ -25,7 +25,7 @@ import * as views from "./views.js";
 import * as invites from "./invites.js";
 import * as feedback from "./feedback.js";
 import { collectEditorDiagnostic, editorDiagnosticsPage, recordServerDiagnostic } from "./editor-diagnostics.js";
-import { recordStats, statDay, statNames, type StatEvent } from "./stats.js";
+import { audienceOf, HOURLY_KEEP_DAYS, recordStats, statDay, statHour, statNames, type StatEvent } from "./stats.js";
 import { allowedFrameOrigins, canScript, loadSettings, saveSettings, SCRIPT_SETTINGS, MEDIA_SETTINGS, EMBED_SETTINGS } from "../shared/settings.js";
 import * as scores from "./scores.js";
 import * as spaces from "./spaces.js";
@@ -53,8 +53,9 @@ export default {
   async fetch(req: Request, env: SiteEnv, exec?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     let res: Response;
     const events: StatEvent[] = [];
+    const seen: { user: SessionUser | null } = { user: null };
     try {
-      res = await route(req, env, events, exec);
+      res = await route(req, env, events, exec, seen);
     } catch (err) {
       if (err instanceof ConfigError) {
         console.error(err.message);
@@ -74,7 +75,7 @@ export default {
     for (const [k, v] of Object.entries(siteSecurityHeaders(env.CONTENT_ORIGIN))) if (!headers.has(k)) headers.set(k, v);
     const names = statNames(req.method, new URL(req.url).pathname, res.status, events);
     if (names.length && env.DB) {
-      const write = recordStats(env.DB, nowSeconds(), names).catch((err) => console.error("stats", err));
+      const write = recordStats(env.DB, nowSeconds(), names, audienceOf(seen.user, req.headers.get("User-Agent"))).catch((err) => console.error("stats", err));
       if (exec) exec.waitUntil(write);
       else await write;
     }
@@ -82,7 +83,7 @@ export default {
   },
 };
 
-async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { waitUntil(p: Promise<unknown>): void }, seen?: { user: SessionUser | null }): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
   const method = req.method === "HEAD" ? "GET" : req.method;
@@ -108,6 +109,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   const db = env.DB;
   let keys: Promise<Keys> | undefined;
   const ctx: Ctx = { req, env, db, url, now, user: await loadSession(db, req, now), keys: () => (keys ??= deriveKeys(env.AUTH_SECRET)), track: (e) => void events.push(e), waitUntil: exec ? p => exec.waitUntil(p) : undefined };
+  if (seen) seen.user = ctx.user;
 
   const join = /^\/join\/([A-Za-z0-9_-]{16,128})$/.exec(path);
   const profile = /^\/u\/([A-Za-z0-9_]{3,20})$/.exec(path);
@@ -585,7 +587,9 @@ async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
 /* ---------------------------------------------------------------- admin */
 
 async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
-  const [inviteRows, users, stats, settings, audioUsage] = await Promise.all([
+  // Hourly counters are only read here, so this is a cheap place to keep the table small.
+  await ctx.db.prepare("DELETE FROM hourly_stats WHERE hour < ?").bind(statHour(ctx.now - HOURLY_KEEP_DAYS * 86400)).run();
+  const [inviteRows, users, stats, settings, audioUsage, hourly] = await Promise.all([
     ctx.db
       .prepare(
         `SELECT i.id, i.note, i.created_at, i.expires_at, i.used_at, u.username AS used_by_name, c.username AS created_by_name
@@ -599,13 +603,18 @@ async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: str
       )
       .all<views.UserRow>(),
     ctx.db
-      .prepare("SELECT name, SUM(count) AS count FROM daily_stats WHERE day >= ? GROUP BY name ORDER BY count DESC LIMIT 40")
+      .prepare("SELECT day, name, count FROM daily_stats WHERE day >= ?")
       .bind(statDay(ctx.now - 6 * 86400))
-      .all<{ name: string; count: number }>(),
+      .all<views.DailyStatRow>(),
     loadSettings(ctx.db),
     audio.audioUsage(ctx.db),
+    // 15 days back covers 14 whole local days at any UTC offset.
+    ctx.db.prepare("SELECT hour, who, kind, count FROM hourly_stats WHERE hour >= ?").bind(statHour(ctx.now - 15 * 86400)).all<views.HourlyStatRow>(),
   ]);
-  return page(views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, audioUsage, !!ctx.env.PHOTOS, newLink, error), status);
+  return page(
+    views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, audioUsage, !!ctx.env.PHOTOS, newLink, error, hourly.results),
+    status,
+  );
 }
 
 async function saveAdminSettings(ctx: Ctx, u: SessionUser, group: "script" | "media" | "embeds" = "script"): Promise<Response> {

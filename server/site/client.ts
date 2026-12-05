@@ -194,6 +194,11 @@ code,.secret{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
 .secret{display:block;padding:8px;background:var(--bg);border:1px dashed var(--line);letter-spacing:1px}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.table-scroll{overflow-x:auto}
+.heat-grid th,.heat-grid td{padding:3px 2px;text-align:center;font-size:12px;min-width:22px}
+.heat-grid tbody th{white-space:nowrap;text-align:left}
+.heat-1{background:rgba(0,128,96,.15)}.heat-2{background:rgba(0,128,96,.35)}.heat-3{background:rgba(0,128,96,.6)}.heat-4{background:rgba(0,128,96,.85);color:#fff}
+.heat-x{background:repeating-linear-gradient(45deg,transparent 0 3px,rgba(128,128,128,.12) 3px 6px)}
 .link-box{padding:10px;background:var(--bg);border:2px solid var(--accent)}
 .profile-bar{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:8px}
 .profile-bar h1{margin:0;font-size:20px}

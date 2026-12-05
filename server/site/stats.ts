@@ -95,16 +95,52 @@ export function statNames(method: string, path: string, status: number, events: 
   return names;
 }
 
-export async function recordStats(db: D1Database, now: number, names: string[]): Promise<void> {
+/** Who made a request, coarsely, for the hourly counters. Nothing that identifies a person. */
+export type Audience = "member" | "admin" | "test" | "guest" | "bot";
+export const AUDIENCES: readonly Audience[] = ["member", "admin", "test", "guest", "bot"];
+
+/** Throwaway accounts made by automated checks (scripts/live-attack-check.mjs uses atk_<hex>). */
+export const isTestAccount = (username: string) => /^atk_[0-9a-f]+$/.test(username);
+
+// Signed-out clients that say they're a script, a crawler or a headless browser. Anything else
+// signed out counts as a guest; a bot that pretends to be a browser lands there too.
+const BOT_UA = /bot\b|crawl|spider|slurp|curl\/|wget|python|node-fetch|undici|axios|go-http|okhttp|java\/|libwww|httpclient|headless|playwright|puppeteer|phantom|lighthouse|uptime|monitor|scan|github-actions|^\s*$/i;
+
+export function audienceOf(user: { username: string; is_admin: number } | null, userAgent: string | null): Audience {
+  if (user) return isTestAccount(user.username) ? "test" : user.is_admin ? "admin" : "member";
+  return BOT_UA.test(userAgent ?? "") ? "bot" : "guest";
+}
+
+export const statHour = (now: number) => new Date(now * 1000).toISOString().slice(0, 13);
+
+/** The hourly counter kinds a request's stat names add up to. */
+export function hourlyKinds(names: readonly string[]): Map<string, number> {
+  const kinds = new Map<string, number>();
+  const add = (k: string) => kinds.set(k, (kinds.get(k) ?? 0) + 1);
+  for (const n of names) {
+    if (n.startsWith("view:")) add("view");
+    else if (n.startsWith("post:")) add("post");
+    else if (n.startsWith("status:")) add("error");
+    else if (n.startsWith("event:")) add("event");
+  }
+  return kinds;
+}
+
+const UPSERT_DAILY = "INSERT INTO daily_stats (day, name, count) VALUES (?, ?, ?) ON CONFLICT (day, name) DO UPDATE SET count = count + excluded.count";
+const UPSERT_HOURLY = "INSERT INTO hourly_stats (hour, who, kind, count) VALUES (?, ?, ?, ?) ON CONFLICT (hour, who, kind) DO UPDATE SET count = count + excluded.count";
+
+export async function recordStats(db: D1Database, now: number, names: string[], who?: Audience): Promise<void> {
   if (!names.length) return;
   const day = statDay(now);
   const counts = new Map<string, number>();
   for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
-  await db.batch(
-    [...counts].map(([name, n]) =>
-      db
-        .prepare("INSERT INTO daily_stats (day, name, count) VALUES (?, ?, ?) ON CONFLICT (day, name) DO UPDATE SET count = count + excluded.count")
-        .bind(day, name.slice(0, 120), n),
-    ),
-  );
+  const statements = [...counts].map(([name, n]) => db.prepare(UPSERT_DAILY).bind(day, name.slice(0, 120), n));
+  if (who) {
+    const hour = statHour(now);
+    for (const [kind, n] of hourlyKinds(names)) statements.push(db.prepare(UPSERT_HOURLY).bind(hour, who, kind, n));
+  }
+  await db.batch(statements);
 }
+
+/** How long hourly counters are kept. */
+export const HOURLY_KEEP_DAYS = 60;

@@ -21,6 +21,7 @@ import utf8Mod from "fengari/src/lutf8lib.js";
 import coMod from "fengari/src/lcorolib.js";
 import defsMod from "fengari/src/defs.js";
 import type { ScriptLimits } from "./limits.js";
+import { isSoundName, MAX_NOTE, noteFrequency, SOUND_NAMES, WAVES, type Wave } from "./sound.js";
 
 const lua = luaMod as any;
 const laux = lauxMod as any;
@@ -45,6 +46,8 @@ export type Command =
   | { op: "listen"; box: string; event: ListenEvent }
   | { op: "keys" }
   | { op: "score"; n: number }
+  | { op: "sound"; name: string; volume: number; pitch: number }
+  | { op: "note"; freq: number; time: number; volume: number; wave: Wave }
   | { op: "log"; text: string };
 
 export interface BoxBounds {
@@ -171,6 +174,23 @@ scores = {
   submit = function(n) emit("score", check(n, "score", "scores.submit")) end,
   on_update = function(fn) handlers["\0scores"] = fn end,
   top = function() return board end,
+}
+local function sound_opts(o, fn)
+  if o == nil then return 1, 0, "sine" end
+  if type(o) ~= "table" then error(fn .. " options must be a table like { volume = 0.5 }", 3) end
+  return o.volume or 1, o.pitch or 0, o.wave or "sine"
+end
+sound = {
+  play = function(name, o)
+    local v, p = sound_opts(o, "sound.play")
+    emit("sound", tostring(name), check(v, "volume", "sound.play"), check(p, "pitch", "sound.play"))
+  end,
+  note = function(n, sec, o)
+    local v, _, w = sound_opts(o, "sound.note")
+    if type(n) ~= "number" and type(n) ~= "string" then error("sound.note needs a note like \"C4\" or a number of Hz", 2) end
+    emit("note", n, check(sec or 0.3, "seconds", "sound.note"), check(v, "volume", "sound.note"), tostring(w))
+  end,
+  names = function() return { __SOUND_NAMES__ } end,
 }
 function print(...)
   local parts = {}
@@ -333,6 +353,20 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
         if (n !== null) send({ op: "score", n: Math.round(n) });
         break;
       }
+      case "sound": {
+        const name = argStr(2);
+        if (name === null || !isSoundName(name)) laux.luaL_error(Lc, toLua(`sound.play knows ${SOUND_NAMES.map((n) => `"${n}"`).join(", ")}, not "${String(name).slice(0, 20)}"`));
+        if (limits.soundsPerSecond > 0) send({ op: "sound", name: name!, volume: finite(argNum(3), 0, 1) ?? 1, pitch: finite(argNum(4), -12, 12) ?? 0 });
+        break;
+      }
+      case "note": {
+        const freq = noteFrequency(lua.lua_type(Lc, 2) === lua.LUA_TNUMBER ? (argNum(2) as number) : (argStr(2) ?? ""));
+        if (freq === null) laux.luaL_error(Lc, toLua(`sound.note needs a note from "C1" to "B7" (like "A4" or "C#5"), or 40 to 4000 Hz`));
+        const wave = argStr(5) ?? "sine";
+        if (limits.soundsPerSecond > 0)
+          send({ op: "note", freq: freq!, time: finite(argNum(3), 0.02, MAX_NOTE) ?? 0.3, volume: finite(argNum(4), 0, 1) ?? 1, wave: (WAVES as readonly string[]).includes(wave) ? (wave as Wave) : "sine" });
+        break;
+      }
       case "log": {
         const text = argStr(2);
         if (text !== null) send({ op: "log", text: text.slice(0, 500) });
@@ -368,7 +402,7 @@ export function createEngine(source: string, limits: ScriptLimits, host: EngineH
   lua.lua_setglobal(L, toLua("__random"));
 
   // Load the prelude and keep its dispatch function in the registry, out of the script's reach.
-  const prelude = toLua(PRELUDE);
+  const prelude = toLua(PRELUDE.replace("__SOUND_NAMES__", SOUND_NAMES.map((n) => JSON.stringify(n)).join(", ")));
   if (laux.luaL_loadbufferx(L, prelude, prelude.length, toLua("=prelude"), toLua("t")) !== lua.LUA_OK) {
     throw new Error("prelude failed to load: " + lua.lua_tojsstring(L, -1));
   }

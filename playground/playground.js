@@ -437,9 +437,11 @@ star:on("click", function()
       playing = false
       label:set_text("Time! You caught the star " .. score .. " times. Click it to play again.")
       scores.submit(score)   -- goes to the High scores box
+      sound.play("win")
     end)
   end
   score = score + 1
+  sound.play("coin")     -- sounds play once the visitor has clicked in the profile
   label:set_text("Score: " .. score)
   jump()
 end)
@@ -563,8 +565,29 @@ local clicks = 0
 self:on("click", function()
   clicks = clicks + 1
   self:set_text("Clicked " .. clicks .. (clicks == 1 and " time" or " times") .. "!")
+  sound.play("pop", { pitch = clicks % 12 })
   self:scale(1.08, 0.08)
   after(0.08, function() self:scale(1, 0.15) end)
+end)
+`}},"sound-board":{label:"Sound board",description:"Click for a random sound effect. Shows how sound.play and sound.note work.",box:{id:"sound-board",type:"box",title:"Sound board",props:{html:"<p>Click me for a sound!</p>"},style:{"text-align":"center","font-size":"15px",cursor:"pointer"},placement:{x:0,y:0,w:260,h:120},script:`-- Sound board: every click plays a different sound.
+-- sound.play(name, { volume = 0.5, pitch = 3 }) plays a built-in sound.
+-- sound.note("C5", 0.3) plays one note. Visitors can mute the profile.
+local names = sound.names()
+local tune = { "C5", "E5", "G5", "C6" }
+local n = 0
+
+self:on("click", function()
+  n = n + 1
+  if n % 5 == 0 then
+    for i, note in ipairs(tune) do
+      after(i * 0.15, function() sound.note(note, 0.2, { wave = "triangle" }) end)
+    end
+    self:set_text("Ta-da!")
+  else
+    local name = names[random(1, #names)]
+    sound.play(name)
+    self:set_text('That was "' .. name .. '". Click again!')
+  end
 end)
 `}},"magic-8-ball":{label:"Magic 8-ball",description:"Ask a question, click, and it shakes and gives an answer.",box:{id:"magic-8-ball",type:"box",title:"Magic 8-ball",props:{html:"<p>Think of a yes-or-no question, then click me.</p>"},style:{"text-align":"center","font-size":"15px",cursor:"pointer"},placement:{x:0,y:0,w:260,h:130},script:`-- Magic 8-ball: click for an answer. Add your own answers to the list.
 local answers = {

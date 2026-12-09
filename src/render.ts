@@ -18,6 +18,7 @@ import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
 import type { ProfileData, Viewer } from "./model.js";
 import type { ScriptLimits } from "./script/limits.js";
 import { EFFECTS_CSS, weatherHtml } from "./effects.js";
+import { parseSpaceTags } from "./script/spaces.js";
 
 export interface RenderOptions {
   mediaOrigin: string;
@@ -125,7 +126,7 @@ export function renderProfileDocument(profile: CompiledProfile, data: ProfileDat
 <meta name="referrer" content="no-referrer">
 <title>${esc(data.user.name)}</title>
 <style>${BASE_CSS}</style>
-<style>${profile.css}</style>${viewer.straightenBoxes ? `\n<style>.sc-root .sc-box{rotate:none!important}</style>` : ""}
+<style>${profile.css}</style>${viewer.straightenBoxes ? `\n<style>.sc-root .sc-box{rotate:none!important}</style>` : ""}${stealBaseOf(viewer) ? `\n<style>${STEAL_CSS}</style>` : ""}
 </head>
 <body>
 ${body}${profile.effects ? weatherHtml(profile.effects) : ""}${script}
@@ -133,27 +134,52 @@ ${body}${profile.effects ? weatherHtml(profile.effects) : ""}${script}
 </html>`;
 }
 
+/** Where a "Steal this!" link may point: an http(s) address ending in a slash, with nothing to escape. */
+const STEAL_BASE = /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?\/u\/[a-z0-9_]{3,20}\/steal\/$/;
+
+const stealBaseOf = (viewer: Viewer): string | null => (typeof viewer.stealBase === "string" && STEAL_BASE.test(viewer.stealBase) ? viewer.stealBase : null);
+
+/** The "Steal this!" button styles: only in pages that show the buttons, after the owner's CSS. */
+export const STEAL_CSS = `.sc-root .sc-box>.sc-steal{position:absolute;top:4px;right:4px;z-index:50;display:block;margin:0;padding:2px 8px;border-radius:10px;background:#f60;color:#fff;font:bold 11px/1.4 Verdana,Arial,sans-serif;text-decoration:none;text-transform:none;letter-spacing:0;opacity:.85;box-shadow:0 1px 3px rgba(0,0,0,.35);rotate:none;transform:none}
+.sc-root .sc-box>.sc-steal.join{background:#06702a}
+.sc-root .sc-box>.sc-steal:hover,.sc-root .sc-box>.sc-steal:focus-visible{opacity:1;text-decoration:underline;outline:2px solid #fff}
+.sc-classic .sc-box:has(>.sc-steal),.sc-grid>.sc-box:has(>.sc-steal){position:relative}
+@media (max-width:640px){.sc-free>.sc-box:has(>.sc-steal){position:relative!important}}`;
+
 export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: Viewer): string {
-  const box = (c: CompiledContainer): string => {
+  // "Steal this!" links on top-level boxes, for visitors. Boxes whose scripts host a shared space
+  // say "Join this!" instead. The link only opens the main site's confirm page.
+  const stealBase = stealBaseOf(viewer);
+  const hostIds = new Set((profile.boxScripts ?? []).filter((s) => parseSpaceTags(s.script).hosts.length > 0).map((s) => s.box));
+  const hosts = (c: CompiledContainer): boolean => hostIds.has(c.id) || c.children.some(hosts);
+  const stealLink = (c: CompiledContainer): string => {
+    if (!stealBase || c.noSteal) return "";
+    const join = hosts(c);
+    const label = join ? "Join this!" : "Steal this!";
+    const what = c.title ? `${label} Copy “${c.title.replace(/\{name\}/g, data.user.name).slice(0, 60)}” to your editor` : `${label} Copy this box to your editor`;
+    return `<a class="sc-steal${join ? " join" : ""}" href="${esc(stealBase + c.id)}" target="_top" title="${esc(what)}">${label}</a>`;
+  };
+  const top = (c: CompiledContainer): string => box(c, true);
+  const box = (c: CompiledContainer, topLevel = false): string => {
     const type = containerType(c.type);
     if (!type) return "";
-    const children = c.children.map(box).join("");
+    const children = c.children.map((ch) => box(ch)).join("");
     const inner = type.render(c.props as Record<string, any>, { data, viewer, children });
     const extra = type.props.some(spec => spec.key === EXTRA_HTML_KEY && spec.kind === "html") && typeof c.props[EXTRA_HTML_KEY] === "string" && c.props[EXTRA_HTML_KEY] ? `<div class="sc-extra-html extra-html">${c.props[EXTRA_HTML_KEY]}</div>` : "";
     const title = c.title ? c.title.replace(/\{name\}/g, data.user.name) : "";
     return `<section class="sc-box box ${TYPE_CLASS_PREFIX}${c.type}" id="${ID_PREFIX}${c.id}" data-type="${c.type}">${
       title ? `<h2 class="title">${esc(title)}</h2>` : ""
-    }<div class="content">${inner}${extra}</div></section>`;
+    }<div class="content">${inner}${extra}</div>${topLevel ? stealLink(c) : ""}</section>`;
   };
 
   if (profile.canvas.mode === "free") {
     return `<div class="${ROOT_CLASS} profile mode-free"><main class="sc-layout sc-free" style="--sc-width:${profile.canvas.width}px;--sc-height:${profile.canvas.height}px">${profile.containers
-      .map(box)
+      .map(top)
       .join("")}</main></div>`;
   }
   if (profile.canvas.mode === "grid") {
     return `<div class="${ROOT_CLASS} profile mode-grid"><main class="sc-layout sc-grid" style="--sc-cols:${profile.canvas.columns};--sc-row:${profile.canvas.rowHeight}px;--sc-width:${profile.canvas.width}px">${profile.containers
-      .map(box)
+      .map(top)
       .join("")}</main></div>`;
   }
   const { split, fullWidth, width } = profile.canvas;
@@ -163,7 +189,7 @@ export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: 
   const col = (list: CompiledContainer[], name: "left" | "right" | "full") =>
     list
       .filter((c) => columnOf(c) === name)
-      .map(box)
+      .map(top)
       .join("");
   if (fullWidth === "anywhere") {
     // Page order: each run of full-width boxes is a strip, each run of column boxes a section.
@@ -174,7 +200,7 @@ export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: 
       if (!run.length) return;
       parts.push(
         runFull
-          ? `<div class="sc-full">${run.map(box).join("")}</div>`
+          ? `<div class="sc-full">${run.map(top).join("")}</div>`
           : `<div class="sc-cols"><div class="column left">${col(run, "left")}</div><div class="column right">${col(run, "right")}</div></div>`,
       );
       run = [];

@@ -20,7 +20,9 @@ function run(source: string, limits: Partial<ScriptLimits> = {}) {
   return { engine, cmds, error, get stopped() { return stopped; }, tick: (s: number) => (clock += s) };
 }
 
-describe("script memory limit", () => {
+// These build up real memory (tens of MB) before the limit trips, which can take
+// longer than vitest's 5 s default on a busy runner (the Deploy job timed out once).
+describe("script memory limit", { timeout: 30_000 }, () => {
   it("stops a script that builds up memory in one go, even through pcall", () => {
     const r = run(`
       local keep = {}

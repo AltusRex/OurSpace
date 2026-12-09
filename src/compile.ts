@@ -36,6 +36,8 @@ export interface CompiledContainer {
   props: Record<string, unknown>;
   children: CompiledContainer[];
   column?: "left" | "right" | "full";
+  /** The owner switched "Steal this!" off for this box. */
+  noSteal?: boolean;
 }
 
 export interface CompiledProfile {
@@ -245,7 +247,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
     else if (!type.untitled) title = type.defaultTitle;
 
     if (typeof c.script === "string" && c.script.trim()) rawBoxScripts.push({ box: c.id, script: c.script });
-    return { id: c.id, type: c.type, title, props, children, ...(column ? { column } : {}) };
+    return { id: c.id, type: c.type, title, props, children, ...(column ? { column } : {}), ...(c.noSteal === true ? { noSteal: true } : {}) };
   };
 
   const containers = layout.containers

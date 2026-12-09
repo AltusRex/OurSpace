@@ -1273,6 +1273,13 @@ export class Editor {
     turnRow.className = "turn-row";
     turnRow.append(turn, straight);
     titleRows.push(turnRow, note("Or drag the round handle above the box. Shift turns in 15° steps; [ and ] turn it a degree at a time."));
+    if (depth === 0) {
+      // Visitors get a "Steal this!" button on top-level boxes unless the owner keeps one to themselves.
+      titleRows.push(
+        checkField("Visitors can “Steal this!”", box.noSteal !== true, (v) => edit((b) => (v ? delete b.noSteal : (b.noSteal = true)), "noSteal")),
+        note("A copy goes to their editor, without hidden boxes or your uploaded photos and songs. Settings can switch it off for your whole profile."),
+      );
+    }
     out.push(section("Box", ...titleRows));
     out.push(this.effectsSection(box));
 

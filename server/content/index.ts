@@ -145,7 +145,13 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
   // `a=1` is the visitor's own "Allow autoplay" setting and `r=0` their "Straighten tilted boxes"
   // one, passed by the main site. They are unsigned on purpose: they only change what this
   // visitor's own browser loads, plays and shows.
-  const viewer = { allowAutoplay: url.searchParams.get("a") === "1", straightenBoxes: url.searchParams.get("r") === "0" };
+  // `t=1` (also unsigned) asks for "Steal this!" links: the main site adds it for visitors when the
+  // owner allows stealing. The links only open the main site's confirm page, which checks it all again.
+  const viewer = {
+    allowAutoplay: url.searchParams.get("a") === "1",
+    straightenBoxes: url.searchParams.get("r") === "0",
+    ...(url.searchParams.get("t") === "1" ? { stealBase: `${siteOrigin}/u/${row.username}/steal/` } : {}),
+  };
   const doc = renderProfileDocument(compiled, data, { mediaOrigin, script, viewer });
   return new Response(doc, {
     headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin, script), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },

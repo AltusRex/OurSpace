@@ -40,6 +40,7 @@ import * as blog from "./blog.js";
 import * as birthdays from "./birthdays.js";
 import * as privacy from "./privacy.js";
 import * as library from "./library.js";
+import * as steal from "./steal.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
@@ -125,6 +126,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   const boxDelete = /^\/api\/boxes\/(\d{1,12})\/delete$/.exec(path);
   const audioDelete = /^\/audio\/(\d{1,12})\/delete$/.exec(path);
   const userBlog = /^\/u\/([A-Za-z0-9_]{3,20})\/blog$/.exec(path);
+  const stealPath = /^\/u\/([A-Za-z0-9_]{3,20})\/steal(?:\/([a-z][a-z0-9-]{0,31}))?$/.exec(path);
   const libraryApi = /^\/api\/library\/(\d{1,12})(\/use|\/delete)?$/.exec(path);
   const libraryDelete = /^\/library\/(\d{1,12})\/delete$/.exec(path);
   const blogPath = /^\/blog\/(\d{1,12})(\/edit|\/delete|\/comments|\/comments\/delete)?$/.exec(path);
@@ -144,6 +146,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (userPhotos) return requireUser(ctx, (u) => photos.userPhotosPage(ctx, u, userPhotos[1]));
     if (path === "/blog") return requireUser(ctx, (u) => redirect(`/u/${u.username}/blog`));
     if (path === "/library") return requireUser(ctx, (u) => library.libraryPage(ctx, u));
+    if (stealPath) return requireUser(ctx, (u) => (stealPath[2] ? steal.confirmPage(ctx, u, stealPath[1], stealPath[2]) : steal.listPage(ctx, u, stealPath[1])));
     if (path === "/api/library") return ctx.user ? library.listApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (libraryApi && !libraryApi[2]) return ctx.user ? library.getApi(ctx, ctx.user, Number(libraryApi[1])) : json({ error: "Sign in first." }, 401);
     if (userBlog) return requireUser(ctx, (u) => blog.blogPage(ctx, u, userBlog[1].toLowerCase()));
@@ -192,6 +195,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (blockPath) return requireUser(ctx, (u) => (blockPath[2] === "block" ? safety.blockPost(ctx, u, blockPath[1]) : safety.unblockPost(ctx, u, blockPath[1])));
     if (path === "/settings/comments") return requireUser(ctx, (u) => safety.commentSettingsPost(ctx, u));
     if (path === "/settings/privacy") return requireUser(ctx, (u) => privacy.privacySettingsPost(ctx, u));
+    if (path === "/settings/steal") return requireUser(ctx, (u) => steal.settingsPost(ctx, u));
+    if (stealPath?.[2]) return requireUser(ctx, (u) => steal.stealPost(ctx, u, stealPath[1], stealPath[2]!));
     if (path === "/blog") return requireUser(ctx, (u) => blog.createPost(ctx, u));
     if (path === "/api/library") return ctx.user ? library.publishApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (libraryApi && libraryApi[2]) return ctx.user ? (libraryApi[2] === "/use" ? library.useApi : library.removeApi)(ctx, ctx.user, Number(libraryApi[1])) : json({ error: "Sign in first." }, 401);
@@ -658,7 +663,9 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   if ((await privacy.access(ctx.db, u.id, owner.id)) === "private") return privacy.privatePage(ctx, u, owner, picture);
   const { e, s } = await signFrame((await ctx.keys()).frame, owner.username, ctx.now);
   // `a=1` and `r=0` pass the visitor's own "Allow autoplay" and "Straighten tilted boxes" settings.
-  const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}${u.allow_autoplay ? "&a=1" : ""}${u.straighten_boxes ? "&r=0" : ""}`;
+  // `t=1` asks the frame for "Steal this!" links: for visitors, when the owner allows stealing.
+  const stealable = owner.id !== u.id && (await steal.allowsSteal(ctx, owner.id));
+  const src = `${new URL(ctx.env.CONTENT_ORIGIN).origin}/${owner.username}?e=${e}&s=${s}${u.allow_autoplay ? "&a=1" : ""}${u.straighten_boxes ? "&r=0" : ""}${stealable ? "&t=1" : ""}`;
   let frameOrigins: string[] = [];
   let hasScript = false;
   try {
@@ -674,7 +681,7 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   // Friends (and the owner) see a birthday note in the bar on the day itself.
   const bday = rel === "self" || rel === "friends" ? await birthdays.loadBirthday(ctx.db, owner.id) : null;
   const birthdayToday = !!bday && birthdays.daysUntil(bday, ctx.now) === 0;
-  return page(views.profilePage(u, { ...owner, picture, birthdayToday }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted));
+  return page(views.profilePage(u, { ...owner, picture, birthdayToday }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted, stealable));
 }
 
 async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError?: { error: string; draft: string }): Promise<Response> {

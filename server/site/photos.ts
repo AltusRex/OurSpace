@@ -11,9 +11,10 @@ import { html, type Html } from "../shared/html.js";
 import { hustleCheck } from "../shared/hustle.js";
 import { findFingerprints, IMAGE_EXT, sniffImage, stripMetadata } from "../shared/images.js";
 import { makeFingerprint, readFingerprint } from "../shared/fingerprint.js";
+import { PICTURE } from "../shared/profile-data.js";
 import { readForm, redirect } from "../shared/http.js";
 import { deleteObjects, newPhotoKey, PHOTO_PATH, photoUrl, type R2Bucket } from "../shared/r2.js";
-import { notFound, page, type Ctx } from "./context.js";
+import { json, notFound, page, type Ctx } from "./context.js";
 import { findUser } from "./friends.js";
 import { loadBlocklist } from "./profile-api.js";
 import { BLOCKED_MESSAGE, blockState } from "./safety.js";
@@ -62,13 +63,33 @@ export function avatar(ctx: Ctx, objectKey: string | null | undefined, cls = "av
   return src ? html`<img class="${cls}" src="${src}" alt="" loading="lazy">` : "";
 }
 
-/** The object key of a member's profile picture. */
+/** The object key of a member's profile picture (their crop of it, when they made one). */
 export async function pictureKey(db: D1Database, userId: number): Promise<string | null> {
-  const row = await db
-    .prepare("SELECT p.object_key FROM users u JOIN photos p ON p.id = u.picture_photo_id AND p.user_id = u.id WHERE u.id = ?")
-    .bind(userId)
-    .first<{ object_key: string }>();
+  const row = await db.prepare(`SELECT ${PICTURE("u")} AS object_key FROM users u WHERE u.id = ?`).bind(userId).first<{ object_key: string | null }>();
   return row?.object_key ?? null;
+}
+
+/** Which of their photos is a member's profile picture, and the address of what's shown. */
+export interface PictureInfo {
+  photoId: number | null;
+  /** What everyone sees: the crop, or the whole photo. */
+  url: string | null;
+  /** The whole photo, for cropping again. */
+  sourceUrl: string | null;
+  cropped: boolean;
+}
+
+export async function pictureInfo(ctx: Ctx, userId: number): Promise<PictureInfo> {
+  const row = await ctx.db
+    .prepare(
+      `SELECT p.id, p.object_key AS source, ${PICTURE("u")} AS object_key, EXISTS (SELECT 1 FROM picture_crops c WHERE c.user_id = u.id AND c.photo_id = p.id) AS cropped
+       FROM users u JOIN photos p ON p.id = u.picture_photo_id AND p.user_id = u.id WHERE u.id = ?`,
+    )
+    .bind(userId)
+    .first<{ id: number; source: string; object_key: string; cropped: number }>();
+  return row
+    ? { photoId: row.id, url: pictureUrl(ctx, row.object_key), sourceUrl: pictureUrl(ctx, row.source), cropped: !!row.cropped }
+    : { photoId: null, url: null, sourceUrl: null, cropped: false };
 }
 
 async function loadPhoto(db: D1Database, id: number): Promise<PhotoRow | null> {
@@ -106,35 +127,66 @@ export async function userPhotosPage(ctx: Ctx, me: SessionUser, name: string, ms
       )
       .bind(owner.id, albumId)
       .all<PhotoRow>(),
-    pictureKey(ctx.db, owner.id),
+    pictureInfo(ctx, owner.id),
   ]);
   const album = typeof albumId === "number" ? albums.results.find((a) => a.id === albumId) : undefined;
   if (typeof albumId === "number" && !album) return notFound(ctx, "That album isn't here any more.");
   const heading = album ? album.title : albumId === "none" ? "Not in an album" : "All photos";
   const enabled = !!ctx.env.PHOTOS;
+  const notice = html`${msg.error ? html`<p class="error" role="alert">${msg.error}</p>` : ""}${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}`;
+  const albumOptions = (selected: number | undefined) =>
+    html`<option value="">(no album)</option>${albums.results.map((a) => html`<option value="${a.id}"${selected === a.id ? html` selected` : ""}>${a.title}</option>`)}`;
 
-  const uploadForm = html`<form method="post" action="/photos/upload" enctype="multipart/form-data">
-${msg.error ? html`<p class="error" role="alert">${msg.error}</p>` : ""}${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}
-<label for="photo-files">Pictures <span class="hint">(JPEG, PNG, GIF or WebP, up to ${MAX_FILES_PER_UPLOAD} at once, 8 MB each)</span></label>
+  // Without script this is a plain form. photos.js turns it into a drop zone that sends each
+  // picture on its own, with a progress bar, as soon as it's dropped or picked.
+  const uploadForm = html`<form method="post" action="/photos/upload" enctype="multipart/form-data" class="uploader" data-uploader>
+${notice}
+<label class="dropzone" for="photo-files"><b>Drop pictures here</b> or click to pick them
+<span class="hint">JPEG, PNG, GIF or WebP, 8 MB each, up to ${UPLOADS_PER_DAY} a day</span></label>
 <input type="file" id="photo-files" name="files" accept="image/jpeg,image/png,image/gif,image/webp" multiple required>
-<label for="photo-album">Album</label>
-<select id="photo-album" name="album_id"><option value="">(no album)</option>${albums.results.map(
-    (a) => html`<option value="${a.id}"${album?.id === a.id ? html` selected` : ""}>${a.title}</option>`,
-  )}</select>
-<label for="photo-caption">Caption <span class="hint">(optional, used for every picture in this upload)</span></label>
+<div class="upload-options">
+<label for="photo-album">Put them in</label>
+<select id="photo-album" name="album_id">${albumOptions(album?.id)}</select>
+<label for="photo-caption">Caption <span class="hint">(optional, for every picture in this batch)</span></label>
 <input type="text" id="photo-caption" name="caption" maxlength="${MAX_CAPTION}">
+</div>
 <p class="hint">Location and camera details are removed from every picture before it's saved.</p>
-<button type="submit">Upload</button>
+<button type="submit" data-nojs>Upload</button>
+<ul class="upload-list" aria-live="polite"></ul>
 </form>
 <details><summary>New album</summary><form method="post" action="/albums">
 <label for="album-title">Album name</label><input type="text" id="album-title" name="title" maxlength="${MAX_ALBUM_TITLE}" required>
 <button type="submit">Create album</button></form></details>`;
+
+  const tile = (p: PhotoRow) => {
+    const src = photoUrl(ctx.env.CONTENT_ORIGIN, p.object_key);
+    const img = html`<a href="/photos/${p.id}"><img src="${src}" alt="${p.caption || "Photo"}" loading="lazy"></a>${
+      pic.photoId === p.id ? html`<span class="badge-pic">Profile picture</span>` : ""
+    }`;
+    return mine
+      ? html`<li data-photo="${p.id}" data-src="${src}"><input type="checkbox" class="pick" name="ids" value="${p.id}" id="pick-${p.id}" aria-label="Select ${p.caption || `photo ${p.id}`}">${img}</li>`
+      : html`<li>${img}</li>`;
+  };
+  const grid = photos.results.length ? html`<ul class="photo-grid" data-grid>${photos.results.map(tile)}</ul>` : html`<ul class="photo-grid" data-grid></ul><p class="muted" data-empty>No photos here yet.</p>`;
+  const library = mine
+    ? html`<form method="post" action="/photos/bulk" class="library" data-library>
+<input type="hidden" name="back_album" value="${albumId === null ? "" : String(albumId)}">
+<div class="toolbar" role="group" aria-label="With the ticked photos">
+<span class="sel-count" data-count>Tick photos to move, delete or use them.</span>
+<button type="button" class="small secondary" data-select-all hidden>Select all</button>
+<span class="tool"><label for="bulk-album">Move to</label><select id="bulk-album" name="album_id">${albumOptions(undefined)}</select><button type="submit" name="action" value="move" class="small secondary">Move</button></span>
+<button type="submit" name="action" value="picture" class="small secondary" data-use-picture>Use as profile picture</button>
+<span class="tool"><label class="check"><input type="checkbox" name="confirm" value="1"> Yes, delete them</label><button type="submit" name="action" value="delete" class="small danger">Delete</button></span>
+</div>
+${grid}</form>`
+    : grid;
 
   return page(
     layout(
       `${owner.display_name}'s photos`,
       me,
       html`<p><a href="/u/${owner.username}">&larr; Back to ${owner.display_name}'s profile</a></p>
+${mine && enabled ? panel("Profile picture", picturePanel(pic)) : ""}
 ${mine ? panel("Add photos", enabled ? uploadForm : html`<p class="muted">${OFF}</p>`) : ""}
 ${panel(
   `${owner.display_name}'s albums`,
@@ -152,22 +204,44 @@ ${albums.results.map(
       : ""
   }`,
 )}
-${panel(
-  heading,
-  photos.results.length
-    ? html`<ul class="photo-grid">${photos.results.map(
-        (p) =>
-          html`<li><a href="/photos/${p.id}"><img src="${photoUrl(ctx.env.CONTENT_ORIGIN, p.object_key)}" alt="${p.caption || "Photo"}" loading="lazy"></a>${
-            pic === p.object_key ? html`<span class="badge-pic">Profile picture</span>` : ""
-          }</li>`,
-      )}</ul>`
-    : html`<p class="muted">No photos here yet.</p>`,
-  "",
-  "photos",
-)}`,
+${panel(heading, library, "", "photos")}`,
+      { photos: mine },
     ),
     status,
   );
+}
+
+/**
+ * The member's current profile picture with the ways to change it: upload a new one (no script:
+ * it's used whole; with script, the cropper opens right after), crop the current one again, or
+ * remove it. `choices` adds a row of their recent photos to pick from (Settings > Profile).
+ */
+export function picturePanel(pic: PictureInfo, choices: { id: number; url: string; caption: string }[] = [], back = ""): Html {
+  return html`<div class="picture-panel">
+<div class="picture-now">${pic.url ? html`<img class="avatar-big" src="${pic.url}" alt="Your profile picture">` : html`<div class="avatar-big empty">No picture yet</div>`}</div>
+<div class="picture-actions">
+<form method="post" action="/photos/upload" enctype="multipart/form-data" data-picture-upload>
+<input type="hidden" name="picture" value="1">
+<label for="picture-file">Upload a new picture</label>
+<input type="file" id="picture-file" name="files" accept="image/jpeg,image/png,image/gif,image/webp" required>
+<button type="submit" data-nojs>Upload and use it</button>
+<p class="hint">You'll be able to crop it to a square right after. It's saved to your photos too.</p>
+</form>
+${
+  pic.photoId !== null
+    ? html`<div class="picture-buttons"><button type="button" class="secondary" data-crop="${pic.photoId}" data-src="${pic.sourceUrl!}" hidden>${pic.cropped ? "Re-crop" : "Crop"}</button>
+<form method="post" action="/photos/${pic.photoId}/picture" class="inline"><input type="hidden" name="clear" value="1">${back ? html`<input type="hidden" name="back" value="${back}">` : ""}<button type="submit" class="secondary">Remove picture</button></form></div>`
+    : ""
+}
+${
+  choices.length
+    ? html`<p class="hint">Or pick one of your photos:</p><ul class="picture-choices">${choices.map(
+        (c) =>
+          html`<li><form method="post" action="/photos/${c.id}/picture">${back ? html`<input type="hidden" name="back" value="${back}">` : ""}<button type="submit" class="choice" data-crop="${c.id}" data-src="${c.url}" title="${c.caption || "Use this photo"}"${pic.photoId === c.id ? html` aria-current="true"` : ""}><img src="${c.url}" alt="${c.caption || `Photo ${c.id}`}" loading="lazy"></button></form></li>`,
+      )}</ul>`
+    : ""
+}
+</div></div>`;
 }
 
 interface PhotoComment {
@@ -198,8 +272,9 @@ export async function photoPage(ctx: Ctx, me: SessionUser, id: number, error?: s
       .bind(id)
       .all<PhotoComment>(),
     ctx.db.prepare("SELECT id, title FROM albums WHERE user_id = ? ORDER BY title").bind(photo.user_id).all<{ id: number; title: string }>(),
-    pictureKey(ctx.db, photo.user_id),
+    pictureInfo(ctx, photo.user_id),
   ]);
+  const isPicture = pic.photoId === photo.id;
   const mine = photo.user_id === me.id;
   const albumTitle = albums.results.find((a) => a.id === photo.album_id)?.title;
   const src = photoUrl(ctx.env.CONTENT_ORIGIN, photo.object_key);
@@ -210,22 +285,22 @@ export async function photoPage(ctx: Ctx, me: SessionUser, id: number, error?: s
       html`<p><a href="/u/${owner!.username}/photos${photo.album_id ? html`?album=${photo.album_id}` : ""}">&larr; ${albumTitle ?? `${owner!.display_name}'s photos`}</a></p>
 <section class="panel"><h1>${owner!.display_name}'s photo</h1><div class="body">
 <figure class="photo"><img src="${src}" alt="${photo.caption || "Photo"}">${photo.caption ? html`<figcaption>${photo.caption}</figcaption>` : ""}</figure>
-<p class="muted">Added ${when(photo.created_at)}${albumTitle ? html` to <a href="/u/${owner!.username}/photos?album=${photo.album_id}">${albumTitle}</a>` : ""}${pic === photo.object_key ? " · Profile picture" : ""}</p>
+<p class="muted">Added ${when(photo.created_at)}${albumTitle ? html` to <a href="/u/${owner!.username}/photos?album=${photo.album_id}">${albumTitle}</a>` : ""}${isPicture ? " · Profile picture" : ""}</p>
 ${trace ? html`<div class="admin-note"><b>Admin:</b> fingerprint <code>${photo.fingerprint}</code>. ${traceLine(trace)}<p><a href="/admin/trace?q=${photo.fingerprint}">Every copy on OurSpace</a></p></div>` : ""}
 ${
   mine
-    ? html`<details><summary>Edit this photo</summary>
+    ? html`<div class="picture-buttons"><form method="post" action="/photos/${photo.id}/picture" class="inline">${
+        isPicture
+          ? html`<button type="button" data-crop="${photo.id}" data-src="${src}" hidden>Re-crop profile picture</button> <input type="hidden" name="clear" value="1"><button type="submit" class="secondary">Stop using as profile picture</button>`
+          : html`<button type="submit" data-crop="${photo.id}" data-src="${src}">Make this my profile picture</button>`
+      }</form></div>
+<details><summary>Edit this photo</summary>
 <form method="post" action="/photos/${photo.id}/edit">
 <label for="edit-caption">Caption</label><input type="text" id="edit-caption" name="caption" value="${photo.caption}" maxlength="${MAX_CAPTION}">
 <label for="edit-album">Album</label><select id="edit-album" name="album_id"><option value="">(no album)</option>${albums.results.map(
         (a) => html`<option value="${a.id}"${a.id === photo.album_id ? html` selected` : ""}>${a.title}</option>`,
       )}</select>
 <button type="submit">Save</button></form>
-<form method="post" action="/photos/${photo.id}/picture" class="inline">${
-        pic === photo.object_key
-          ? html`<input type="hidden" name="clear" value="1"><button type="submit" class="secondary">Stop using as profile picture</button>`
-          : html`<button type="submit">Make this my profile picture</button>`
-      }</form>
 <form method="post" action="/photos/${photo.id}/delete" class="inline"><button type="submit" class="danger">Delete photo</button></form>
 <p class="hint">To put this photo on your profile, add a Picture box in the <a href="/edit">editor</a> and pick it from the list.</p>
 </details>`
@@ -250,8 +325,23 @@ ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
   "",
   "comments",
 )}`,
+      { photos: mine },
     ),
     status,
+  );
+}
+
+/** The profile picture panel for Settings > Profile, with the member's recent photos to pick from. */
+export async function settingsPicture(ctx: Ctx, me: SessionUser): Promise<Html | undefined> {
+  if (!ctx.env.PHOTOS) return undefined;
+  const [pic, recent] = await Promise.all([
+    pictureInfo(ctx, me.id),
+    ctx.db.prepare("SELECT id, object_key, caption FROM photos WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 12").bind(me.id).all<{ id: number; object_key: string; caption: string }>(),
+  ]);
+  return picturePanel(
+    pic,
+    recent.results.map((p) => ({ id: p.id, url: photoUrl(ctx.env.CONTENT_ORIGIN, p.object_key), caption: p.caption })),
+    "settings",
   );
 }
 
@@ -264,44 +354,57 @@ async function ownAlbumId(db: D1Database, me: number, raw: string | null | undef
   return row ? row.id : false;
 }
 
-export async function uploadPost(ctx: Ctx, me: SessionUser): Promise<Response> {
-  const bucket = ctx.env.PHOTOS;
-  const fail = (error: string, status = 400) => userPhotosPage(ctx, me, me.username, { error }, status);
-  if (!bucket) return fail(OFF, 503);
+type Stored = { id: number; key: string; caption: string };
+type Outcome = { ok: Stored[]; albumId: number | null } | { error: string; status: number };
+
+function filesOf(form: FormData): File[] {
+  return [...form.getAll("files"), ...form.getAll("file")].filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f && (f as File).size > 0);
+}
+
+/** Reads a multipart upload of up to `maxFiles` pictures; null when it isn't one. */
+async function readUpload(ctx: Ctx, maxFiles: number, maxBytes = MAX_PHOTO_BYTES): Promise<FormData | { error: string; status: number }> {
   const type = ctx.req.headers.get("Content-Type") ?? "";
-  if (!type.toLowerCase().startsWith("multipart/form-data")) return fail("That upload didn't come through. Try again.");
+  if (!type.toLowerCase().startsWith("multipart/form-data")) return { error: "That upload didn't come through. Try again.", status: 400 };
   const length = Number(ctx.req.headers.get("Content-Length") ?? "0");
-  if (length > MAX_FILES_PER_UPLOAD * MAX_PHOTO_BYTES + 64 * 1024) return fail(`That's too much at once. Upload up to ${MAX_FILES_PER_UPLOAD} pictures of 8 MB or less.`, 413);
-  let form: FormData;
+  if (length > maxFiles * maxBytes + 64 * 1024) return { error: `That's too much at once. Upload up to ${maxFiles} pictures of 8 MB or less.`, status: 413 };
   try {
-    form = await ctx.req.formData();
+    return await ctx.req.formData();
   } catch {
-    return fail("That upload didn't come through. Try again.");
+    return { error: "That upload didn't come through. Try again.", status: 400 };
   }
-  const files = form.getAll("files").filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f && (f as File).size > 0);
-  if (!files.length) return fail("Pick at least one picture.");
-  if (files.length > MAX_FILES_PER_UPLOAD) return fail(`Upload up to ${MAX_FILES_PER_UPLOAD} pictures at a time.`);
+}
+
+/**
+ * The one way pictures get stored: checks the limits, the type (from the bytes), the caption and
+ * the album, strips metadata and writes the fingerprint, then saves files and rows. All or none.
+ */
+async function storePhotos(ctx: Ctx, me: SessionUser, form: FormData): Promise<Outcome> {
+  const bucket = ctx.env.PHOTOS;
+  if (!bucket) return { error: OFF, status: 503 };
+  const files = filesOf(form);
+  if (!files.length) return { error: "Pick at least one picture.", status: 400 };
+  if (files.length > MAX_FILES_PER_UPLOAD) return { error: `Upload up to ${MAX_FILES_PER_UPLOAD} pictures at a time.`, status: 400 };
   const albumId = await ownAlbumId(ctx.db, me.id, (form.get("album_id") as string | null) ?? "");
-  if (albumId === false) return fail("That album isn't yours.");
+  if (albumId === false) return { error: "That album isn't yours.", status: 400 };
   const caption = cleanText(String(form.get("caption") ?? ""), MAX_CAPTION).replace(/\s+/g, " ");
   if (caption) {
     const hustle = hustleCheck(caption, await loadBlocklist(ctx.db));
-    if (hustle) return fail(`That caption ${hustle}. OurSpace is hustle-free: no selling, tip jars or self-promo.`);
+    if (hustle) return { error: `That caption ${hustle}. OurSpace is hustle-free: no selling, tip jars or self-promo.`, status: 400 };
   }
   const counts = await ctx.db
     .prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN created_at > ?2 THEN 1 ELSE 0 END) AS today FROM photos WHERE user_id = ?1")
     .bind(me.id, ctx.now - 86400)
     .first<{ total: number; today: number | null }>();
-  if ((counts?.total ?? 0) + files.length > MAX_PHOTOS) return fail(`You can keep up to ${MAX_PHOTOS} photos. Delete some to make room.`, 409);
-  if ((counts?.today ?? 0) + files.length > UPLOADS_PER_DAY) return fail(`That's a lot of photos for one day (the limit is ${UPLOADS_PER_DAY}). Try again tomorrow.`, 429);
+  if ((counts?.total ?? 0) + files.length > MAX_PHOTOS) return { error: `You can keep up to ${MAX_PHOTOS} photos. Delete some to make room.`, status: 409 };
+  if ((counts?.today ?? 0) + files.length > UPLOADS_PER_DAY) return { error: `That's a lot of photos for one day (the limit is ${UPLOADS_PER_DAY}). Try again tomorrow.`, status: 429 };
 
   const fpKey = (await ctx.keys()).fingerprint;
   const ready: { key: string; type: string; bytes: Uint8Array; fingerprint: string }[] = [];
   for (const f of files) {
-    if (f.size > MAX_PHOTO_BYTES) return fail(`"${f.name}" is bigger than 8 MB.`, 413);
+    if (f.size > MAX_PHOTO_BYTES) return { error: `"${f.name}" is bigger than 8 MB.`, status: 413 };
     const raw = new Uint8Array(await f.arrayBuffer());
     const kind = sniffImage(raw);
-    if (!kind) return fail(`"${f.name}" isn't a JPEG, PNG, GIF or WebP picture.`, 415);
+    if (!kind) return { error: `"${f.name}" isn't a JPEG, PNG, GIF or WebP picture.`, status: 415 };
     // A picture that already carries a real OurSpace fingerprint keeps it: it names whoever first
     // uploaded it. Anything else (no fingerprint, or a made-up one) gets a new one of its own
     // naming this uploader.
@@ -314,11 +417,11 @@ export async function uploadPost(ctx: Ctx, me: SessionUser): Promise<Response> {
     }
     fingerprint ||= await makeFingerprint(fpKey, me.id);
     const clean = stripMetadata(raw, kind, fingerprint);
-    if (!clean) return fail(`"${f.name}" looks damaged, so it wasn't saved.`, 415);
+    if (!clean) return { error: `"${f.name}" looks damaged, so it wasn't saved.`, status: 415 };
     ready.push({ key: newPhotoKey(IMAGE_EXT[kind]), type: kind, bytes: clean, fingerprint });
   }
   for (const r of ready) await bucket.put(r.key, r.bytes, { httpMetadata: { contentType: r.type } });
-  await ctx.db.batch(
+  const results = await ctx.db.batch(
     ready.map((r) =>
       ctx.db
         .prepare("INSERT INTO photos (user_id, album_id, object_key, content_type, bytes, caption, fingerprint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -326,7 +429,41 @@ export async function uploadPost(ctx: Ctx, me: SessionUser): Promise<Response> {
     ),
   );
   ctx.track("photo-upload");
-  return redirect(`/u/${me.username}/photos${albumId ? `?album=${albumId}` : ""}`);
+  return { ok: ready.map((r, i) => ({ id: Number(results[i].meta.last_row_id), key: r.key, caption })), albumId };
+}
+
+/** The no-script upload form. With "picture" ticked, the first new photo becomes the profile picture. */
+export async function uploadPost(ctx: Ctx, me: SessionUser): Promise<Response> {
+  const form = await readUpload(ctx, MAX_FILES_PER_UPLOAD);
+  const out = form instanceof FormData ? await storePhotos(ctx, me, form) : form;
+  if ("error" in out) return userPhotosPage(ctx, me, me.username, { error: out.error }, out.status);
+  if ((form as FormData).get("picture") === "1") {
+    await setPicture(ctx, me.id, out.ok[0].id);
+    return redirect(`/photos/${out.ok[0].id}`);
+  }
+  return redirect(`/u/${me.username}/photos${out.albumId ? `?album=${out.albumId}` : ""}`);
+}
+
+const photoJson = (ctx: Ctx, p: { id: number; key: string; caption: string }) => ({ id: p.id, ref: `media:photo-${p.id}`, url: photoUrl(ctx.env.CONTENT_ORIGIN, p.key), caption: p.caption });
+
+/**
+ * POST /api/photos/upload: the drag-and-drop uploader and the editor send one picture per request,
+ * so each gets its own progress bar and its own error. Same checks as the form.
+ */
+export async function uploadApi(ctx: Ctx, me: SessionUser): Promise<Response> {
+  const form = await readUpload(ctx, MAX_FILES_PER_UPLOAD);
+  const out = form instanceof FormData ? await storePhotos(ctx, me, form) : form;
+  if ("error" in out) return json({ error: out.error }, out.status);
+  return json({ photos: out.ok.map((p) => photoJson(ctx, p)) });
+}
+
+/** GET /api/photos: the member's own photos, newest first (the editor's picture picker). */
+export async function listApi(ctx: Ctx, me: SessionUser): Promise<Response> {
+  const rows = await ctx.db
+    .prepare("SELECT id, object_key, caption FROM photos WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 300")
+    .bind(me.id)
+    .all<{ id: number; object_key: string; caption: string }>();
+  return json(rows.results.map((p) => photoJson(ctx, { id: p.id, key: p.object_key, caption: p.caption })));
 }
 
 /* ---------------------------------------------------------------- photo actions */
@@ -352,17 +489,127 @@ export async function editPost(ctx: Ctx, me: SessionUser, id: number): Promise<R
 export async function deletePost(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
   const photo = await myPhoto(ctx, me, id);
   if (!photo) return notFound(ctx, "That photo isn't yours or isn't here any more.");
-  if (ctx.env.PHOTOS) await ctx.env.PHOTOS.delete(photo.object_key);
-  await ctx.db.prepare("DELETE FROM photos WHERE id = ? AND user_id = ?").bind(id, me.id).run();
+  await deletePhotos(ctx, me.id, [photo]);
   return redirect(`/u/${me.username}/photos${photo.album_id ? `?album=${photo.album_id}` : ""}`);
+}
+
+/** Deletes the member's own photos: files first (with any crop made from them), then rows. */
+async function deletePhotos(ctx: Ctx, userId: number, photos: { id: number; object_key: string }[]): Promise<void> {
+  if (!photos.length) return;
+  const ids = photos.map((p) => p.id);
+  const marks = ids.map(() => "?").join(",");
+  const crop = await ctx.db
+    .prepare(`SELECT object_key FROM picture_crops WHERE user_id = ? AND photo_id IN (${marks})`)
+    .bind(userId, ...ids)
+    .first<{ object_key: string }>();
+  const keys = [...photos.map((p) => p.object_key), ...(crop ? [crop.object_key] : [])];
+  if (ctx.env.PHOTOS) await deleteObjects(ctx.env.PHOTOS, keys);
+  await ctx.db.batch([
+    ctx.db.prepare(`DELETE FROM picture_crops WHERE user_id = ? AND photo_id IN (${marks})`).bind(userId, ...ids),
+    ctx.db.prepare(`UPDATE users SET picture_photo_id = NULL WHERE id = ? AND picture_photo_id IN (${marks})`).bind(userId, ...ids),
+    ctx.db.prepare(`DELETE FROM photos WHERE user_id = ? AND id IN (${marks})`).bind(userId, ...ids),
+  ]);
+}
+
+/** Removes the member's saved crop (file and row), if any. */
+async function dropCrop(ctx: Ctx, userId: number): Promise<void> {
+  const crop = await ctx.db.prepare("SELECT object_key FROM picture_crops WHERE user_id = ?").bind(userId).first<{ object_key: string }>();
+  if (!crop) return;
+  if (ctx.env.PHOTOS) await ctx.env.PHOTOS.delete(crop.object_key);
+  await ctx.db.prepare("DELETE FROM picture_crops WHERE user_id = ?").bind(userId).run();
+}
+
+/** Makes one of the member's own photos (or nothing) their profile picture, uncropped. */
+async function setPicture(ctx: Ctx, userId: number, photoId: number | null): Promise<void> {
+  await dropCrop(ctx, userId);
+  await ctx.db.prepare("UPDATE users SET picture_photo_id = ? WHERE id = ?").bind(photoId, userId).run();
 }
 
 export async function picturePost(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
   const photo = await myPhoto(ctx, me, id);
   if (!photo) return notFound(ctx, "That photo isn't yours or isn't here any more.");
   const form = await readForm(ctx.req);
-  await ctx.db.prepare("UPDATE users SET picture_photo_id = ? WHERE id = ?").bind(form?.get("clear") === "1" ? null : id, me.id).run();
-  return redirect(`/photos/${id}`);
+  await setPicture(ctx, me.id, form?.get("clear") === "1" ? null : id);
+  return redirect(form?.get("back") === "settings" ? "/settings/profile" : `/photos/${id}`);
+}
+
+export const MAX_CROP_BYTES = 2 * 1024 * 1024;
+export const CROPS_PER_DAY = 30;
+
+/**
+ * POST /photos/<id>/crop: the square the member chose from one of their own photos, cut out in
+ * their browser. It's checked like any upload (type from its bytes, metadata stripped) and gets
+ * the source photo's fingerprint, then becomes their profile picture. It replaces any older crop.
+ */
+export async function cropPost(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
+  const bucket = ctx.env.PHOTOS;
+  if (!bucket) return json({ error: OFF }, 503);
+  const photo = await myPhoto(ctx, me, id);
+  if (!photo) return json({ error: "That photo isn't yours or isn't here any more." }, 404);
+  const form = await readUpload(ctx, 1, MAX_CROP_BYTES);
+  if (!(form instanceof FormData)) return json({ error: form.error }, form.status);
+  const file = filesOf(form)[0];
+  if (!file || file.size > MAX_CROP_BYTES) return json({ error: "That crop didn't come through. Try again." }, 400);
+  const old = await ctx.db
+    .prepare("SELECT object_key, saves, window_start FROM picture_crops WHERE user_id = ?")
+    .bind(me.id)
+    .first<{ object_key: string; saves: number; window_start: number }>();
+  const fresh = !old || old.window_start <= ctx.now - 86400;
+  const saves = fresh ? 1 : old.saves + 1;
+  if (saves > CROPS_PER_DAY) return json({ error: `That's a lot of re-crops for one day (the limit is ${CROPS_PER_DAY}). Try again tomorrow.` }, 429);
+  const raw = new Uint8Array(await file.arrayBuffer());
+  const kind = sniffImage(raw);
+  if (!kind || kind === "image/gif") return json({ error: "That crop isn't a JPEG, PNG or WebP picture." }, 415);
+  const clean = stripMetadata(raw, kind, photo.fingerprint);
+  if (!clean) return json({ error: "That crop looks damaged, so it wasn't saved." }, 415);
+  const key = newPhotoKey(IMAGE_EXT[kind]);
+  await bucket.put(key, clean, { httpMetadata: { contentType: kind } });
+  await ctx.db.batch([
+    ctx.db
+      .prepare(
+        `INSERT INTO picture_crops (user_id, photo_id, object_key, content_type, bytes, fingerprint, saves, window_start, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(user_id) DO UPDATE SET photo_id = ?2, object_key = ?3, content_type = ?4, bytes = ?5, fingerprint = ?6, saves = ?7, window_start = ?8, created_at = ?9`,
+      )
+      .bind(me.id, id, key, kind, clean.length, photo.fingerprint, saves, fresh ? ctx.now : old.window_start, ctx.now),
+    ctx.db.prepare("UPDATE users SET picture_photo_id = ? WHERE id = ?").bind(id, me.id),
+  ]);
+  if (old) await bucket.delete(old.object_key);
+  return json({ url: photoUrl(ctx.env.CONTENT_ORIGIN, key) });
+}
+
+/**
+ * POST /photos/bulk: the library's checkboxes. Move to an album, delete (only with the confirm
+ * box ticked), or make the one picked photo the profile picture. Only ever the member's own photos.
+ */
+export async function bulkPost(ctx: Ctx, me: SessionUser): Promise<Response> {
+  const form = await readForm(ctx.req);
+  const back = (msg: { error?: string; ok?: string }, status = 400) => userPhotosPage(ctx, me, me.username, msg, status);
+  if (!form) return back({ error: "That didn't come through. Try again." });
+  const ids = [...new Set(form.getAll("ids").filter((v) => /^\d{1,12}$/.test(v)).map(Number))].slice(0, MAX_PHOTOS);
+  if (!ids.length) return back({ error: "Tick at least one photo first." });
+  const marks = ids.map(() => "?").join(",");
+  const mine = (await ctx.db.prepare(`SELECT id, object_key, album_id FROM photos WHERE user_id = ? AND id IN (${marks})`).bind(me.id, ...ids).all<{ id: number; object_key: string; album_id: number | null }>()).results;
+  if (!mine.length) return back({ error: "Those photos aren't yours or aren't here any more." });
+  const action = form.get("action");
+  const albumParam = form.get("back_album");
+  const to = (album: string | null) => redirect(`/u/${me.username}/photos${album && /^(\d{1,12}|none)$/.test(album) ? `?album=${album}` : ""}`);
+  if (action === "move") {
+    const albumId = await ownAlbumId(ctx.db, me.id, form.get("album_id"));
+    if (albumId === false) return back({ error: "That album isn't yours." });
+    await ctx.db.prepare(`UPDATE photos SET album_id = ? WHERE user_id = ? AND id IN (${mine.map(() => "?").join(",")})`).bind(albumId, me.id, ...mine.map((p) => p.id)).run();
+    return to(albumId === null ? "none" : String(albumId));
+  }
+  if (action === "delete") {
+    if (form.get("confirm") !== "1") return back({ error: `Tick "Yes, delete them" to delete ${mine.length === 1 ? "that photo" : `those ${mine.length} photos`}.` });
+    await deletePhotos(ctx, me.id, mine);
+    return to(albumParam);
+  }
+  if (action === "picture") {
+    if (mine.length !== 1) return back({ error: "Pick just one photo for your profile picture." });
+    await setPicture(ctx, me.id, mine[0].id);
+    return redirect(`/photos/${mine[0].id}`);
+  }
+  return back({ error: "Choose what to do with the ticked photos." });
 }
 
 export async function commentPost(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
@@ -469,7 +716,10 @@ async function fingerprintFromQuery(ctx: Ctx, raw: string): Promise<string | nul
   const row = byId
     ? await ctx.db.prepare("SELECT fingerprint FROM photos WHERE id = ?").bind(Number(byId[1])).first<{ fingerprint: string }>()
     : byFile
-      ? await ctx.db.prepare("SELECT fingerprint FROM photos WHERE object_key = ?").bind(`photos/${byFile[1]}`).first<{ fingerprint: string }>()
+      ? await ctx.db
+          .prepare("SELECT fingerprint FROM photos WHERE object_key = ?1 UNION ALL SELECT fingerprint FROM picture_crops WHERE object_key = ?1")
+          .bind(`photos/${byFile[1]}`)
+          .first<{ fingerprint: string }>()
       : null;
   return row?.fingerprint || null;
 }
@@ -570,7 +820,10 @@ ${problem ? html`<p class="error">${problem}</p>` : ""}${result}`,
 
 /** Removes every stored photo file of a member. Run before their account row is deleted. */
 export async function deleteAllPhotoFiles(db: D1Database, bucket: R2Bucket | undefined, userId: number): Promise<void> {
-  const rows = await db.prepare("SELECT object_key FROM photos WHERE user_id = ?").bind(userId).all<{ object_key: string }>();
+  const rows = await db
+    .prepare("SELECT object_key FROM photos WHERE user_id = ?1 UNION ALL SELECT object_key FROM picture_crops WHERE user_id = ?1")
+    .bind(userId)
+    .all<{ object_key: string }>();
   if (!rows.results.length) return;
   if (!bucket) throw new Error("photos exist but the PHOTOS bucket is not bound");
   await deleteObjects(

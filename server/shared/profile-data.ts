@@ -4,8 +4,13 @@ import type { D1Database } from "./d1.js";
 import { photoUrl } from "./r2.js";
 import { loadSpaceBoards } from "./spaces.js";
 
-/** SQL for a member's profile-picture object key, given their users row alias. */
-const PICTURE = (u: string) => `(SELECT p.object_key FROM photos p WHERE p.id = ${u}.picture_photo_id AND p.user_id = ${u}.id)`;
+/**
+ * SQL for a member's profile-picture object key, given their users row alias: the square crop they
+ * chose (migrations/0017) when it belongs to their current picture, otherwise the whole photo.
+ */
+export const PICTURE = (u: string) =>
+  `COALESCE((SELECT c.object_key FROM picture_crops c WHERE c.user_id = ${u}.id AND c.photo_id = ${u}.picture_photo_id),
+    (SELECT p.object_key FROM photos p WHERE p.id = ${u}.picture_photo_id AND p.user_id = ${u}.id))`;
 
 export interface ProfileOwner {
   id: number;

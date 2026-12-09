@@ -194,8 +194,17 @@ async function photoFile(env: ContentEnv, name: string): Promise<Response> {
     await obj?.body.cancel().catch(() => {});
     return plain(404, "Not found");
   }
+  // The main site may read the pixels (crossorigin="anonymous"), so its profile picture cropper
+  // can cut a square out of a member's photo in their browser. No credentials, no other origin.
   return new Response(obj.body, {
-    headers: { ...MEDIA_HEADERS, "Content-Type": type, "Content-Length": String(obj.size), ETag: obj.etag, "Cache-Control": "private, max-age=3600" },
+    headers: {
+      ...MEDIA_HEADERS,
+      "Content-Type": type,
+      "Content-Length": String(obj.size),
+      ETag: obj.etag,
+      "Cache-Control": "private, max-age=3600",
+      "Access-Control-Allow-Origin": new URL(env.SITE_ORIGIN).origin,
+    },
   });
 }
 

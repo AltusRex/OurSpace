@@ -69,6 +69,10 @@ export const MEDIA_PICKER = {
   audioLabels: { "media:song": UPLOAD_LABELS["media:song"] } as Record<string, string>,
   audioLibrary: undefined as string | undefined,
   hint: "On the real site you'd upload a file. Web addresses are copied to our server.",
+  /** Picture choices shown as clickable thumbnails (the live site fills in the member's photos). */
+  thumbs: {} as Record<string, string>,
+  /** Uploads a picture and returns its `media:` reference; only on the live site. */
+  uploadPhoto: undefined as ((file: File) => Promise<string>) | undefined,
 };
 
 export interface EditorEls {
@@ -1613,9 +1617,84 @@ function mediaField(label: string, value: string, set: (v: string) => void, audi
   l.textContent = label;
   const hint = document.createElement("small");
   hint.textContent = MEDIA_PICKER.hint;
-  row.append(l, s, url, hint);
+  row.append(l, s, url);
+  if (!audio) row.append(photoPicker(s, url, set));
+  row.append(hint);
   if (audio && MEDIA_PICKER.audioLibrary) { const link = document.createElement("a"); link.href = MEDIA_PICKER.audioLibrary; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Upload or manage MP3s (new tab)"; row.append(link); }
   return row;
+}
+/** Thumbnails of the member's photos, plus an upload button when the site offers one. */
+function photoPicker(s: HTMLSelectElement, url: HTMLInputElement, set: (v: string) => void): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "media-thumbs";
+  const strip = document.createElement("div");
+  strip.className = "media-thumb-strip";
+  strip.setAttribute("role", "group");
+  strip.setAttribute("aria-label", "Your photos");
+  const choose = (ref: string) => {
+    if (![...s.options].some((o) => o.value === ref)) {
+      const o = document.createElement("option");
+      o.value = ref;
+      o.textContent = MEDIA_PICKER.labels[ref] ?? ref;
+      s.insertBefore(o, s.options[s.options.length - 1]);
+    }
+    s.value = ref;
+    url.hidden = true;
+    for (const b of strip.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(b.dataset.ref === ref));
+    set(ref);
+  };
+  const thumb = (ref: string, src: string, front = false) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "media-thumb";
+    b.dataset.ref = ref;
+    b.title = MEDIA_PICKER.labels[ref] ?? ref;
+    b.setAttribute("aria-pressed", String(s.value === ref));
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = MEDIA_PICKER.labels[ref] ?? "Photo";
+    img.loading = "lazy";
+    b.append(img);
+    b.addEventListener("click", () => choose(ref));
+    if (front) strip.prepend(b);
+    else strip.append(b);
+  };
+  for (const [ref, src] of Object.entries(MEDIA_PICKER.thumbs)) thumb(ref, src);
+  if (strip.childElementCount) wrap.append(strip);
+  const upload = MEDIA_PICKER.uploadPhoto;
+  if (upload) {
+    const pick = document.createElement("input");
+    pick.type = "file";
+    pick.accept = "image/jpeg,image/png,image/gif,image/webp";
+    pick.hidden = true;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "secondary small";
+    btn.textContent = "Upload a photo…";
+    const note = document.createElement("small");
+    note.setAttribute("role", "status");
+    btn.addEventListener("click", () => pick.click());
+    pick.addEventListener("change", async () => {
+      const file = pick.files?.[0];
+      pick.value = "";
+      if (!file) return;
+      btn.disabled = true;
+      note.textContent = `Uploading ${file.name}…`;
+      try {
+        const ref = await upload(file);
+        if (!strip.isConnected) wrap.prepend(strip);
+        thumb(ref, MEDIA_PICKER.thumbs[ref], true);
+        choose(ref);
+        note.textContent = "Uploaded and added to your photos.";
+      } catch (e) {
+        note.textContent = (e as Error).message || "That upload didn't work. Try again.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    wrap.append(btn, pick, note);
+  }
+  return wrap;
 }
 function linksField(label: string, value: { label: string; url: string }[], max: number, set: (v: unknown) => void) {
   const row = document.createElement("div");

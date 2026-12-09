@@ -90,7 +90,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
 
   if (method === "GET" && path === "/static/site.css") return asset(SITE_CSS, "text/css; charset=utf-8");
   if (method === "GET" && path === "/static/auth.js") return asset(CLIENT_JS, "text/javascript; charset=utf-8");
-  if (method === "GET" && /^\/static\/editor\.(js|css)$/.test(path)) {
+  if (method === "GET" && /^\/static\/(editor\.(js|css)|photos\.js)$/.test(path)) {
     if (!env.ASSETS) return new Response("Not built. Run npm run build:editor.", { status: 404 });
     // The editor bundle is rebuilt on every deploy under the same name, so browsers must check
     // for a new copy each time (a cheap 304 when nothing changed) instead of keeping it an hour.
@@ -118,7 +118,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   const convo = /^\/messages\/([A-Za-z0-9_]{3,20})$/.exec(path);
   const comments = /^\/u\/([A-Za-z0-9_]{3,20})\/comments(\/delete|\/approve)?$/.exec(path);
   const userPhotos = /^\/u\/([A-Za-z0-9_]{3,20})\/photos$/.exec(path);
-  const photoPath = /^\/photos\/(\d{1,12})(\/edit|\/delete|\/picture|\/comments|\/comments\/delete)?$/.exec(path);
+  const photoPath = /^\/photos\/(\d{1,12})(\/edit|\/delete|\/picture|\/crop|\/comments|\/comments\/delete)?$/.exec(path);
   const albumPath = /^\/albums\/(\d{1,12})\/(rename|delete)$/.exec(path);
   const blockPath = /^\/u\/([A-Za-z0-9_]{3,20})\/(block|unblock)$/.exec(path);
   const scorePost = /^\/u\/([a-z0-9_]{3,20})\/scores$/.exec(path);
@@ -157,6 +157,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
     if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u, new URL(env.CONTENT_ORIGIN).origin), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
     if (path === "/api/profile") return ctx.user ? profileGet(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (path === "/api/photos") return ctx.user ? photos.listApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/api/audio") return ctx.user ? json((await audio.ownTracks(ctx.db, ctx.user.id)).map(t => ({ ref: `media:audio-${t.id}`, url: audioUrl(env.CONTENT_ORIGIN, t.object_key), title: t.title }))) : json({ error: "Sign in first." }, 401);
     if (path === "/api/boxes") return ctx.user ? savedBoxes.list(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
@@ -204,6 +205,9 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/settings/delete") return requireUser(ctx, (u) => deleteAccount(ctx, u));
     if (path === "/bulletins") return requireUser(ctx, (u) => bulletins.postBulletin(ctx, u));
     if (path === "/photos/upload") return requireUser(ctx, (u) => photos.uploadPost(ctx, u));
+    if (path === "/photos/bulk") return requireUser(ctx, (u) => photos.bulkPost(ctx, u));
+    if (path === "/api/photos/upload") return ctx.user ? photos.uploadApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
+    if (photoPath?.[2] === "/crop") return ctx.user ? photos.cropPost(ctx, ctx.user, Number(photoPath[1])) : json({ error: "Sign in first." }, 401);
     if (path === "/albums") return requireUser(ctx, (u) => photos.albumCreatePost(ctx, u));
     if (albumPath) return requireUser(ctx, (u) => (albumPath[2] === "rename" ? photos.albumRenamePost : photos.albumDeletePost)(ctx, u, Number(albumPath[1])));
     if (photoPath && photoPath[2]) {
@@ -531,7 +535,7 @@ async function profileSettings(ctx: Ctx, u: SessionUser, draft?: ProfileDraft, e
     ]);
     fields = { displayName: u.display_name, headline: profile?.headline ?? "", mood: profile?.mood ?? "", birthMonth: bday ? String(bday.month) : "", birthDay: bday ? String(bday.day) : "" };
   }
-  return page(views.profileSettingsPage(u, fields, birthdays.birthdayFields({ month: fields.birthMonth, day: fields.birthDay }), error, ctx.url.searchParams.has("saved")), status);
+  return page(views.profileSettingsPage(u, fields, birthdays.birthdayFields({ month: fields.birthMonth, day: fields.birthDay }), error, ctx.url.searchParams.has("saved"), await photos.settingsPicture(ctx, u)), status);
 }
 
 async function updateProfileSettings(ctx: Ctx, u: SessionUser): Promise<Response> {

@@ -8,6 +8,7 @@
  */
 import type { D1Database } from "../shared/d1.js";
 import { html, type Html } from "../shared/html.js";
+import { PICTURE } from "../shared/profile-data.js";
 import { readForm, redirect } from "../shared/http.js";
 import { hustleCheck } from "../shared/hustle.js";
 import { notFound, page, type Ctx } from "./context.js";
@@ -196,8 +197,8 @@ export async function postPage(ctx: Ctx, me: SessionUser, id: number, error?: st
   if (stop) return stop;
   const comments = await ctx.db
     .prepare(
-      `SELECT c.id, c.author_id, u.username, u.display_name, pp.object_key AS picture, c.body, c.created_at
-       FROM blog_comments c JOIN users u ON u.id = c.author_id LEFT JOIN photos pp ON pp.id = u.picture_photo_id AND pp.user_id = u.id
+      `SELECT c.id, c.author_id, u.username, u.display_name, ${PICTURE("u")} AS picture, c.body, c.created_at
+       FROM blog_comments c JOIN users u ON u.id = c.author_id
        WHERE c.post_id = ? ORDER BY c.created_at, c.id LIMIT 500`,
     )
     .bind(id)

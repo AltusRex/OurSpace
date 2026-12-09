@@ -343,7 +343,10 @@ declare const WORKER_SOURCE: string;
       worker.postMessage({ t: "ping" });
     }, 1000);
 
-    layout!.addEventListener("pointermove", (e) => {
+    // Listen on the whole document, not just the layout: the layout is a centered column, and
+    // the page margins beside it are still the profile. Positions stay relative to the layout,
+    // so they can be negative or wider than it out there.
+    document.addEventListener("pointermove", (e) => {
       if (mouseQueued || !worker) return;
       mouseQueued = true;
       setTimeout(() => (mouseQueued = false), 33);

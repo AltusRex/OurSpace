@@ -15,7 +15,8 @@
     "dev:content": "npx --yes wrangler@4.171.0 dev -c server/content/wrangler.toml --port 8788 --inspector-port 9230 --persist-to .wrangler/state",
     "build:editor": "node scripts/build-editor.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
-    "notices": "node scripts/third-party-notices.mjs"
+    "notices": "node scripts/third-party-notices.mjs",
+    "live-check": "esbuild scripts/live-attack-check.mjs --bundle --platform=node --format=esm --external:playwright --outfile=.live-check/run.mjs --log-level=warning && node .live-check/run.mjs"
   },
   "license": "PolyForm-Shield-1.0.0",
   "dependencies": {

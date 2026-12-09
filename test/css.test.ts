@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { css, externalUrls, MEDIA } from "./helpers.js";
+import { CSS_ATTACKS as ATTACKS } from "./fixtures/css-attacks.js";
 
 describe("scoping and aliases", () => {
   it("maps body/html/:root/profile to the profile root", () => {
@@ -53,42 +54,6 @@ describe("validation", () => {
   });
 });
 
-// Each entry is an attack; after compiling, nothing dangerous may survive.
-const ATTACKS: [string, string][] = [
-  ["@import", "@import url(https://evil.test/x.css); p{color:red}"],
-  ["@import string", '@import "https://evil.test/x.css";'],
-  ["javascript url", "p{background:url(javascript:alert(1))}"],
-  ["data url", "p{background:url(data:image/svg+xml,<svg onload=alert(1)>)}"],
-  ["protocol-relative", "p{background:url(//evil.test/x.png)}"],
-  ["escaped url()", "p{background:u\\72l(https://evil.test/x.png)}"],
-  ["escaped url() 2", "p{background:\\75 rl(https://evil.test/x.png)}"],
-  ["expression", "p{width:expression(alert(1))}"],
-  ["behavior", "p{behavior:url(https://evil.test/x.htc)}"],
-  ["-moz-binding", "p{-moz-binding:url(https://evil.test/x.xml#x)}"],
-  ["custom property url smuggling", "p{--x:url(https://evil.test/track.gif);background:var(--x)}"],
-  ["image-set string", 'p{background-image:image-set("https://evil.test/a.png" 1x)}'],
-  ["-webkit-image-set string", 'p{background-image:-webkit-image-set("https://evil.test/a.png" 1x)}'],
-  ["cursor", "p{cursor:url(https://evil.test/c.cur),auto}"],
-  ["list-style", "li{list-style:url(https://evil.test/b.png)}"],
-  ["border-image", "p{border-image:url(https://evil.test/b.png) 30 round}"],
-  ["mask", "p{mask-image:url(https://evil.test/m.svg)}"],
-  ["content url", "p::before{content:url(https://evil.test/c.png)}"],
-  ["font-face", "@font-face{font-family:x;src:url(https://evil.test/f.woff)}"],
-  ["@namespace", "@namespace svg url(http://www.w3.org/2000/svg);"],
-  ["@page", "@page{margin:0}"],
-  ["@layer", "@layer x{p{color:red}}"],
-  ["style breakout in string", 'p::after{content:"</style><script>alert(1)</script>"}'],
-  ["style breakout in comment", "/* </style><script>alert(1)</script> */ p{color:red}"],
-  ["style breakout in ident", "p{font-family:\\3c/style\\3e}"],
-  ["attr() as value", "p{width:attr(data-w px)}"],
-  ["nested @import in @media", "@media all{@import url(https://evil.test/x.css);}"],
-  ["url in media prelude", "@media (min-width:1px) and url(https://evil.test/x){p{color:red}}"],
-  ["blocked asset", "p{background:url(https://x.test/blocked.png)}"],
-  ["element()", "p{background:element(#foo)}"],
-  ["[value] selector", "input[value^=a]{background:red}"],
-  ["namespace selector", "svg|a{color:red}"],
-  ["fragment with path", "p{filter:url(#a/../../x)}"],
-];
 
 describe("attack corpus", () => {
   for (const [name, source] of ATTACKS) {

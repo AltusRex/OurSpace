@@ -70,6 +70,7 @@ declare const WORKER_SOURCE: string;
     flashes: number[];
   }
   const boxes = new Map<string, BoxState>();
+  const byEl = new WeakMap<HTMLElement, BoxState>();
   const listening = new Set<string>();
   let worker: Worker | null = null;
   let lastPong = 0;
@@ -86,11 +87,58 @@ declare const WORKER_SOURCE: string;
     if (known) return known;
     const el = findBox(name);
     if (!el) return null;
+    const home = homeOf(el);
+    const st: BoxState = { el, homeX: home.x, homeY: home.y, x: 0, y: 0, rot: 0, scale: 1, moveTime: 0, ease: "ease", fadeTime: 0, flashes: [] };
+    boxes.set(name, st);
+    byEl.set(el, st);
+    return st;
+  };
+  // Where a box sits in the layout with no script movement: its own and its scripted parents'
+  // translations taken away. The live (possibly mid-animation) translation is read from the
+  // computed style, so this is right even while a box is moving. Rotation and scale turn and
+  // grow a box about its center, so the center is what is measured.
+  const shift = (el: HTMLElement): { x: number; y: number } => {
+    const st = byEl.get(el);
+    if (!st) return { x: 0, y: 0 };
+    const m = getComputedStyle(el).transform;
+    if (m && m !== "none" && typeof DOMMatrixReadOnly !== "undefined") {
+      try {
+        const d = new DOMMatrixReadOnly(m);
+        return { x: d.e, y: d.f };
+      } catch {}
+    }
+    return { x: st.x, y: st.y };
+  };
+  function homeOf(el: HTMLElement): { x: number; y: number } {
     const o = origin();
     const r = el.getBoundingClientRect();
-    const st: BoxState = { el, homeX: r.left - o.left, homeY: r.top - o.top, x: 0, y: 0, rot: 0, scale: 1, moveTime: 0, ease: "ease", fadeTime: 0, flashes: [] };
-    boxes.set(name, st);
-    return st;
+    let cx = r.left + r.width / 2 - o.left;
+    let cy = r.top + r.height / 2 - o.top;
+    for (let n: HTMLElement | null = el; n && n !== layout; n = n.parentElement) {
+      const t = shift(n);
+      cx -= t.x;
+      cy -= t.y;
+    }
+    const w = el.offsetWidth || r.width;
+    const h = el.offsetHeight || r.height;
+    return { x: cx - w / 2, y: cy - h / 2 };
+  }
+  // When the page reflows (a details box opens, an embed or picture loads, the window resizes),
+  // boxes the script has touched may now sit somewhere else. Measure their homes again so the
+  // next move_to lands where the script asked, and tell the scripts the new bounds.
+  let reflowQueued = false;
+  const reflow = () => {
+    if (reflowQueued) return;
+    reflowQueued = true;
+    requestAnimationFrame(() => {
+      reflowQueued = false;
+      for (const st of boxes.values()) {
+        const home = homeOf(st.el);
+        st.homeX = home.x;
+        st.homeY = home.y;
+      }
+      worker?.postMessage({ t: "bounds", bounds: allBounds(), page: pageSize() });
+    });
   };
   const paint = (st: BoxState) => {
     st.el.style.transition = `transform ${st.moveTime}s ${st.ease}, opacity ${st.fadeTime}s ease`;
@@ -346,18 +394,37 @@ declare const WORKER_SOURCE: string;
     // Listen on the whole document, not just the layout: the layout is a centered column, and
     // the page margins beside it are still the profile. Positions stay relative to the layout,
     // so they can be negative or wider than it out there.
-    document.addEventListener("pointermove", (e) => {
-      if (mouseQueued || !worker) return;
+    let pointer: { x: number; y: number } | null = null;
+    let pending = false;
+    const sendMouse = () => {
+      if (!pointer || mouseQueued || !worker) return;
       mouseQueued = true;
-      setTimeout(() => (mouseQueued = false), 33);
+      setTimeout(() => {
+        mouseQueued = false;
+        // A move that came in while throttled is sent now, so the last position is never lost.
+        if (pending) {
+          pending = false;
+          sendMouse();
+        }
+      }, 33);
       const o = origin();
-      worker.postMessage({ t: "mouse", x: e.clientX - o.left, y: e.clientY - o.top });
+      worker.postMessage({ t: "mouse", x: pointer.x - o.left, y: pointer.y - o.top });
+    };
+    const queueMouse = () => {
+      if (mouseQueued) pending = true;
+      else sendMouse();
+    };
+    document.addEventListener("pointermove", (e) => {
+      pointer = { x: e.clientX, y: e.clientY };
+      queueMouse();
     });
-    let resize: ReturnType<typeof setTimeout> | undefined;
-    window.addEventListener("resize", () => {
-      clearTimeout(resize);
-      resize = setTimeout(() => worker?.postMessage({ t: "bounds", bounds: allBounds(), page: pageSize() }), 200);
-    });
+    // Scrolling moves the page under a still cursor: its position in the layout changes even
+    // though the pointer did not move, so send it again.
+    window.addEventListener("scroll", queueMouse, { passive: true });
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(reflow).observe(layout!);
+    window.addEventListener("resize", reflow);
+    // Opening a details box reflows the page too, sometimes without changing the layout's size.
+    document.addEventListener("toggle", reflow, true);
     return worker;
   }
 

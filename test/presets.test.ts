@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileLayout } from "../src/compile.js";
 import { renderProfileDocument } from "../src/render.js";
-import { PRESETS, withName } from "../playground/presets.js";
+import { PRESETS, templateLayout, withName } from "../playground/presets.js";
 import { fakeHooks, MEDIA } from "./helpers.js";
 
 // The sample song file the editor blanks out ("Song file isn't set yet") is the only message a
@@ -33,6 +33,23 @@ describe("templates", () => {
   it("the attack template still trips the checks", async () => {
     const compiled = await compileLayout(PRESETS.attack.layout, { hooks: fakeHooks, mediaOrigin: MEDIA });
     expect(compiled.diagnostics.length).toBeGreaterThan(5);
+  });
+});
+
+describe("templateLayout", () => {
+  it("marks every box, and the boxes inside it, as coming from a template", () => {
+    const out = templateLayout({ version: 1, containers: [{ id: "g", type: "group", children: [{ id: "c", type: "box" }] }] }, "Writer");
+    expect(out.containers[0].fromTemplate).toBe(true);
+    expect(out.containers[0].children![0].fromTemplate).toBe(true);
+  });
+
+  it("gives no steal button to template boxes, but one to a box the member adds", async () => {
+    const layout = templateLayout(structuredClone(PRESETS.classic.layout), "Writer");
+    layout.containers.push({ id: "mine", type: "top8", title: "My friends" });
+    const compiled = await compileLayout(layout, { hooks: fakeHooks, mediaOrigin: MEDIA });
+    const html = renderProfileDocument(compiled, { user: { name: "Writer" } }, { mediaOrigin: MEDIA, viewer: { stealBase: "https://ourspace.example/u/writer/steal/" } });
+    const links = [...html.matchAll(/<a class="sc-steal[^"]*" href="([^"]+)"/g)].map((m) => m[1]);
+    expect(links).toEqual(["https://ourspace.example/u/writer/steal/mine"]);
   });
 });
 

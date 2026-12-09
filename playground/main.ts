@@ -2,7 +2,8 @@ import { compileLayout, type CompileOptions } from "../src/compile.js";
 import { renderProfileDocument } from "../src/render.js";
 import type { Hooks } from "../src/hooks.js";
 import type { Layout, ProfileData } from "../src/model.js";
-import { PRESETS, withName } from "./presets.js";
+import { PRESETS, templateLayout } from "./presets.js";
+import { adoptLegacyLayout } from "../src/steal.js";
 import { Editor } from "./editor.js";
 import { Viewport, type ViewMode } from "./viewport.js";
 import { Store, type Source } from "./store.js";
@@ -104,7 +105,7 @@ for (const [key, p] of Object.entries(PRESETS)) {
   presetSel.append(o);
 }
 
-const store = new Store(withName(structuredClone(PRESETS.free.layout), data.user.name));
+const store = new Store(templateLayout(structuredClone(PRESETS.free.layout), data.user.name));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
 setupScriptTab(store, editor);
 const htmlTab = setupHtmlTab(store,(id,inner)=>editor.select(id,inner));
@@ -221,7 +222,7 @@ boxesBox.addEventListener("input", () => {
 autoplay.addEventListener("change", () => schedule(0));
 presetSel.addEventListener("change", () => {
   editor.select(null);
-  store.set(withName(structuredClone(PRESETS[presetSel.value].layout), data.user.name), "file");
+  store.set(templateLayout(structuredClone(PRESETS[presetSel.value].layout), data.user.name), "file");
 });
 undoBtn.addEventListener("click", () => store.undo());
 redoBtn.addEventListener("click", () => store.redo());
@@ -298,7 +299,7 @@ function showCheck(report: CheckReport, open: (l: Layout) => void) {
   if (saved) {
     const report = await checkLayout(saved, compileOpts);
     if (report.ok && report.layout) {
-      store.reset(report.layout, "init");
+      store.reset(adoptLegacyLayout(report.layout), "init");
       presetSel.value = "";
       // Only interrupt when the saved session came from a different version.
       if (report.lines.some((l) => l.level === "info")) showCheck({ ...report, headline: `Restored your last session. ${report.headline}` }, () => {});
@@ -307,6 +308,6 @@ function showCheck(report: CheckReport, open: (l: Layout) => void) {
     }
   }
   presetSel.value = "free";
-  store.reset(withName(structuredClone(PRESETS.free.layout), data.user.name), "init");
+  store.reset(templateLayout(structuredClone(PRESETS.free.layout), data.user.name), "init");
   modes.syncActive();
 })();

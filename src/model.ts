@@ -71,6 +71,13 @@ export interface ContainerInstance {
   /** No-code effects (src/effects.ts): named motion for this box, picked in the editor. */
   effects?: BoxEffects;
   hidden?: boolean;
+  /** The owner switched "Steal this!" off for this box: visitors get no button and no copy. */
+  noSteal?: boolean;
+  /**
+   * The box came with a template (the editor's "Start from" list). Visitors get no "Steal this!"
+   * button for it, even when the owner has styled or changed it; boxes the owner adds have no flag.
+   */
+  fromTemplate?: boolean;
   /**
    * A Lua script attached to this box (see src/script/). It sees this box as `self`, and like
    * the profile script it can move, change and listen to any of the profile's own boxes.
@@ -85,6 +92,11 @@ export interface Layout {
   theme?: Theme;
   canvas?: Canvas;
   containers: ContainerInstance[];
+  /**
+   * Set once a saved layout has been checked for `fromTemplate` marks. Older layouts don't have
+   * it, so adoptLegacyLayout() treats their boxes as template boxes one time (see src/steal.ts).
+   */
+  stealMarks?: boolean;
   /** Hand-written SpaceCSS (normal CSS plus aliases). */
   css?: string;
   /**
@@ -140,4 +152,10 @@ export interface Viewer {
   allowAutoplay?: boolean;
   /** Visitor's own "Straighten tilted boxes" setting (Settings, Accessibility): boxes show unturned. */
   straightenBoxes?: boolean;
+  /**
+   * Show a "Steal this!" (or "Join this!") link on each top-level box, pointing at this address
+   * plus the box id: the main site's confirm page, e.g. https://ourspace.example/u/writer/steal/.
+   * The page there checks everything again; the link itself changes nothing.
+   */
+  stealBase?: string;
 }

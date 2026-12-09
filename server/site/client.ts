@@ -200,6 +200,9 @@ export const SITE_CSS = `
 [hidden]{display:none!important}
 .space-join{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;max-width:min(560px,calc(100vw - 32px));background:var(--panel);color:var(--ink);border:2px solid var(--accent);border-radius:8px;padding:12px 16px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
 .space-join p{margin:0 0 8px}
+.steal-list{list-style:none;margin:0;padding:0}.steal-list li{padding:6px 0;border-bottom:1px solid var(--line)}.steal-list .button.small{margin:0 8px 0 0}
+.button.join,.steal button{background:var(--accent)}.button.join{background:var(--good)}
+.steal-script{max-height:260px;overflow:auto;margin:0 0 12px;padding:8px;background:var(--bg);border:1px dashed var(--line);font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 :root{--bg:#e5e5e5;--panel:#fff;--ink:#111;--muted:#555;--brand:#036;--brand-2:#6699cc;--accent:#f60;--line:#b1d0f0;--bad:#b00020;--good:#06702a;
   font:14px/1.5 Verdana,Arial,sans-serif;color:var(--ink);background:var(--bg)}
 @media (prefers-color-scheme:dark){:root{--bg:#14161c;--panel:#1f232b;--ink:#e8e8ea;--muted:#a4a8b3;--brand:#0b1a2e;--brand-2:#3d6b99;--line:#33465e;--bad:#ff6b81;--good:#6fd68f}}

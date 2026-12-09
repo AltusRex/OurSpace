@@ -6,7 +6,7 @@ import { loadSpaceBoards } from "./spaces.js";
 
 /**
  * SQL for a member's profile-picture object key, given their users row alias: the square crop they
- * chose (migrations/0017) when it belongs to their current picture, otherwise the whole photo.
+ * chose (migrations/0018) when it belongs to their current picture, otherwise the whole photo.
  */
 export const PICTURE = (u: string) =>
   `COALESCE((SELECT c.object_key FROM picture_crops c WHERE c.user_id = ${u}.id AND c.photo_id = ${u}.picture_photo_id),

@@ -68,18 +68,20 @@ export function blockButton(state: BlockState, them: { username: string; display
 export interface PrivacySettings {
   approveComments: boolean;
   privateProfile: boolean;
+  /** Visitors may "Steal this!" boxes from the profile (on by default). */
+  allowSteal: boolean;
   blocked: { username: string; display_name: string }[];
 }
 
 export async function loadPrivacy(db: D1Database, me: number): Promise<PrivacySettings> {
   const [p, b] = await Promise.all([
-    db.prepare("SELECT approve_comments, private FROM profiles WHERE user_id = ?").bind(me).first<{ approve_comments: number; private: number }>(),
+    db.prepare("SELECT approve_comments, private, allow_steal FROM profiles WHERE user_id = ?").bind(me).first<{ approve_comments: number; private: number; allow_steal: number }>(),
     db
       .prepare("SELECT u.username, u.display_name FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY b.created_at DESC")
       .bind(me)
       .all<{ username: string; display_name: string }>(),
   ]);
-  return { approveComments: !!p?.approve_comments, privateProfile: !!p?.private, blocked: b.results };
+  return { approveComments: !!p?.approve_comments, privateProfile: !!p?.private, allowSteal: p ? !!p.allow_steal : true, blocked: b.results };
 }
 
 export async function commentSettingsPost(ctx: Ctx, me: SessionUser): Promise<Response> {
@@ -111,6 +113,15 @@ export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved:
 <button type="submit">Save</button>
 </form>`,
     "privacy",
+  )}
+${box(
+    "Steal this!",
+    html`${saved === "steal" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/steal">
+<label class="check"><input type="checkbox" name="allow_steal"${privacy.allowSteal ? html` checked` : ""}> Let visitors steal my boxes</label>
+<p class="hint">Visitors who can see your profile get a <b>Steal this!</b> button on most boxes you add, which copies it (with its style and script) into their editor. Boxes whose script hosts a shared space get <b>Join this!</b>, which copies the version that joins your space. Boxes that came with a template, your header, About me and music player boxes, hidden boxes, and the photos and songs you uploaded are never copied. To keep one box to yourself, switch it off for that box in the editor.</p>
+<button type="submit">Save</button>
+</form>`,
+    "steal",
   )}
 ${box(
     "Comments on your profile",

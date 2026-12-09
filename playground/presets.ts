@@ -23,6 +23,16 @@ export function withName(layout: Layout, name: string): Layout {
   return { ...layout, containers: layout.containers.map(fill) };
 }
 
+/**
+ * A template ready for this member: `{name}` filled in, and every box (and the boxes inside it)
+ * marked as coming from a template. Visitors get no "Steal this!" button for those boxes.
+ */
+export function templateLayout(layout: Layout, name: string): Layout {
+  const mark = (c: ContainerInstance): ContainerInstance => ({ ...c, fromTemplate: true, ...(c.children ? { children: c.children.map(mark) } : {}) });
+  const named = withName(layout, name);
+  return { ...named, stealMarks: true, containers: named.containers.map(mark) };
+}
+
 /** The classic two-column set of boxes most templates start from. */
 const classicBoxes = (extra: Partial<Layout> = {}): Layout => ({
   version: 1,

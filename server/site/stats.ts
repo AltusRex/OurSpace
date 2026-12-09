@@ -38,7 +38,11 @@ export type StatEvent =
   | "profile-private"
   | "profile-public"
   | "birthday-saved"
-  | "block-shared";
+  | "block-shared"
+  | "box-stolen"
+  | "box-joined"
+  | "steal-on"
+  | "steal-off";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
@@ -51,6 +55,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/u\/[^/]+\/scores$/, "/u/:name/scores"],
   [/^\/u\/[^/]+\/photos$/, "/u/:name/photos"],
   [/^\/u\/[^/]+\/blog$/, "/u/:name/blog"],
+  [/^\/u\/[^/]+\/steal(\/[^/]+)?$/, "/u/:name/steal"],
   [/^\/blog$/, ""],
   [/^\/library$/, ""],
   [/^\/library\/\d+\/delete$/, "/library/:id/delete"],

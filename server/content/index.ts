@@ -9,6 +9,7 @@
  * requests carry a signature made at save time (server/shared/media.ts).
  */
 import { hasScripts, renderProfileDocument, profileHeaders, type CompiledProfile } from "../../src/index.js";
+import { adoptLegacyBoxes } from "../../src/steal.js";
 import { ConfigError, deriveKeys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { verifyFrame } from "../shared/frame.js";
@@ -137,6 +138,8 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
     });
   }
   const stored = JSON.parse(row.compiled_json) as CompiledProfile;
+  // A profile saved before template marks existed: its boxes count as template boxes once.
+  if (!stored.stealMarks && Array.isArray(stored.containers)) stored.containers = adoptLegacyBoxes(stored.containers);
   const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), loadSettings(env.DB)]);
   // Embed sites an admin switched off: their players render as a note, and the CSP drops them.
   data.embedsOff = settings.embedsOff;
@@ -145,7 +148,13 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
   // `a=1` is the visitor's own "Allow autoplay" setting and `r=0` their "Straighten tilted boxes"
   // one, passed by the main site. They are unsigned on purpose: they only change what this
   // visitor's own browser loads, plays and shows.
-  const viewer = { allowAutoplay: url.searchParams.get("a") === "1", straightenBoxes: url.searchParams.get("r") === "0" };
+  // `t=1` (also unsigned) asks for "Steal this!" links: the main site adds it for visitors when the
+  // owner allows stealing. The links only open the main site's confirm page, which checks it all again.
+  const viewer = {
+    allowAutoplay: url.searchParams.get("a") === "1",
+    straightenBoxes: url.searchParams.get("r") === "0",
+    ...(url.searchParams.get("t") === "1" ? { stealBase: `${siteOrigin}/u/${row.username}/steal/` } : {}),
+  };
   const doc = renderProfileDocument(compiled, data, { mediaOrigin, script, viewer });
   return new Response(doc, {
     headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin, script), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },

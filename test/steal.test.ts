@@ -5,7 +5,7 @@ import type { ContainerInstance, Layout, ProfileData } from "../src/model.js";
 import { SCRIPT_STARTERS } from "../src/script/starters.js";
 import { parseSpaceTags } from "../src/script/spaces.js";
 import { fakeHooks, MEDIA } from "./helpers.js";
-import { copyHostsNothing, memberScript, stealableBoxes, stealCopy } from "../src/steal.js";
+import { adoptLegacyLayout, copyHostsNothing, memberScript, stealableBoxes, stealCopy } from "../src/steal.js";
 
 const data: ProfileData = { user: { name: "Writer", username: "writer" } } as ProfileData;
 const BASE = "https://ourspace.example/u/writer/steal/";
@@ -18,6 +18,7 @@ describe("stealCopy", () => {
     style: { color: "gold" },
     placement: { x: 300, y: 900, w: 320, h: 200, z: 4 } as any,
     noSteal: false,
+    fromTemplate: true,
     script: 'self:spin(360, 1)',
     children: [
       { id: "pic", type: "box", props: { html: '<p><img src="media:photo-12" alt="me"><img src="media:stars" alt="stars"></p>' } },
@@ -33,6 +34,8 @@ describe("stealCopy", () => {
     expect(copy.placement).toEqual({ x: 0, y: 0, w: 320, h: 200 });
     expect(copy.style).toEqual({ color: "gold" });
     expect(copy.script).toBe("self:spin(360, 1)");
+    // The copy is the visitor's own box, not a template box.
+    expect(copy.fromTemplate).toBeUndefined();
     expect(copy.children!.map((c) => c.id)).toEqual(["pic", "song"]);
     expect(JSON.stringify(copy)).not.toMatch(/media:(photo|audio)-|draft diary|noSteal|hidden/);
     expect(JSON.stringify(copy)).toContain("media:stars");
@@ -44,8 +47,20 @@ describe("stealCopy", () => {
     for (const bad of ["Writer", "x\n--@space evil board", "a/b", "../x", "", "toolongusername_abcdefghij"]) expect(() => stealCopy(box, bad)).toThrow();
   });
 
-  it("only offers top-level boxes the owner shows and hasn't kept back", () => {
-    const layout = { containers: [{ id: "a", type: "box" }, { id: "b", type: "box", hidden: true }, { id: "c", type: "box", noSteal: true }, null] } as unknown as Layout;
+  it("only offers top-level boxes that aren't default types, hidden, or kept back", () => {
+    const layout = {
+      stealMarks: true,
+      containers: [
+        { id: "a", type: "box" },
+        { id: "b", type: "box", hidden: true },
+        { id: "c", type: "box", noSteal: true },
+        { id: "me", type: "header" },
+        { id: "about", type: "blurbs" },
+        { id: "song", type: "music-player" },
+        { id: "tpl", type: "top8", fromTemplate: true },
+        null,
+      ],
+    } as unknown as Layout;
     expect(stealableBoxes(layout).map((b) => b.id)).toEqual(["a"]);
     expect(stealableBoxes(null)).toEqual([]);
   });
@@ -90,9 +105,14 @@ describe("Join this! (host boxes)", () => {
 describe("Steal this! links in the profile", () => {
   const layout: Layout = {
     version: 1,
+    stealMarks: true,
     containers: [
       { id: "about", type: "box", title: 'About "{name}" <b>', props: { html: "<p>hi</p>" }, children: [] },
       { id: "kept", type: "box", noSteal: true, props: { html: "<p>mine</p>" } },
+      { id: "me", type: "header" },
+      { id: "about-me", type: "blurbs" },
+      { id: "song", type: "music-player" },
+      { id: "tpl", type: "top8", fromTemplate: true },
       { id: "grp", type: "group", children: [{ id: "inner", type: "box", props: { html: "<p>in</p>" } }, { id: "game", type: "box", script: "--@space starboard board\nspace():submit(1)" }] },
     ],
   };
@@ -110,6 +130,10 @@ describe("Steal this! links in the profile", () => {
     ]);
     expect(doc).not.toContain("steal/inner");
     expect(doc).not.toContain("steal/kept");
+    // Default boxes (header, About me, music player) get no button, even when the owner styled them.
+    for (const id of ["me", "about-me", "song"]) expect(doc).not.toContain(`steal/${id}`);
+    // A box that came with a template gets no button either.
+    expect(doc).not.toContain("steal/tpl");
     // The title is escaped like everything else.
     expect(doc).toContain("title=\"Steal this! Copy “About &quot;Writer&quot; &lt;b&gt;” to your editor\"");
     expect(doc).toContain(".sc-root .sc-box>.sc-steal{");
@@ -120,5 +144,51 @@ describe("Steal this! links in the profile", () => {
       const doc = await render(base);
       expect(doc, String(base)).not.toContain("sc-steal");
     }
+  });
+});
+
+describe("older saved layouts", () => {
+  it("counts every box as a template box once, except a Custom box the member added", () => {
+    const layout: Layout = {
+      version: 1,
+      containers: [
+        { id: "me", type: "header" },
+        { id: "likes", type: "top8" },
+        { id: "box", type: "box", props: { html: "<p>mine</p>" } },
+        { id: "box-2", type: "box", props: { html: "<p>also mine</p>" } },
+        { id: "network", type: "box", props: { html: "<p>from the template</p>" } },
+        { id: "grp", type: "group", children: [{ id: "inner", type: "box" }] },
+      ],
+    };
+    const out = adoptLegacyLayout(layout);
+    expect(out.stealMarks).toBe(true);
+    expect(out.containers.map((c) => [c.id, c.fromTemplate === true])).toEqual([
+      ["me", true],
+      ["likes", true],
+      ["box", false],
+      ["box-2", false],
+      ["network", true],
+      ["grp", true],
+    ]);
+    expect(out.containers[5].children![0].fromTemplate).toBe(true);
+    // The layout it was given is untouched, and adopting it again changes nothing.
+    expect(layout.containers[0].fromTemplate).toBeUndefined();
+    expect(adoptLegacyLayout(out)).toBe(out);
+  });
+
+  it("gives an added Custom box a button on an older layout, and nothing else", async () => {
+    const layout: Layout = {
+      version: 1,
+      containers: [
+        { id: "likes", type: "top8" },
+        { id: "box", type: "box", props: { html: "<p>mine</p>" } },
+      ],
+    };
+    const compiled = await compileLayout(layout, { hooks: fakeHooks, mediaOrigin: MEDIA });
+    const doc = renderProfileDocument(compiled, data, { mediaOrigin: MEDIA, viewer: { stealBase: BASE } });
+    expect(compiled.stealMarks).toBe(true);
+    expect(doc).toContain(`href="${BASE}box"`);
+    expect(doc).not.toContain(`href="${BASE}likes"`);
+    expect(stealableBoxes(layout).map((b) => b.id)).toEqual(["box"]);
   });
 });

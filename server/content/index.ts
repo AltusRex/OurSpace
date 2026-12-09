@@ -9,6 +9,7 @@
  * requests carry a signature made at save time (server/shared/media.ts).
  */
 import { hasScripts, renderProfileDocument, profileHeaders, type CompiledProfile } from "../../src/index.js";
+import { adoptLegacyBoxes } from "../../src/steal.js";
 import { ConfigError, deriveKeys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { verifyFrame } from "../shared/frame.js";
@@ -137,6 +138,8 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
     });
   }
   const stored = JSON.parse(row.compiled_json) as CompiledProfile;
+  // A profile saved before template marks existed: its boxes count as template boxes once.
+  if (!stored.stealMarks && Array.isArray(stored.containers)) stored.containers = adoptLegacyBoxes(stored.containers);
   const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), loadSettings(env.DB)]);
   // Embed sites an admin switched off: their players render as a note, and the CSP drops them.
   data.embedsOff = settings.embedsOff;

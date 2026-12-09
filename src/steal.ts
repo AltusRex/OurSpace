@@ -30,6 +30,38 @@ function walk(list: ContainerInstance[] | undefined, fn: (b: ContainerInstance) 
   }
 }
 
+/**
+ * Boxes that came with a template, and boxes of a type the templates use, get no "Steal this!"
+ * button. A layout saved before the marks existed is adopted once: every box in it counts as a
+ * template box, except a Custom box the member added (the editor names those "box", "box-2", ...).
+ */
+const ADDED_CUSTOM_BOX = /^box(-[2-9]\d*)?$/;
+
+/** A box the member added with the editor's "Custom box" button. */
+const addedCustomBox = (b: { id: string; type: string }) => b.type === "box" && ADDED_CUSTOM_BOX.test(b.id);
+
+/**
+ * Marks every box in an older saved layout as a template box, except the Custom boxes the member
+ * added. Boxes inside groups are marked too. The layout remembers it was adopted.
+ */
+export function adoptLegacyLayout(layout: Layout): Layout {
+  if (layout?.stealMarks === true || !Array.isArray(layout?.containers)) return layout;
+  return { ...layout, stealMarks: true, containers: adoptLegacyBoxes(layout.containers) };
+}
+
+/** The same, for a list of boxes (a compiled profile keeps no layout fields). */
+export function adoptLegacyBoxes<T extends { id: string; type: string; fromTemplate?: boolean; children?: T[] }>(containers: T[]): T[] {
+  const mark = (b: T): T => ({ ...b, fromTemplate: true, ...(b.children ? { children: b.children.map(mark) } : {}) }) as T;
+  return containers.map((b) => (b && typeof b === "object" && !addedCustomBox(b) ? mark(b) : b));
+}
+
+/**
+ * Box types that never get a "Steal this!" button: the profile's default header, About me and
+ * music player boxes. They show the owner's own name, photo, words and song, so no copy is
+ * offered for them, even when the owner has styled the box.
+ */
+export const DEFAULT_BOX_TYPES: ReadonlySet<string> = new Set(["header", "blurbs", "music-player"]);
+
 /** Every script in a box tree. */
 export function boxScripts(box: ContainerInstance): string[] {
   const out: string[] = [];
@@ -42,10 +74,22 @@ export function boxScripts(box: ContainerInstance): string[] {
 /** The spaces a box tree's scripts host (`--@space`). Empty for an ordinary box. */
 export const hostedSpaces = (box: ContainerInstance): HostedSpace[] => mergeSpaceTags(boxScripts(box)).hosts;
 
-/** Whether a top-level box may be stolen: it exists, isn't hidden, and its owner didn't switch stealing off for it. */
-export function stealableBoxes(layout: Pick<Layout, "containers"> | null | undefined): ContainerInstance[] {
-  const list = Array.isArray(layout?.containers) ? layout!.containers : [];
-  return list.filter((b) => b && typeof b === "object" && typeof b.id === "string" && b.hidden !== true && b.noSteal !== true);
+/**
+ * Whether a top-level box may be stolen: it exists, isn't one of the default box types, isn't
+ * hidden, and its owner didn't switch stealing off for it.
+ */
+export function stealableBoxes(layout: Pick<Layout, "containers" | "stealMarks"> | null | undefined): ContainerInstance[] {
+  const list = Array.isArray(layout?.containers) ? (layout!.stealMarks === true ? layout!.containers : adoptLegacyBoxes(layout!.containers)) : [];
+  return list.filter(
+    (b) =>
+      b &&
+      typeof b === "object" &&
+      typeof b.id === "string" &&
+      !DEFAULT_BOX_TYPES.has(b.type) &&
+      b.fromTemplate !== true &&
+      b.hidden !== true &&
+      b.noSteal !== true,
+  );
 }
 
 export interface StolenBox {
@@ -74,10 +118,11 @@ export function stealCopy(box: ContainerInstance, owner: string): StolenBox {
   });
   const copy = JSON.parse(text) as ContainerInstance;
 
-  // Hidden boxes inside it stay behind; so do the owner's switch and position.
+  // Hidden boxes inside it stay behind; so do the owner's switch, the template mark and the position.
   const prune = (b: ContainerInstance) => {
     delete b.hidden;
     delete b.noSteal;
+    delete b.fromTemplate;
     if (Array.isArray(b.children)) {
       b.children = b.children.filter((ch) => ch && typeof ch === "object" && ch.hidden !== true);
       b.children.forEach(prune);

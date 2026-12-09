@@ -74,6 +74,11 @@ export interface ContainerInstance {
   /** The owner switched "Steal this!" off for this box: visitors get no button and no copy. */
   noSteal?: boolean;
   /**
+   * The box came with a template (the editor's "Start from" list). Visitors get no "Steal this!"
+   * button for it, even when the owner has styled or changed it; boxes the owner adds have no flag.
+   */
+  fromTemplate?: boolean;
+  /**
    * A Lua script attached to this box (see src/script/). It sees this box as `self`, and like
    * the profile script it can move, change and listen to any of the profile's own boxes.
    */
@@ -87,6 +92,11 @@ export interface Layout {
   theme?: Theme;
   canvas?: Canvas;
   containers: ContainerInstance[];
+  /**
+   * Set once a saved layout has been checked for `fromTemplate` marks. Older layouts don't have
+   * it, so adoptLegacyLayout() treats their boxes as template boxes one time (see src/steal.ts).
+   */
+  stealMarks?: boolean;
   /** Hand-written SpaceCSS (normal CSS plus aliases). */
   css?: string;
   /**

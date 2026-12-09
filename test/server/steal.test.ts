@@ -19,11 +19,16 @@ beforeEach(async () => {
 const host = SCRIPT_STARTERS["star-board-host"];
 const layout: Layout = {
   version: 1,
+  stealMarks: true,
   css: "#fancy { color: hotpink; }",
   containers: [
     { id: "fancy", type: "box", title: "Fancy", props: { html: '<p>sparkle <img src="media:stars" alt="stars"></p>' }, script: "self:spin(360, 1)" },
     { id: "kept", type: "box", title: "Kept", noSteal: true, props: { html: "<p>mine only</p>" } },
     { id: "draft", type: "box", title: "Draft", hidden: true, props: { html: "<p>secret draft</p>" } },
+    { id: "me", type: "header" },
+    { id: "about", type: "blurbs", props: { aboutMe: "<p>my words</p>" } },
+    { id: "song", type: "music-player" },
+    { id: "tpl", type: "top8", fromTemplate: true },
     { id: "star-zone", type: "group", title: "Star zone", children: host.boxes.map((b) => (b.id === host.scriptBox ? { ...b, script: host.script } : b)) as any },
   ],
 };
@@ -54,6 +59,8 @@ describe("Steal this!", () => {
     expect(doc).toContain(`<a class="sc-steal join" href="${SITE}/u/writer/steal/star-zone" target="_top"`);
     expect(doc).not.toContain("/steal/kept");
     expect(doc).not.toContain("/steal/draft");
+    // The default boxes get no button either, not even the owner's own words and song.
+    for (const id of ["me", "about", "song", "tpl"]) expect(doc).not.toContain(`/steal/${id}`);
 
     const own = await frameSrc("writer", writer);
     expect(own).not.toContain("t=1");
@@ -67,6 +74,7 @@ describe("Steal this!", () => {
     expect(list).toContain('href="/u/writer/steal/star-zone">Join this!');
     expect(list).not.toContain("Kept");
     expect(list).not.toContain("Draft");
+    for (const id of ["me", "about", "song", "tpl"]) expect(list).not.toContain(`/u/writer/steal/${id}`);
     const page = await text(pal, "/u/writer/steal/fancy");
     expect(page).toContain('<pre class="steal-script">self:spin(360, 1)</pre>');
     expect(page).toContain('action="/u/writer/steal/fancy"');
@@ -96,7 +104,7 @@ describe("Steal this!", () => {
     expect(json).not.toContain("--@space starboard");
     expect(json).toContain('"space":"writer/starboard"');
     // Placing it on pal's profile pairs it with writer's board.
-    const res = await saveLayout(env, pal, { version: 1, containers: [got.box] });
+    const res = await saveLayout(env, pal, { version: 1, stealMarks: true, containers: [got.box] });
     expect(res.body.ok).toBe(true);
     expect(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM space_members").get()).toEqual({ n: 1 });
   });
@@ -139,6 +147,7 @@ describe("Steal this!", () => {
   it("leaves the owner's uploads behind and keeps the hustle filter and script lock", async () => {
     await saveLayout(env, writer, {
       version: 1,
+      stealMarks: true,
       containers: [
         { id: "pic", type: "box", title: "Pic", props: { html: '<p>me <img src="media:photo-4" alt="me"></p>' } },
         { id: "shop", type: "box", title: "Shop", script: 'self:set_text("tip jar: venmo me")' },

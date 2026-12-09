@@ -17,6 +17,7 @@ import { containerType, EXTRA_HTML_KEY, esc } from "./containers.js";
 import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
 import type { ProfileData, Viewer } from "./model.js";
 import type { ScriptLimits } from "./script/limits.js";
+import { DEFAULT_BOX_TYPES } from "./steal.js";
 import { EFFECTS_CSS, weatherHtml } from "./effects.js";
 import { parseSpaceTags } from "./script/spaces.js";
 
@@ -140,11 +141,14 @@ const STEAL_BASE = /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?\/u\/[a-z0-9_]{3,20}\/st
 const stealBaseOf = (viewer: Viewer): string | null => (typeof viewer.stealBase === "string" && STEAL_BASE.test(viewer.stealBase) ? viewer.stealBase : null);
 
 /** The "Steal this!" button styles: only in pages that show the buttons, after the owner's CSS. */
-export const STEAL_CSS = `.sc-root .sc-box>.sc-steal{position:absolute;top:4px;right:4px;z-index:50;display:block;margin:0;padding:2px 8px;border-radius:10px;background:#f60;color:#fff;font:bold 11px/1.4 Verdana,Arial,sans-serif;text-decoration:none;text-transform:none;letter-spacing:0;opacity:.85;box-shadow:0 1px 3px rgba(0,0,0,.35);rotate:none;transform:none}
-.sc-root .sc-box>.sc-steal.join{background:#06702a}
-.sc-root .sc-box>.sc-steal:hover,.sc-root .sc-box>.sc-steal:focus-visible{opacity:1;text-decoration:underline;outline:2px solid #fff}
+export const STEAL_CSS = `.sc-root .sc-box>.sc-steal{position:absolute;top:0;right:0;z-index:50;display:block;box-sizing:border-box;margin:0!important;padding:1px 7px!important;border:1px solid rgba(255,255,255,.28)!important;border-top:0!important;border-right:0!important;border-radius:0 0 0 8px!important;background:rgba(18,18,24,.62)!important;color:#fff!important;font-family:Verdana,Arial,sans-serif!important;font-size:10px!important;font-weight:700!important;font-style:normal!important;line-height:15px!important;letter-spacing:0!important;text-align:left!important;text-decoration:none!important;text-transform:none!important;text-shadow:none!important;white-space:nowrap!important;opacity:.45;transition:opacity .12s ease,background-color .12s ease;box-shadow:none!important;rotate:none!important;scale:none!important;zoom:1!important;transform:none!important;width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;overflow:visible!important;pointer-events:auto!important}
+.sc-root .sc-box>.sc-steal.join{background:rgba(6,84,36,.72)!important}
+.sc-root .sc-box:hover>.sc-steal,.sc-root .sc-box:focus-within>.sc-steal{opacity:.95}
+.sc-root .sc-box>.sc-steal:hover,.sc-root .sc-box>.sc-steal:focus-visible{opacity:1;background:rgba(18,18,24,.92)!important}
+.sc-root .sc-box>.sc-steal:focus-visible{outline:2px solid #fff;outline-offset:-2px}
 .sc-classic .sc-box:has(>.sc-steal),.sc-grid>.sc-box:has(>.sc-steal){position:relative}
-@media (max-width:640px){.sc-free>.sc-box:has(>.sc-steal){position:relative!important}}`;
+@media (max-width:640px){.sc-free>.sc-box:has(>.sc-steal){position:relative!important}}
+@media (hover:none){.sc-root .sc-box>.sc-steal{opacity:.8}}`;
 
 export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: Viewer): string {
   // "Steal this!" links on top-level boxes, for visitors. Boxes whose scripts host a shared space
@@ -153,7 +157,7 @@ export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: 
   const hostIds = new Set((profile.boxScripts ?? []).filter((s) => parseSpaceTags(s.script).hosts.length > 0).map((s) => s.box));
   const hosts = (c: CompiledContainer): boolean => hostIds.has(c.id) || c.children.some(hosts);
   const stealLink = (c: CompiledContainer): string => {
-    if (!stealBase || c.noSteal) return "";
+    if (!stealBase || c.noSteal || c.fromTemplate || DEFAULT_BOX_TYPES.has(c.type)) return "";
     const join = hosts(c);
     const label = join ? "Join this!" : "Steal this!";
     const what = c.title ? `${label} Copy “${c.title.replace(/\{name\}/g, data.user.name).slice(0, 60)}” to your editor` : `${label} Copy this box to your editor`;

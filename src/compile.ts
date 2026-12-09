@@ -11,6 +11,7 @@ import { ResolveCache, type Hooks } from "./hooks.js";
 import { sanitizeUserHtml, type HtmlEnv } from "./html.js";
 import { LAYOUT_VERSION, type Canvas, type ContainerInstance, type Layout } from "./model.js";
 import { isInteractable } from "./script/limits.js";
+import { adoptLegacyLayout } from "./steal.js";
 
 export interface CompileOptions {
   hooks: Hooks;
@@ -38,12 +39,16 @@ export interface CompiledContainer {
   column?: "left" | "right" | "full";
   /** The owner switched "Steal this!" off for this box. */
   noSteal?: boolean;
+  /** The box came with a template, so it has no "Steal this!" button. */
+  fromTemplate?: boolean;
 }
 
 export interface CompiledProfile {
   version: typeof LAYOUT_VERSION;
   canvas: CompiledCanvas;
   containers: CompiledContainer[];
+  /** The layout had been checked for template marks, so its boxes are up to date. */
+  stealMarks?: boolean;
   /** Compiled, scoped CSS: theme + visual-editor styles + placement + user CSS, in that order. */
   css: string;
   /** Third-party origins that embeds may frame (used for the CSP frame-src). */
@@ -247,16 +252,26 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
     else if (!type.untitled) title = type.defaultTitle;
 
     if (typeof c.script === "string" && c.script.trim()) rawBoxScripts.push({ box: c.id, script: c.script });
-    return { id: c.id, type: c.type, title, props, children, ...(column ? { column } : {}), ...(c.noSteal === true ? { noSteal: true } : {}) };
+    return {
+      id: c.id,
+      type: c.type,
+      title,
+      props,
+      children,
+      ...(column ? { column } : {}),
+      ...(c.noSteal === true ? { noSteal: true } : {}),
+      ...(c.fromTemplate === true ? { fromTemplate: true } : {}),
+    };
   };
 
-  const containers = layout.containers
+  const prepared = adoptLegacyLayout(layout);
+  const containers = prepared.containers
     .map((c) => normalize(c, 1, false))
     .filter((x): x is CompiledContainer => !!x);
 
   // Classic mode keeps the author's order within each column; `order` can override.
   if (canvas.mode === "classic") {
-    const orderOf = new Map(layout.containers.map((c, i) => [c?.id, typeof (c?.placement as any)?.order === "number" ? (c.placement as any).order : i]));
+    const orderOf = new Map(prepared.containers.map((c, i) => [c?.id, typeof (c?.placement as any)?.order === "number" ? (c.placement as any).order : i]));
     containers.sort((a, b) => (orderOf.get(a.id) ?? 0) - (orderOf.get(b.id) ?? 0));
   }
 
@@ -309,6 +324,7 @@ function runPass(input: unknown, opts: CompileOptions, cache: ResolveCache): { p
       version: LAYOUT_VERSION,
       canvas,
       containers,
+      ...(prepared.stealMarks ? { stealMarks: true } : {}),
       css: cssParts.join("\n"),
       frameOrigins: [...frameOrigins].sort(),
       ...(script ? { script, interactable: isInteractable(script) } : {}),
@@ -433,6 +449,7 @@ function validateShape(input: unknown, d: Diagnostics): Layout {
     theme: l.theme && typeof l.theme === "object" && !Array.isArray(l.theme) ? l.theme : {},
     canvas: l.canvas && typeof l.canvas === "object" ? l.canvas : undefined,
     containers: Array.isArray(l.containers) ? l.containers : [],
+    ...(l.stealMarks === true ? { stealMarks: true } : {}),
     css: typeof l.css === "string" ? l.css : "",
     script: typeof l.script === "string" ? l.script : "",
     effects: l.effects && typeof l.effects === "object" && !Array.isArray(l.effects) ? l.effects : undefined,

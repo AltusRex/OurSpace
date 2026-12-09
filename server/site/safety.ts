@@ -118,7 +118,7 @@ ${box(
     "Steal this!",
     html`${saved === "steal" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/steal">
 <label class="check"><input type="checkbox" name="allow_steal"${privacy.allowSteal ? html` checked` : ""}> Let visitors steal my boxes</label>
-<p class="hint">Visitors who can see your profile get a <b>Steal this!</b> button on each box, which copies it (with its style and script) into their editor. Boxes whose script hosts a shared space get <b>Join this!</b>, which copies the version that joins your space. Hidden boxes and the photos and songs you uploaded are never copied. To keep one box to yourself, switch it off for that box in the editor.</p>
+<p class="hint">Visitors who can see your profile get a <b>Steal this!</b> button on most boxes you add, which copies it (with its style and script) into their editor. Boxes whose script hosts a shared space get <b>Join this!</b>, which copies the version that joins your space. Boxes that came with a template, your header, About me and music player boxes, hidden boxes, and the photos and songs you uploaded are never copied. To keep one box to yourself, switch it off for that box in the editor.</p>
 <button type="submit">Save</button>
 </form>`,
     "steal",

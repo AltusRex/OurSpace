@@ -88,7 +88,7 @@ export async function commentSettingsPost(ctx: Ctx, me: SessionUser): Promise<Re
   const form = await readForm(ctx.req);
   const on = form?.get("approve") === "on" ? 1 : 0;
   await ctx.db.prepare("UPDATE profiles SET approve_comments = ? WHERE user_id = ?").bind(on, me.id).run();
-  return redirect("/settings?saved=comments");
+  return redirect("/settings?saved=comments#comments");
 }
 
 /** The owner approves a waiting comment on their own profile. */
@@ -103,35 +103,44 @@ export async function approveComment(ctx: Ctx, me: SessionUser, ownerName: strin
 }
 
 /** Settings panels for comment approval, the block list and deleting the account. */
-export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved: string | null = null): Html {
+export interface SettingsPanels {
+  privacy: Html;
+  steal: Html;
+  comments: Html;
+  blocked: Html;
+  deleteAll: Html;
+}
+
+export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved: string | null = null): SettingsPanels {
   const box = (title: string, body: Html, id = "") => html`<section class="panel narrow"${id ? html` id="${id}"` : ""}><h1>${title}</h1><div class="body">${body}</div></section>`;
-  return html`${box(
+  return { privacy: box(
     "Who can see your profile",
-    html`${saved === "privacy" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/privacy">
+    html`${saved === "privacy" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/privacy">
 <label class="check"><input type="checkbox" name="private"${privacy.privateProfile ? html` checked` : ""}> Private profile: only my friends can see it</label>
 <p class="hint">When this is on, people who aren't your friends see only your name, your profile picture and an Add to Friends button. Your profile, comments, photos, friends list and blog are for your friends. Anyone can still send you a friend request or a message.</p>
 <button type="submit">Save</button>
 </form>`,
     "privacy",
-  )}
-${box(
+  ),
+  steal: box(
     "Steal this!",
-    html`${saved === "steal" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/steal">
+    html`${saved === "steal" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/steal">
 <label class="check"><input type="checkbox" name="allow_steal"${privacy.allowSteal ? html` checked` : ""}> Let visitors steal my boxes</label>
 <p class="hint">Visitors who can see your profile get a <b>Steal this!</b> button on the boxes that are your own work: a box with a Lua script, or HTML you wrote. It copies the box (with its style and script) into their editor. Boxes whose script hosts a shared space get <b>Join this!</b>, which copies the version that joins your space. Stock boxes everyone already has (a Top 8, comments, untouched template boxes), your header, About me and music player, hidden boxes, and the photos and songs you uploaded are never copied. Visitors can also open <b>View source</b> to see your profile script, CSS and your boxes' HTML. Switching this off hides both. To keep one box to yourself, switch it off for that box in the editor.</p>
 <button type="submit">Save</button>
 </form>`,
     "steal",
-  )}
-${box(
+  ),
+  comments: box(
     "Comments on your profile",
-    html`${saved === "comments" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form method="post" action="/settings/comments">
+    html`${saved === "comments" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/comments">
 <label class="check"><input type="checkbox" name="approve"${privacy.approveComments ? html` checked` : ""}> Approve comments before they show on my profile</label>
 <p class="hint">New comments wait on your comments page until you approve them. Only you and the person who wrote one can see it while it waits.</p>
 <button type="submit">Save</button>
 </form>`,
-  )}
-${box(
+    "comments",
+  ),
+  blocked: box(
   "Blocked people",
   privacy.blocked.length
     ? html`<ul class="people">${privacy.blocked.map(
@@ -139,8 +148,8 @@ ${box(
           html`<li class="person"><b>${b.display_name}</b> <span class="muted">${b.username}</span> <form method="post" action="/u/${b.username}/unblock" class="inline"><input type="hidden" name="back" value="/settings"><button type="submit" class="small secondary">Unblock</button></form></li>`,
       )}</ul>`
     : html`<p class="muted">You haven't blocked anyone. To block someone, open their profile and use Block in the bar at the top.</p>`,
-)}
-${box(
+  ),
+  deleteAll: box(
   "Delete everything",
   html`<p>This deletes your account and everything in it, right now: your profile, layout, photos and albums, music tracks, blog, comments you wrote or received, messages, bulletins, friends, saved and shared boxes, scores and feedback. There's no undo and no grace period.</p>
 <details><summary>Delete my account</summary>
@@ -152,5 +161,6 @@ ${box(
 <button type="submit" class="danger">Delete everything now</button>
 <p class="form-status" role="status"></p>
 </form></details>`,
-)}`;
+  ),
+  };
 }

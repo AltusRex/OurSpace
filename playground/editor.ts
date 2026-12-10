@@ -17,7 +17,7 @@ import { STARTER_BOX_HTML } from "./presets.js";
 import { STOCK_HTML } from "./stock.js";
 import { isCustomBox, PERSONAL_BOX_TYPES } from "../src/steal.js";
 import { readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, type VisualTarget } from "./css-bridge.js";
-import { applyClassicOrder, canNest, classicSlot, columnOf, moveIntoGroup, moveToPage, setClassicColumn, setSplit, SPLIT_DEFAULT, SPLIT_MAX, SPLIT_MIN, toSections, type ArrangeItem, type ClassicColumn } from "./arrange.js";
+import { applyClassicOrder, canNest, classicSlot, columnOf, moveIntoGroup, moveToPage, parentOf, setClassicColumn, setSplit, SPLIT_DEFAULT, SPLIT_MAX, SPLIT_MIN, toSections, type ArrangeItem, type ClassicColumn } from "./arrange.js";
 
 const GRID = 8;
 const EDGE_SNAP = 6;
@@ -192,7 +192,12 @@ export class Editor {
     this.active = on;
     this.els.overlay.classList.toggle("on", on);
     const hint = document.getElementById("design-mode-hint");
-    if (hint) hint.textContent = on ? (design ? "Click content to select an element; Alt-click selects its box. Drag box titles or handles to move." : "Click a box or HTML element to inspect its source; drag a box to move it.") : "Preview only.";
+    const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    if (hint) hint.textContent = on
+      ? design
+        ? touch ? "Tap a box to edit it. Use Move up and Move down in its settings to rearrange." : "Click content to select an element; Alt-click selects its box. Drag box titles or handles to move."
+        : touch ? "Tap a box or element to see its source." : "Click a box or HTML element to inspect its source; drag a box to move it."
+      : "Preview only.";
     document.getElementById("edit-design")?.setAttribute("aria-pressed", String(on && design));
     this.refresh();
     this.renderPanel();
@@ -220,6 +225,82 @@ export class Editor {
   }
 
   setPreviewLayout(layout: Layout) { this.previewLayout = layout; this.refresh(); }
+
+  /**
+   * Every box as an outline: groups with their boxes indented, each named by its title or the
+   * start of its text. Picking one selects it and brings it into view in the preview.
+   */
+  private boxOutline(layout: Layout): HTMLElement {
+    const wrapEl = document.createElement("div");
+    wrapEl.className = "design-picker box-outline-wrap";
+    const label = document.createElement("span");
+    label.className = "box-outline-label";
+    label.id = "box-outline-label";
+    label.textContent = "Your boxes";
+    const list = document.createElement("ul");
+    list.className = "box-outline";
+    list.setAttribute("aria-labelledby", label.id);
+    const item = (text: string, sub: string, id: string | null, depth: number) => {
+      const li = document.createElement("li");
+      const b = button("", () => { this.select(id); if (id) this.revealBox(id); });
+      b.className = "box-outline-item" + (id === this.selected || (!id && !this.selected) ? " current" : "");
+      b.style.paddingLeft = `${8 + depth * 14}px`;
+      b.setAttribute("aria-pressed", String(id === this.selected || (!id && !this.selected)));
+      const name = document.createElement("span");
+      name.textContent = text;
+      b.append(name);
+      if (sub) {
+        const small = document.createElement("small");
+        small.textContent = sub;
+        b.append(small);
+      }
+      li.append(b);
+      list.append(li);
+    };
+    item("Page (theme, background, effects)", "", null, 0);
+    const walk = (boxes: ContainerInstance[], depth: number) => {
+      for (const box of boxes) {
+        const kind = CONTAINER_TYPES[box.type]?.label || box.type;
+        const named = boxLabel(box);
+        item(named || kind, named ? kind : `#${box.id}`, box.id, depth);
+        if (box.children) walk(box.children, depth + 1);
+      }
+    };
+    walk(layout.containers, 0);
+    wrapEl.append(label, list);
+    // Keep the current box in sight in a long list.
+    queueMicrotask(() => list.querySelector<HTMLElement>(".current")?.scrollIntoView({ block: "nearest" }));
+    return wrapEl;
+  }
+
+  /** Moves a box one place up or down among its neighbours (its own column, on a classic page). */
+  moveStep(id: string, dir: -1 | 1) {
+    this.store.update((l) => {
+      const parent = parentOf(l, id);
+      const list = parent?.children ?? l.containers;
+      const at = list.findIndex((b) => b.id === id);
+      if (at < 0) return;
+      const col = !parent && this.classic ? columnOf(list[at]) : null;
+      let j = at + dir;
+      while (j >= 0 && j < list.length && col && col !== "full" && columnOf(list[j]) !== col && columnOf(list[j]) !== "full") j += dir;
+      if (j < 0 || j >= list.length) return;
+      [list[at], list[j]] = [list[j], list[at]];
+    }, "inspector", `${id}:move`);
+    this.select(id);
+    this.revealBox(id);
+  }
+
+  /** Scrolls the preview so a box is in view, and flashes its outline. */
+  revealBox(id: string) {
+    requestAnimationFrame(() => {
+      const outline = Array.from(this.els.overlay.querySelectorAll<HTMLElement>(".ov-box.sel"))[0];
+      if (!outline) return;
+      outline.scrollIntoView({ block: "center", behavior: "smooth" });
+      outline.classList.remove("flash");
+      void outline.offsetWidth;
+      outline.classList.add("flash");
+    });
+  }
 
   select(id: string | null, inner: {field:string;path:string} | null = null, stayContent=false) {
     if (id !== this.selected) this.toolboxOpen = id === null;
@@ -1011,17 +1092,7 @@ export class Editor {
     const layout = this.store.layout;
     const parts: HTMLElement[] = [];
 
-    const picker = document.createElement("label");
-    picker.className = "design-picker";
-    picker.textContent = "Edit a box";
-    const select = document.createElement("select");
-    select.add(new Option("Page / no box selected", ""));
-    eachBox(layout.containers, (box) => select.add(new Option(
-      (box.title || CONTAINER_TYPES[box.type]?.label || box.type) + " (#" + box.id + ")", box.id)));
-    select.value = this.selected ?? "";
-    select.addEventListener("change", () => this.select(select.value || null));
-    picker.append(select);
-    parts.push(picker);
+    parts.push(this.boxOutline(layout));
 
     const toolbox = document.createElement("details");
     toolbox.className = "design-toolbox";
@@ -1049,7 +1120,7 @@ export class Editor {
     }
     toolbox.append(heading, note(this.free && !this.stacked
       ? "Click to add, or drag a box onto the preview."
-      : "Click to add. Drag existing boxes to rearrange them on wider screens."), grid);
+      : "Click to add. Rearrange by dragging boxes in the preview, or with Move up and Move down in a box's settings."), grid);
     for (const extra of this.paletteExtras) {
       const el = extra();
       if (el) toolbox.append(el);
@@ -1226,6 +1297,8 @@ export class Editor {
     actions.className = "insp-actions";
     actions.append(button("Done", () => this.select(null)), button("Duplicate", () => this.duplicate(id)));
     if (this.free && depth === 0) actions.append(button("Bring forward", () => this.layer(id, 1)), button("Send back", () => this.layer(id, -1)));
+    // Tap-friendly moving, for phones and anyone who'd rather not drag.
+    if ((this.classic && depth === 0) || depth > 0) actions.append(button("Move up", () => this.moveStep(id, -1)), button("Move down", () => this.moveStep(id, 1)));
     actions.append(button("Delete", () => this.remove(id), "danger"));
 
     const out: HTMLElement[] = [head, actions];
@@ -1233,9 +1306,7 @@ export class Editor {
     // Title
     const titleRows: HTMLElement[] = [];
     const defaultTitle = type?.defaultTitle ?? "";
-    titleRows.push(
-      textField("Title", box.title ?? defaultTitle, 120, (v) => edit((b) => (b.title = v), "title"), "Shown in the box's title bar. {name} is your name."),
-    );
+    const titleField = textField("Title", box.title ?? defaultTitle, 120, (v) => edit((b) => (b.title = v), "title"), "Shown in the box's title bar. {name} is your name.");
     // The box's name is its id: scripts find it with box("name"), CSS with #name.
     const nameInput = document.createElement("input");
     nameInput.id = fieldId();
@@ -1288,7 +1359,12 @@ export class Editor {
         note("A copy goes to their editor, without hidden boxes or your uploaded photos and songs. Settings can switch it off for your whole profile."),
       );
     }
-    out.push(section("Box", ...titleRows));
+    // What's in the box comes first, then how it looks, then effects; the rest waits below.
+    const settingsRows = type && type.props.length
+      ? type.props.filter(spec=>spec.kind!=="html" || !this.contentInspector).map((spec) => this.propField(spec, box, (v) => edit((b) => ((b.props ??= {})[spec.key] = v), `prop:${spec.key}`)))
+      : [];
+    out.push(section("Content", titleField, ...settingsRows));
+    out.push(this.lookSection(box));
     out.push(this.effectsSection(box));
 
     // Shape and place in classic and grid layouts, and leaving a group.
@@ -1344,14 +1420,8 @@ export class Editor {
       out.push(section("Position", pos));
     }
 
-    // Settings from the type's schema
-    if (type && type.props.length) {
-      const rows = type.props.filter(spec=>spec.kind!=="html" || !this.contentInspector).map((spec) => this.propField(spec, box, (v) => edit((b) => ((b.props ??= {})[spec.key] = v), `prop:${spec.key}`)));
-      out.push(section("Settings", ...rows));
-    }
-
-    // Style
-    out.push(...this.styleFields(box));
+    out.push(foldout("More box options", "insp-more", titleRows));
+    out.push(foldout("Advanced styles (CSS)", "insp-advanced", this.styleFields(box)));
     for (const extra of this.inspectorExtras) {
       const el = extra(box);
       if (el) out.push(el);
@@ -1405,6 +1475,27 @@ export class Editor {
     return true;
   }
 
+  /** The few style controls most people want, in plain words. Every one writes to Your CSS. */
+  private lookSection(box: ContainerInstance): HTMLElement {
+    const target: VisualTarget = { box: box.id }, styles = readVisualCss(this.store.layout, target);
+    const field = (label: string, prop: string, options: CssFieldOptions = {}) =>
+      cssValueField(label, prop, styles.values[prop], styles.direct.has(prop), styles.editable, v => this.editCss(target, prop, v), { ...options, plain: true });
+    const px = (min: number, max: number): CssFieldOptions => ({ number: { min, max, step: 1, unit: "px" } });
+    return section("Look",
+      ...(styles.editable ? [] : [note("Your CSS has an unfinished rule, so these controls are paused. Fix it in Code mode, under CSS.")]),
+      field("Text colour", "color", { color: "#000000" }),
+      field("Font", "font-family", { choices: STYLE_FONTS.filter(Boolean) }),
+      field("Text size", "font-size", px(8, 96)),
+      field("Background colour", "background-color", { color: "#ffffff" }),
+      field("Background gradient", "background-image", { choices: ["none", "linear-gradient(90deg, #ffd5e5, #a7c6ff)", "radial-gradient(circle, #fff, #99bbee)"] }),
+      field("Border colour", "border-color", { color: "#6699cc" }),
+      field("Border style", "border-style", { choices: ["none", "solid", "dashed", "dotted", "double"] }),
+      field("Border thickness", "border-width", px(0, 40)),
+      field("Rounded corners", "border-radius", px(0, 400)),
+      note("Want more? Every CSS property is under Advanced styles below, and the Style modifiers panel has one-click looks."),
+    );
+  }
+
   private styleFields(box: ContainerInstance): HTMLElement[] {
     const target: VisualTarget = { box: box.id }, styles = readVisualCss(this.store.layout, target);
     const field = (label: string, prop: string, options: CssFieldOptions = {}) => cssValueField(label, prop, styles.values[prop], styles.direct.has(prop), styles.editable, v => this.editCss(target, prop, v), options);
@@ -1442,6 +1533,30 @@ export function section(title: string, ...children: HTMLElement[]): HTMLElement 
   h.textContent = title;
   s.append(h, ...children);
   return s;
+}
+/** A box's own name for the outline: its title, or the first words of its text. */
+export function boxLabel(box: ContainerInstance): string {
+  const title = (box.title ?? "").replace(/\{name\}'s\s*/g, "").replace(/\{name\}/g, "you").trim();
+  if (title) return title.slice(0, 40);
+  for (const v of Object.values(box.props ?? {})) {
+    if (typeof v !== "string" || !v.trim() || /^(media:|https?:)/.test(v)) continue;
+    const text = v.replace(/<[^>]*>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
+    if (text.length >= 2) return text.length > 32 ? `${text.slice(0, 30)}…` : text;
+  }
+  return "";
+}
+
+/** A closed-by-default section, remembered while the panel is rebuilt. */
+const foldState = new Map<string, boolean>();
+function foldout(title: string, key: string, children: HTMLElement[]): HTMLElement {
+  const d = document.createElement("details");
+  d.className = "insp-section insp-fold";
+  d.open = foldState.get(key) ?? false;
+  d.addEventListener("toggle", () => foldState.set(key, d.open));
+  const sm = document.createElement("summary");
+  sm.textContent = title;
+  d.append(sm, ...children);
+  return d;
 }
 function wrap(children: HTMLElement[]): HTMLElement {
   const d = document.createElement("div");
@@ -1507,7 +1622,7 @@ function numberField(label: string, value: number, min: number, max: number, set
   return labelled(label, i);
 }
 
-interface CssFieldOptions { color?: string; choices?: string[]; number?: { min: number; max: number; step: number; unit: string } }
+interface CssFieldOptions { color?: string; choices?: string[]; number?: { min: number; max: number; step: number; unit: string }; /** No CSS words in the hint (the Look section). */ plain?: boolean }
 function styleGroup(title: string, ...fields: HTMLElement[]): HTMLElement {
   const details = document.createElement("details"); details.className = "insp-section"; details.open = title === "Typography" || title === "Appearance";
   const summary = document.createElement("summary"); summary.textContent = title; details.append(summary, ...fields); return details;
@@ -1521,12 +1636,12 @@ function cssValueField(label: string, property: string, value: string | undefine
   const hint = document.createElement("small");
   let current = value;
   let origin = direct ? "Your CSS" : value === undefined ? "Default / inherited" : "Legacy visual style";
-  const show = () => { hint.textContent = `${property} · ${origin}`; };
+  const show = () => { hint.textContent = options.plain ? "" : `${property} · ${origin}`; };
   const tools = document.createElement("div"); tools.className = "css-value-tools";
   let syncShortcut = () => {};
   function apply(next: string | null) {
     const normalized = next?.trim() || null;
-    if (!set(normalized)) { hint.textContent = `${property} · Not changed: finish the CSS source or enter one complete CSS value.`; return; }
+    if (!set(normalized)) { hint.textContent = options.plain ? "Not changed. Try a value like 12px or #ff66cc." : `${property} · Not changed: finish the CSS source or enter one complete CSS value.`; return; }
     current = normalized ?? undefined; origin = normalized ? "Your CSS" : "Default / inherited";
     input.value = current ?? ""; syncShortcut(); show();
   }

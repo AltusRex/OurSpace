@@ -292,7 +292,7 @@ export async function newMembersPanel(ctx: Ctx, me: SessionUser): Promise<Html> 
             ? html`<span class="muted">Request sent</span>`
             : html`<form method="post" action="/friends/add/${p.username}"><input type="hidden" name="back" value="/"><button type="submit" class="small">${p.theirs === "pending" ? "Accept friend request" : "Add to Friends"}</button></form>`
       }</li>`,
-    )}</ul>`,
+    )}</ul><p><a href="/people">Find more people, or search by name</a></p>`,
   );
 }
 

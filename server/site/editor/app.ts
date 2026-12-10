@@ -484,6 +484,25 @@ $("edit-design").addEventListener("click", () => {
   $("tab-design").focus();
 });
 
+// Phones and narrow windows: Edit or Preview, one at a time, with a tab bar at the top.
+document.body.classList.add("has-phone-tabs");
+const phoneEdit = $<HTMLButtonElement>("phone-edit"), phonePreview = $<HTMLButtonElement>("phone-preview");
+function phoneShow(preview: boolean) {
+  document.body.classList.toggle("phone-preview", preview);
+  phoneEdit.setAttribute("aria-pressed", String(!preview));
+  phonePreview.setAttribute("aria-pressed", String(preview));
+  if (preview) editor.refresh();
+}
+phoneEdit.addEventListener("click", () => phoneShow(false));
+phonePreview.addEventListener("click", () => phoneShow(true));
+// Tapping a box in the preview opens its settings.
+editor.selectionListeners.push((id) => {
+  if (id && document.body.classList.contains("phone-preview") && matchMedia("(max-width: 900px)").matches) {
+    phoneShow(false);
+    $("design-panel").scrollIntoView({ block: "start" });
+  }
+});
+
 const liveBtn = $<HTMLButtonElement>("live");
 function setLive(on: boolean) {
   document.body.classList.toggle("live", on);

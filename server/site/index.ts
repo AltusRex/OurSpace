@@ -12,6 +12,7 @@ import { clearSessionCookie, clientIp, editorCsp, isSameOrigin, readForm, redire
 import { EMBED_PROVIDERS, layoutHasScript, profileSandbox } from "../../src/index.js";
 import { loadProfileData, type ProfileOwner } from "../shared/profile-data.js";
 import * as friends from "./friends.js";
+import * as people from "./people.js";
 import * as social from "./social.js";
 import { MAX_LAYOUT_BYTES, saveProfile, loadBlocklist } from "./profile-api.js";
 import { hustleCheck } from "../shared/hustle.js";
@@ -166,6 +167,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/api/audio") return ctx.user ? json((await audio.ownTracks(ctx.db, ctx.user.id)).map(t => ({ ref: `media:audio-${t.id}`, url: audioUrl(env.CONTENT_ORIGIN, t.object_key), title: t.title }))) : json({ error: "Sign in first." }, 401);
     if (path === "/api/boxes") return ctx.user ? savedBoxes.list(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/friends") return requireUser(ctx, (u) => friends.friendsPage(ctx, u));
+    if (path === "/people") return requireUser(ctx, (u) => people.peoplePage(ctx, u));
     if (addFriend) return requireUser(ctx, (u) => friends.addFriendPage(ctx, u, addFriend[1]));
     if (friendsOf) return requireUser(ctx, (u) => friends.friendsOfPage(ctx, u, friendsOf[1]));
     if (path === "/messages") return requireUser(ctx, (u) => social.inboxPage(ctx, u));
@@ -529,7 +531,7 @@ async function changeAccessibility(ctx: Ctx, u: SessionUser): Promise<Response> 
 async function settingsHtml(ctx: Ctx, u: SessionUser, newSecretB32: string, msg: views.SettingsMessages = {}): Promise<Html> {
   const prefs = await safety.loadPrivacy(ctx.db, u.id);
   const joined = spaces.joinedPanel(await spaces.joinedSpaces(ctx.db, u.id));
-  return views.settingsPage(u, newSecretB32, msg, html`${safety.settingsPanels(u, prefs, ctx.url.searchParams.get("saved"))}${joined}`);
+  return views.settingsPage(u, newSecretB32, msg, { ...safety.settingsPanels(u, prefs, ctx.url.searchParams.get("saved")), spaces: joined });
 }
 
 type ProfileDraft = { displayName: string; headline: string; mood: string; birthMonth: string; birthDay: string };

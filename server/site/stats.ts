@@ -49,6 +49,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
   [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback|bulletins|privacy|terms|licenses|welcome|goodbye|people)$/, ""],
   [/^\/bulletins\/delete$/, ""],
+  [/^\/welcome\/later$/, ""],
   [/^\/join\/[^/]+$/, "/join/:invite"],
   [/^\/u\/[^/]+$/, "/u/:name"],
   [/^\/u\/[^/]+\/comments(\/delete|\/approve)?$/, "/u/:name/comments"],

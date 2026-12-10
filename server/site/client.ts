@@ -638,6 +638,7 @@ body.profile-view .site-foot{display:none}
 .look-choice .blurb{font-size:12px;color:var(--muted)}
 .tag{display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;vertical-align:middle}
 .warn{padding:8px 10px;border-left:4px solid var(--accent);background:var(--bg)}
+.nudge-actions .button.small,.nudge-actions button.small{margin:0 6px 0 0}
 .make-it-yours .checklist{list-style:none;margin:0;padding:0}
 .make-it-yours .checklist li{padding:4px 0 4px 26px;position:relative}
 .make-it-yours .checklist li::before{content:"";position:absolute;left:0;top:7px;width:14px;height:14px;border:2px solid var(--brand-2);border-radius:3px}

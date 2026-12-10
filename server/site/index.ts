@@ -254,6 +254,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/spaces/write") return ctx.user ? spaces.write(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/spaces/leave") return requireUser(ctx, (u) => spaces.leave(ctx, u));
     if (path === "/welcome") return requireUser(ctx, (u) => welcome.welcomePost(ctx, u));
+    if (path === "/welcome/later") return requireUser(ctx, async () => welcome.laterPost());
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
     if (path === "/invites/revoke") return requireInviter(ctx, (u) => invites.revokePost(ctx, u));
     if (path === "/feedback") return requireUser(ctx, (u) => feedback.feedbackPost(ctx, u));
@@ -283,7 +284,7 @@ async function editorView(ctx: Ctx, u: SessionUser): Promise<Response> {
     if (!designed) return redirect("/welcome");
   }
   const origin = new URL(ctx.env.CONTENT_ORIGIN).origin;
-  return page(views.editorPage(u, origin), 200, { "Content-Security-Policy": editorCsp(origin, EMBED_ORIGINS) });
+  return page(views.editorPage(u, origin, await welcome.starterProfile(ctx, u)), 200, { "Content-Security-Policy": editorCsp(origin, EMBED_ORIGINS) });
 }
 
 /* ---------------------------------------------------------------- sign in */

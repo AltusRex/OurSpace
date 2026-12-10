@@ -165,6 +165,8 @@ function processList(
   state: { pending: boolean; aborted: boolean },
 ): void {
   const d = env.diagnostics;
+  // Rules added for the document itself, inserted once the walk is over so they aren't scoped.
+  const documentRules: Array<[csstree.ListItem<csstree.CssNode>, csstree.Rule]> = [];
   list.forEach((node, item) => {
     if (state.aborted) return;
     const line = (node as any).loc?.start?.line;
@@ -184,6 +186,10 @@ function processList(
           return;
         }
         processList(node.block.children, { ...ctx, topLevel: false }, env, counters, state);
+        if (!ctx.inKeyframes) {
+          const copy = scrollbarForDocument(node);
+          if (copy) documentRules.push([item, copy]);
+        }
         return;
       }
       case "Atrule":
@@ -212,6 +218,25 @@ function processList(
         list.remove(item);
     }
   });
+  for (const [item, rule] of documentRules) list.insert(list.createItem(rule), item.next);
+}
+
+/**
+ * The page's scrollbar belongs to the document, which a profile's CSS never reaches (body, html
+ * and :root all mean the profile root). So `scrollbar-width` and `scrollbar-color` set on the
+ * profile root alone are copied onto the document's root element too, and nothing else is.
+ */
+const SCROLLBAR_PROPERTIES = new Set(["scrollbar-width", "scrollbar-color"]);
+function scrollbarForDocument(rule: csstree.Rule): csstree.Rule | null {
+  if (csstree.generate(rule.prelude) !== `.${ROOT_CLASS}`) return null;
+  const decls: csstree.CssNode[] = [];
+  rule.block.children.forEach((n) => {
+    if (n.type === "Declaration" && SCROLLBAR_PROPERTIES.has(n.property.toLowerCase())) decls.push(csstree.clone(n));
+  });
+  if (!decls.length) return null;
+  const copy = csstree.parse("html{}", { context: "rule" }) as csstree.Rule;
+  for (const decl of decls) copy.block.children.appendData(decl);
+  return copy;
 }
 
 function processAtrule(

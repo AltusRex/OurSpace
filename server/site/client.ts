@@ -260,6 +260,29 @@ export const CLIENT_JS = `"use strict";
   toggle.addEventListener("click", () => {
     const open = nav.classList.toggle("open");
     toggle.setAttribute("aria-expanded", String(open));
+    for (const d of nav.querySelectorAll(".nav-links details.nav-menu")) d.open = open;
+  });
+})();
+// Create, You and a profile's own menu are <details>: close them on a click elsewhere or Esc, and
+// keep only one open. Inside the open phone menu they show as plain groups instead.
+(() => {
+  const menus = () => Array.from(document.querySelectorAll("details.nav-menu"));
+  const grouped = (d) => !!d.closest(".collapsible.open");
+  document.addEventListener("click", (e) => {
+    for (const d of menus()) if (d.open && !grouped(d) && !d.contains(e.target)) d.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    for (const d of menus()) {
+      if (!d.open || grouped(d)) continue;
+      const inside = d.contains(document.activeElement);
+      d.open = false;
+      if (inside) d.querySelector("summary").focus();
+    }
+  });
+  for (const d of menus()) d.addEventListener("toggle", () => {
+    if (!d.open || grouped(d)) return;
+    for (const o of menus()) if (o !== d && o.open && !o.contains(d) && !grouped(o)) o.open = false;
   });
 })();
 // Top 8: tap friends in the order you want them; the eight dropdowns stay for no-script browsers.
@@ -332,8 +355,9 @@ export const SITE_CSS = `
 body{margin:0;background:var(--bg)}
 a{color:var(--brand-2)}
 .bar{background:var(--brand);color:#fff;padding:0 16px}
-.bar-inner{max-width:1100px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-height:48px}
-.logo{color:#fff;font-weight:bold;font-size:20px;text-decoration:none;margin-right:auto}
+.bar-inner{max-width:1100px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;min-height:40px}
+.logo{color:#fff;font-weight:bold;font-size:18px;text-decoration:none;margin-right:auto}
+body.profile-view .logo{margin-right:4px}
 .logo span{color:var(--accent)}
 .bar a.nav,.bar button.nav{color:#fff;text-decoration:none;background:none;border:0;font:inherit;padding:4px 0;cursor:pointer}
 .bar a.nav:hover,.bar button.nav:hover{text-decoration:underline}
@@ -530,6 +554,8 @@ input[type=file],select{font:inherit;color:var(--ink)}
 .auth-phone .button{margin-top:6px}
 .settings-menu{display:flex;flex-wrap:wrap;gap:6px 16px;max-width:640px;margin:0 0 8px;padding:10px 14px;background:var(--panel);border:1px solid var(--line)}
 .settings-head{margin:22px 0 6px;font-size:18px}
+.settings-hint{max-width:640px}
+.tool-list li{margin:6px 0}
 .settings-section .panel{max-width:640px}
 .bar .menu-toggle{display:none}
 .people-search label{margin-top:0}
@@ -539,14 +565,49 @@ input[type=file],select{font:inherit;color:var(--ink)}
 .pager{display:flex;gap:16px;align-items:center}
 .autosave-note{font-size:13px;color:var(--good);font-weight:normal}
 .nav-links{display:contents}
+.nav-menu{position:relative}
+.nav-menu>summary{list-style:none;cursor:pointer;color:#fff;padding:4px 0;white-space:nowrap}
+.nav-menu>summary::-webkit-details-marker{display:none}
+.nav-menu>summary::after{content:"\\25BE";margin-left:4px;font-size:11px;opacity:.8}
+.nav-menu>summary:hover{text-decoration:underline}
+.nav-menu[open]>summary{text-decoration:underline}
+.menu-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:20;min-width:200px;display:flex;flex-direction:column;padding:6px 0;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.menu-panel>a,.menu-panel>form>button,.menu-panel .inline-menu>summary{display:block;width:100%;box-sizing:border-box;margin:0;padding:7px 14px;color:var(--ink);background:none;border:0;border-radius:0;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.menu-panel>a:hover,.menu-panel>form>button:hover,.menu-panel .inline-menu>summary:hover{background:var(--bg)}
+.menu-panel>form{margin:4px 0 0;padding-top:4px;border-top:1px solid var(--line)}
+.menu-panel .inline-menu form{padding:0 14px 8px}
+.menu-panel .inline-menu p{margin:4px 0 8px;font-size:13px}
+.menu-fine{display:block;padding:6px 14px;font-size:12px;color:var(--muted)}.menu-fine a{color:var(--muted)}
+.bar .dot{display:inline-block;width:8px;height:8px;margin-left:5px;border-radius:50%;background:var(--accent);vertical-align:middle}
+.bar-profile{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto}
+.bar-profile h1{display:inline;margin:0;font-size:16px;color:#fff}
+.bar-profile img.avatar{width:28px;height:28px}
+.bar-profile .button.small,.bar-profile button.small{margin:0}
+.bar-profile form{display:inline}
+.bar-profile .profile-menu .menu-panel{left:0;right:auto}
+.bar .muted{color:#cfd6e4}
+.bar .ok{color:#9be3a8}
+.bar-profile .button,.bar-profile button{white-space:nowrap}
+.menu-panel>a.phone-only{display:none}
+body.profile-view .site-foot{display:none}
 .menu-toggle .count{margin-left:4px}
 @media (max-width:600px){
   .bar-inner.collapsible .nav-links{display:none}
   .bar-inner.collapsible.open .nav-links{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:4px 0 10px;gap:2px}
+  .bar-inner.collapsible.open .nav-links .nav-menu{width:100%}
+  .bar-inner.collapsible.open .nav-links .nav-menu>summary{pointer-events:none;margin-top:8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;opacity:.75}
+  .bar-inner.collapsible.open .nav-links .nav-menu>summary::after{content:none}
+  .bar-inner.collapsible.open .nav-links .menu-panel{position:static;min-width:0;padding:0;background:none;color:#fff;border:0;box-shadow:none}
+  .bar-inner.collapsible.open .nav-links .menu-panel>a,.bar-inner.collapsible.open .nav-links .menu-panel>form>button{padding:4px 0;color:#fff}
+  .bar-inner.collapsible.open .nav-links .menu-panel>form{border-color:rgba(255,255,255,.25)}
+  .bar-inner.collapsible.open .nav-links .menu-fine,.bar-inner.collapsible.open .nav-links .menu-fine a{padding-left:0;color:#cfd6e4}
+  .bar-profile{flex:1}
+  .bar-profile .msg-button{display:none}
+  .menu-panel>a.phone-only{display:block}
+  .bar-profile h1{font-size:15px;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle}
   .bar-inner.collapsible .menu-toggle{display:inline-block;margin-left:auto}
   body.profile-view .profile-bar{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding:6px 12px}
   body.profile-view .profile-bar img.avatar{width:32px;height:32px}
-  body.profile-view .site-foot{display:none}
 }
 .new-message button{margin-top:0}
 time[data-local]{white-space:nowrap}

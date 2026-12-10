@@ -20,7 +20,7 @@ function contentHash(text: string): string {
   return (h >>> 0).toString(36);
 }
 
-export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string; photos?: boolean } = {}): Html {
+export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string; photos?: boolean; barExtra?: Html } = {}): Html {
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -34,7 +34,7 @@ ${opts.photos ? html`<script src="/static/photos.js?v=${ASSET_VERSION}" defer></
 </head>
 <body${opts.bodyClass ? html` class="${opts.bodyClass}"` : ""}>
 <header class="bar"><nav class="bar-inner" aria-label="Main">
-<a class="logo" href="/">Our<span>Space</span></a>
+<a class="logo" href="/">Our<span>Space</span></a>${opts.barExtra ?? ""}
 ${user ? navLinks(user) : html`<a class="nav" href="/login">Sign in</a>`}
 </nav></header>
 <main>
@@ -45,24 +45,36 @@ ${content}
 </html>`;
 }
 
-/** The main menu, the same on every signed-in page (the editor too). */
+/** The main menu, the same on every signed-in page (the editor too): five everyday links, then
+ * Create (everything you make) and You (account, help, sign out). The two menus are <details>, so
+ * they open without script; the site script only closes them on a click elsewhere or Esc. */
 export function navLinks(user: SessionUser): Html {
-  const waiting = user.unread + user.requests;
+  const pending = user.pending_comments ?? 0;
+  const waiting = user.unread + user.requests + pending;
+  const count = (n: number) => (n ? html` <span class="count">${n}</span>` : "");
   return html`<button type="button" class="nav menu-toggle" aria-expanded="false" aria-controls="nav-links" hidden>Menu${waiting ? html`<span class="count">${waiting}</span>` : ""}</button>
-<div class="nav-links" id="nav-links"><a class="nav" href="/u/${user.username}">My profile</a>
-<a class="nav" href="/edit">Edit</a>
-<a class="nav" href="/people">People</a>
+<div class="nav-links" id="nav-links"><a class="nav" href="/people">People</a>
 <a class="nav" href="/bulletins">Bulletins</a>
-<a class="nav" href="/u/${user.username}/blog">Blog</a>
-<a class="nav" href="/library">Box library</a>
-<a class="nav" href="/u/${user.username}/photos">Photos</a>
-<a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
-<a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
-${user.can_invite || user.is_admin ? html`<a class="nav" href="/invites">Invite</a>` : ""}
-<a class="nav" href="/settings">Settings</a>
-${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
-<a class="nav" href="/feedback">Feedback</a>
-<form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form></div>`;
+<a class="nav" href="/messages">Messages${count(user.unread)}</a>
+<a class="nav" href="/friends">Friends${count(user.requests)}</a>
+<details class="nav-menu"><summary class="nav">Create</summary><div class="menu-panel" role="group" aria-label="Create">
+<a href="/edit">Design my profile</a>
+<a href="/settings/profile">Profile details</a>
+<a href="/u/${user.username}/photos">Photos</a>
+<a href="/audio">Music</a>
+<a href="/u/${user.username}/blog">Blog</a>
+<a href="/library">Box library</a>
+</div></details>
+<details class="nav-menu nav-you"><summary class="nav">${user.display_name}${pending ? html`<span class="dot" title="Comments waiting for you"></span>` : ""}</summary><div class="menu-panel" role="group" aria-label="You">
+<a href="/u/${user.username}">My profile</a>
+<a href="/u/${user.username}/comments">Comments${pending ? html` <span class="count">${pending} waiting</span>` : ""}</a>
+<a href="/settings">Settings</a>
+${user.can_invite || user.is_admin ? html`<a href="/invites">Invite friends</a>` : ""}
+<a href="/feedback">Send feedback</a>
+${user.is_admin ? html`<a href="/admin">Admin</a>` : ""}
+<span class="menu-fine"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/licenses">Licenses</a></span>
+<form method="post" action="/logout"><button type="submit">Sign out</button></form>
+</div></details></div>`;
 }
 
 const panel = (title: string, body: Html, cls = "") =>
@@ -204,8 +216,8 @@ export function settingsPage(user: SessionUser, newSecretB32: string, msg: Setti
     "Settings",
     user,
     html`${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}${errorLine(msg.error)}
-<nav class="settings-menu" aria-label="Settings sections"><a href="#profile-section">Profile</a> <a href="#privacy-safety">Privacy and safety</a> <a href="#display">Sound and display</a> <a href="#sign-in">Sign-in and recovery</a> <a href="#your-data">Your data</a></nav>
-${section("profile-section", "Profile", panel("Profile management", html`<p>Change the name, headline, mood and birthday that other members see, or manage your profile picture and design.</p><p><a class="button" href="/settings/profile">Edit profile details</a> <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a></p>`, "narrow"))}
+<nav class="settings-menu" aria-label="Settings sections"><a href="#privacy-safety">Privacy and safety</a> <a href="#display">Sound and display</a> <a href="#sign-in">Sign-in and recovery</a> <a href="#your-data">Your data</a></nav>
+<p class="hint settings-hint">Your name, headline, mood, birthday, photos and music are under <b>Create</b> in the top bar: <a href="/settings/profile">Profile details</a> · <a href="/u/${user.username}/photos">Photos</a> · <a href="/audio">Music</a>.</p>
 ${section("privacy-safety", "Privacy and safety", html`${parts.privacy}${parts.comments}${parts.blocked}${parts.steal}`)}
 ${section("display", "Sound and display", html`${panel(
   "Autoplay",
@@ -262,7 +274,7 @@ ${section("your-data", "Your data", html`${parts.spaces}${parts.deleteAll}`)}`,
 
 export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, birthday: Html, error?: string, saved = false, picture?: Html): Html {
   return page("Profile details", user, html`${picture ? panel("Profile picture", picture, "narrow") : ""}${panel("Profile management", html`
-    <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a> · <a href="/u/${user.username}/blog">My blog</a></p>
+    <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">Music</a> · <a href="/u/${user.username}/blog">My blog</a></p>
     ${errorLine(error)}${saved && !error ? html`<p class="ok" role="status">Your profile details are saved.</p>` : ""}
     <p>Your username <b>${user.username}</b> is your permanent sign-in name and profile address. Your display name can be anything within the site rules.</p>
     <form method="post" action="/settings/profile">
@@ -314,9 +326,9 @@ export function adminPage(
     "Admin",
     user,
     html`${errorLine(error)}
-<p><a href="/admin/trace">Trace a photo fingerprint</a>: find who first uploaded a picture.</p>
+<nav class="settings-menu" aria-label="Admin sections"><a href="#invites">Invites</a> <a href="#members">Members</a> <a href="#settings">Profile scripts</a> <a href="#media-settings">Media limits</a> <a href="#embed-settings">Embed sites</a> <a href="#activity">Activity</a> <a href="#tools">Tools</a></nav>
 ${newLink ? newLinkPanel(newLink) : ""}
-${panel(
+<div id="invites">${panel(
   "Invite someone",
   html`<form method="post" action="/admin/invites">
 <label for="note">Who is it for? <span class="hint">(only admins and you see this)</span></label>
@@ -327,7 +339,7 @@ ${panel(
 </form>`,
   "narrow",
 )}
-${panel("Invites", inviteTable(invites, now, "/admin/invites/revoke", true))}
+${panel("Invites", inviteTable(invites, now, "/admin/invites/revoke", true))}</div>
 <section class="panel" id="members"><h1>Members (${users.length})</h1><div class="body">
 <p class="muted">Inviters can make up to 3 open invite links at a time (10 every 30 days) from their Invite page. Turning it off deletes their unused links.</p>
 <table><thead><tr><th>Username</th><th>Name</th><th>Invited by</th><th>Joined</th><th>Can invite</th></tr></thead><tbody>${users.map(
@@ -359,10 +371,14 @@ ${audioPct >= 100 ? html`<p class="error" role="status">The configured audio bud
 ${panel(
   "Last 7 days, by counter",
   stats.length
-    ? html`<p class="muted">Daily counters only, no per-person tracking. The weekly report on GitHub flags anything unusual.</p><p><a href="/admin/diagnostics">Editor diagnostics and UX signals</a></p>
+    ? html`<p class="muted">Daily counters only, no per-person tracking. The weekly report on GitHub flags anything unusual.</p>
 ${dailyTable(stats, now)}`
-    : html`<p class="muted">Nothing counted yet.</p><p><a href="/admin/diagnostics">Editor diagnostics and UX signals</a></p>`,
-)}`,
+    : html`<p class="muted">Nothing counted yet.</p>`,
+)}
+<section class="panel" id="tools"><h1>Tools</h1><div class="body"><ul class="tool-list">
+<li><a href="/admin/trace">Photo trace</a>: find who first uploaded a picture, from a link, a picture address, a fingerprint or the file.</li>
+<li><a href="/admin/diagnostics">Editor diagnostics</a>: editor errors and UX signals from members' sessions.</li>
+</ul></div></section>`,
   );
 }
 
@@ -375,19 +391,29 @@ export function profilePage(
   scripted = false,
   stealable = false,
   source = false,
+  block: Html = html``,
+  iBlocked = false,
 ): Html {
   const mine = user.username === owner.username;
+  // One slim line in the site bar: who this is (with their pages in a small menu) and the main action.
+  const line = html`<div class="bar-profile">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<details class="nav-menu profile-menu"><summary class="nav"><h1>${owner.display_name}</h1></summary><div class="menu-panel" role="group" aria-label="${owner.display_name}">
+<span class="menu-fine">ourspace/${owner.username}</span>
+<a href="/friends/of/${owner.username}">Friends</a>
+<a href="/u/${owner.username}/photos">Photos</a>
+<a href="/u/${owner.username}/blog">Blog</a>
+<a href="/u/${owner.username}/comments">Comments</a>
+${source ? html`<a href="/u/${owner.username}/source" title="${stealable ? "See how this page is made, and steal boxes for your own" : "See what visitors see in View source"}">View source</a>` : ""}
+${mine ? html`<a href="/settings/profile">Profile details</a>` : html`<a class="phone-only" href="/messages/${owner.username}">Send Message</a>${block}`}
+</div></details>${owner.birthdayToday ? html`<span class="birthday-today" title="Birthday today!">🎂</span>` : ""}
+${mine ? html`<a class="button small" href="/edit">Design my profile</a>` : iBlocked ? block : html`${friend}<a class="button small msg-button" href="/messages/${owner.username}">Send Message</a>`}</div>`;
   return page(
     owner.display_name,
     user,
-    html`<div class="profile-bar">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>${owner.birthdayToday ? html` <span class="birthday-today">🎂 Birthday today!</span>` : ""}
-${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
-<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/photos">Photos</a> <a href="/u/${owner.username}/blog">Blog</a> <a href="/u/${owner.username}/comments">Comments</a>${source ? html` <a href="/u/${owner.username}/source" title="${stealable ? "See how this page is made, and steal boxes for your own" : "See what visitors see in View source"}">View source</a>` : ""}</div>
-<iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
+    html`<iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores" data-via="${owner.username}"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
   referrerpolicy="no-referrer" loading="eager"></iframe>`,
-    { script: scripted, bodyClass: "profile-view" },
+    { script: scripted, bodyClass: "profile-view", barExtra: line },
   );
 }
 
@@ -529,7 +555,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
   </div>
   <div class="notes">
     <p><b>Shortcuts:</b> <code>glitter</code>, <code>rounded</code>, <code>text-glow</code>, <code>box-glow</code>, <code>blink</code>, <code>rainbow-text</code>, <code>scroll-box</code>. Box types work as selectors (<code>top8</code>, <code>blurbs</code>, <code>music-player</code>) and box ids as <code>#song</code>.</p>
-    <p><b>Songs and pictures:</b> upload your own in <a href="/u/${user.username}/photos" target="_blank" rel="noopener">Photos</a> and <a href="/audio" target="_blank" rel="noopener">My audio</a>, then pick them in a Picture or Music player box (the lists update when you come back to this tab). A link straight to a file (.mp3, .png, .gif…) works too: OurSpace checks it when you save and serves it itself.</p>
+    <p><b>Songs and pictures:</b> upload your own in <a href="/u/${user.username}/photos" target="_blank" rel="noopener">Photos</a> and <a href="/audio" target="_blank" rel="noopener">Music</a>, then pick them in a Picture or Music player box (the lists update when you come back to this tab). A link straight to a file (.mp3, .png, .gif…) works too: OurSpace checks it when you save and serves it itself.</p>
     <p><b>Video and music embeds</b> (YouTube, Vimeo, Spotify, SoundCloud, Bandcamp, Mixcloud, Deezer, TikTok, Internet Archive) load only when a visitor clicks play.</p>
     <p><b>Links</b> are checked when you save, after following redirects. Store and donation links are removed; links to your other socials stay.</p>
   </div>

@@ -7,6 +7,7 @@ import { CONTAINER_TYPE_NAMES, layoutHasScript } from "../../src/index.js";
 import type { ContainerInstance } from "../../src/model.js";
 import { canScript, loadSettings } from "../shared/settings.js";
 import { json, type Ctx } from "./context.js";
+import { readForm, redirect } from "../shared/http.js";
 import type { SessionUser } from "./session.js";
 
 export const MAX_SAVED_BOXES = 50;
@@ -69,4 +70,17 @@ export async function save(ctx: Ctx, me: SessionUser): Promise<Response> {
 export async function remove(ctx: Ctx, me: SessionUser, id: string): Promise<Response> {
   await ctx.db.prepare("DELETE FROM saved_boxes WHERE id = ? AND user_id = ?").bind(Number(id), me.id).run();
   return json({ ok: true });
+}
+
+/** "My boxes" on the box library page: the boxes this member saved from the editor. */
+export async function names(ctx: Ctx, me: SessionUser): Promise<{ id: number; name: string }[]> {
+  const r = await ctx.db.prepare("SELECT id, name FROM saved_boxes WHERE user_id = ? ORDER BY id LIMIT ?").bind(me.id, MAX_SAVED_BOXES).all<{ id: number; name: string }>();
+  return r.results ?? [];
+}
+
+/** The plain-form Remove button on the box library page. */
+export async function removePost(ctx: Ctx, me: SessionUser, id: string): Promise<Response> {
+  await readForm(ctx.req);
+  await ctx.db.prepare("DELETE FROM saved_boxes WHERE id = ? AND user_id = ?").bind(Number(id), me.id).run();
+  return redirect("/library#my-boxes");
 }

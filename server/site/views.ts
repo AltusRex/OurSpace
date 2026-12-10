@@ -20,7 +20,7 @@ function contentHash(text: string): string {
   return (h >>> 0).toString(36);
 }
 
-export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string; photos?: boolean; barExtra?: Html } = {}): Html {
+export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string; photos?: boolean; barExtra?: Html; youInBar?: boolean } = {}): Html {
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -35,7 +35,7 @@ ${opts.photos ? html`<script src="/static/photos.js?v=${ASSET_VERSION}" defer></
 <body${opts.bodyClass ? html` class="${opts.bodyClass}"` : ""}>
 <header class="bar"><nav class="bar-inner" aria-label="Main">
 <a class="logo" href="/">Our<span>Space</span></a>${opts.barExtra ?? ""}
-${user ? navLinks(user) : html`<a class="nav" href="/login">Sign in</a>`}
+${user ? navLinks(user, !opts.youInBar) : html`<a class="nav" href="/login">Sign in</a>`}
 </nav></header>
 <main>
 ${content}
@@ -48,7 +48,7 @@ ${content}
 /** The main menu, the same on every signed-in page (the editor too): five everyday links, then
  * Create (everything you make) and You (account, help, sign out). The two menus are <details>, so
  * they open without script; the site script only closes them on a click elsewhere or Esc. */
-export function navLinks(user: SessionUser): Html {
+export function navLinks(user: SessionUser, withYou = true): Html {
   const pending = user.pending_comments ?? 0;
   const waiting = user.unread + user.requests + pending;
   const count = (n: number) => (n ? html` <span class="count">${n}</span>` : "");
@@ -65,16 +65,21 @@ export function navLinks(user: SessionUser): Html {
 <a href="/u/${user.username}/blog">Blog</a>
 <a href="/library">Box library</a>
 </div></details>
-<details class="nav-menu nav-you"><summary class="nav">${user.display_name}${pending ? html`<span class="dot" title="Comments waiting for you"></span>` : ""}</summary><div class="menu-panel" role="group" aria-label="You">
+${withYou ? html`<details class="nav-menu nav-you"><summary class="nav">${user.display_name}${pending ? html`<span class="dot" title="Comments waiting for you"></span>` : ""}</summary><div class="menu-panel" role="group" aria-label="You">
 <a href="/u/${user.username}">My profile</a>
 <a href="/u/${user.username}/comments">Comments${pending ? html` <span class="count">${pending} waiting</span>` : ""}</a>
-<a href="/settings">Settings</a>
+${accountLinks(user)}
+</div></details>` : ""}</div>`;
+}
+
+/** The account half of the name menu: settings, invites, help, the fine print and sign out. */
+function accountLinks(user: SessionUser): Html {
+  return html`<a href="/settings">Settings</a>
 ${user.can_invite || user.is_admin ? html`<a href="/invites">Invite friends</a>` : ""}
 <a href="/feedback">Send feedback</a>
 ${user.is_admin ? html`<a href="/admin">Admin</a>` : ""}
 <span class="menu-fine"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/licenses">Licenses</a></span>
-<form method="post" action="/logout"><button type="submit">Sign out</button></form>
-</div></details></div>`;
+<form method="post" action="/logout"><button type="submit">Sign out</button></form>`;
 }
 
 const panel = (title: string, body: Html, cls = "") =>
@@ -203,7 +208,6 @@ export interface SettingsMessages {
 export interface SettingsParts {
   privacy: Html;
   steal: Html;
-  comments: Html;
   blocked: Html;
   deleteAll: Html;
   spaces: Html;
@@ -218,7 +222,7 @@ export function settingsPage(user: SessionUser, newSecretB32: string, msg: Setti
     html`${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}${errorLine(msg.error)}
 <nav class="settings-menu" aria-label="Settings sections"><a href="#privacy-safety">Privacy and safety</a> <a href="#display">Sound and display</a> <a href="#sign-in">Sign-in and recovery</a> <a href="#your-data">Your data</a></nav>
 <p class="hint settings-hint">Looking for your name, mood or photos? They're under <b>Create</b>: <a href="/settings/profile">Profile details</a> · <a href="/u/${user.username}/photos">Photos</a> · <a href="/audio">Music</a>.</p>
-${section("privacy-safety", "Privacy and safety", html`${parts.privacy}${parts.comments}${parts.blocked}${parts.steal}`)}
+${section("privacy-safety", "Privacy and safety", html`${parts.privacy}${parts.blocked}${parts.steal}<p class="hint">Comment approval is on <a href="/u/${user.username}/comments#comments">your Comments page</a>.</p>`)}
 ${section("display", "Sound and display", html`${panel(
   "Autoplay",
   html`<form method="post" action="/settings/autoplay" class="autosave">
@@ -396,15 +400,17 @@ export function profilePage(
   welcome = false,
 ): Html {
   const mine = user.username === owner.username;
+  const pending = user.pending_comments ?? 0;
   // One slim line in the site bar: who this is (with their pages in a small menu) and the main action.
-  const line = html`<div class="bar-profile">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<details class="nav-menu profile-menu"><summary class="nav"><h1>${owner.display_name}</h1></summary><div class="menu-panel" role="group" aria-label="${owner.display_name}">
+  const line = html`<div class="bar-profile">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<details class="nav-menu profile-menu"><summary class="nav"><h1>${owner.display_name}</h1>${mine && pending ? html`<span class="dot" title="Comments waiting for you"></span>` : ""}</summary><div class="menu-panel" role="group" aria-label="${owner.display_name}">
 <span class="menu-fine">ourspace/${owner.username}</span>
 <a href="/friends/of/${owner.username}">Friends</a>
 <a href="/u/${owner.username}/photos">Photos</a>
 <a href="/u/${owner.username}/blog">Blog</a>
-<a href="/u/${owner.username}/comments">Comments</a>
+<a href="/u/${owner.username}/comments">Comments${mine && pending ? html` <span class="count">${pending} waiting</span>` : ""}</a>
 ${source ? html`<a href="/u/${owner.username}/source" title="${stealable ? "See how this page is made, and steal boxes for your own" : "See what visitors see in View source"}">View source</a>` : ""}
-${mine ? html`<a class="phone-only" href="/edit">Design my profile</a><a href="/settings/profile">Profile details</a>` : html`<a class="phone-only" href="/messages/${owner.username}">Send Message</a>${block}`}
+${mine ? html`<a class="phone-only" href="/edit">Design my profile</a><a href="/settings/profile">Profile details</a>
+<hr class="menu-rule">${accountLinks(user)}` : html`<a class="phone-only" href="/messages/${owner.username}">Send Message</a>${block}`}
 </div></details>${owner.birthdayToday ? html`<span class="birthday-today" title="Birthday today!">🎂</span>` : ""}
 ${mine ? html`<a class="button small bar-action" href="/edit">Design my profile</a>` : iBlocked ? block : html`${friend}<a class="button small bar-action" href="/messages/${owner.username}">Send Message</a>`}</div>`;
   return page(
@@ -416,17 +422,18 @@ ${mine ? html`<a class="button small bar-action" href="/edit">Design my profile<
   referrerpolicy="no-referrer" loading="eager"></iframe>${welcome
     ? html`<div class="welcome-toast" role="status"><b>Your profile is live!</b> <a class="button small" href="/edit">Design it more</a> <a class="button small secondary" href="/">Go to Home</a> <a href="/u/${owner.username}" class="close" aria-label="Close">×</a></div>`
     : ""}`,
-    { script: scripted, bodyClass: "profile-view", barExtra: line },
+    // On your own profile the name menu already holds your account links, so the bar shows one menu, not two.
+    { script: scripted, bodyClass: "profile-view", barExtra: line, youInBar: mine },
   );
 }
 
 /** Comments live on their own page: the profile frame can't hold a form. */
-export function commentsPage(user: SessionUser, owner: { username: string; display_name: string }, panel: Html): Html {
+export function commentsPage(user: SessionUser, owner: { username: string; display_name: string }, panel: Html, extra: Html = html``): Html {
   return page(
     `${owner.display_name}'s comments`,
     user,
     html`<p><a href="/u/${owner.username}">&larr; Back to ${owner.display_name}'s profile</a></p>
-${panel}`,
+${panel}${extra}`,
   );
 }
 

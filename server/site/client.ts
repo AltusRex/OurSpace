@@ -600,6 +600,7 @@ input[type=file],select{font:inherit;color:var(--ink)}
 .bar .ok{color:#9be3a8}
 .bar-profile .button,.bar-profile button{white-space:nowrap}
 .menu-panel>a.phone-only{display:none}
+.menu-panel .menu-rule{border:0;border-top:1px solid var(--line);margin:4px 0}
 body.profile-view .site-foot{display:none}
 .menu-toggle .count{margin-left:4px}
 @media (max-width:600px){

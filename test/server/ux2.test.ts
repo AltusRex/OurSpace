@@ -88,10 +88,16 @@ describe("settings", () => {
 
   it("marks the toggles to save on change, and they still work as plain forms", async () => {
     const page = await text(writer, "/settings");
-    for (const action of ["/settings/privacy", "/settings/comments", "/settings/steal", "/settings/autoplay", "/settings/accessibility"])
+    for (const action of ["/settings/privacy", "/settings/steal", "/settings/autoplay", "/settings/accessibility"])
       expect(page).toMatch(new RegExp(`<form (class="autosave" method="post" action="${action}"|method="post" action="${action}" class="autosave")>`));
     const res = await call(env, "POST", "/settings/comments", { cookie: writer, form: { approve: "on" } });
-    expect(res.headers.get("Location")).toBe("/settings?saved=comments#comments");
+    // Comment approval lives on your own Comments page now, next to the comments you approve.
+    expect(res.headers.get("Location")).toBe("/u/writer/comments?saved=1");
+    const comments = await text(writer, "/u/writer/comments?saved=1");
+    expect(comments).toMatch(/<form class="autosave" method="post" action="\/settings\/comments">/);
+    expect(comments).toContain("Saved.");
+    expect(page).toContain('href="/u/writer/comments#comments"');
+    expect(await text(pal, "/u/writer/comments")).not.toContain('action="/settings/comments"');
   });
 });
 

@@ -131,6 +131,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   const sourcePath = /^\/u\/([A-Za-z0-9_]{3,20})\/source$/.exec(path);
   const libraryApi = /^\/api\/library\/(\d{1,12})(\/use|\/delete)?$/.exec(path);
   const libraryDelete = /^\/library\/(\d{1,12})\/delete$/.exec(path);
+  const myBoxDelete = /^\/library\/mine\/(\d{1,12})\/delete$/.exec(path);
   const blogPath = /^\/blog\/(\d{1,12})(\/edit|\/delete|\/comments|\/comments\/delete)?$/.exec(path);
 
   if (method === "GET") {
@@ -205,6 +206,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/blog") return requireUser(ctx, (u) => blog.createPost(ctx, u));
     if (path === "/api/library") return ctx.user ? library.publishApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (libraryApi && libraryApi[2]) return ctx.user ? (libraryApi[2] === "/use" ? library.useApi : library.removeApi)(ctx, ctx.user, Number(libraryApi[1])) : json({ error: "Sign in first." }, 401);
+    if (myBoxDelete) return requireUser(ctx, (u) => savedBoxes.removePost(ctx, u, myBoxDelete[1]));
     if (libraryDelete) return requireUser(ctx, (u) => library.deletePost(ctx, u, Number(libraryDelete[1])));
     if (blogPath && blogPath[2]) {
       const id = Number(blogPath[1]);
@@ -687,11 +689,13 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   frameOrigins = allowedFrameOrigins(frameOrigins, settings.embedsOff);
   const scripted = hasScript && settings.scriptingEnabled;
   const rel = await friends.relation(ctx.db, u.id, owner.id);
-  const bar = blocked === "i-blocked" ? safety.blockButton(blocked, owner) : html`${friends.friendButton(rel, owner)} ${rel === "self" ? "" : safety.blockButton(blocked, owner)}`;
+  // The friend button stays in view; Block moves into the profile's menu in the bar.
+  const bar = blocked === "i-blocked" ? html`` : friends.friendButton(rel, owner);
+  const blockHtml = rel === "self" ? html`` : safety.blockButton(blocked, owner);
   // Friends (and the owner) see a birthday note in the bar on the day itself.
   const bday = rel === "self" || rel === "friends" ? await birthdays.loadBirthday(ctx.db, owner.id) : null;
   const birthdayToday = !!bday && birthdays.daysUntil(bday, ctx.now) === 0;
-  return page(views.profilePage(u, { ...owner, picture, birthdayToday }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted, stealable, allowsSteal || owner.id === u.id));
+  return page(views.profilePage(u, { ...owner, picture, birthdayToday }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted, stealable, allowsSteal || owner.id === u.id, blockHtml, blocked === "i-blocked"));
 }
 
 async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError?: { error: string; draft: string }): Promise<Response> {

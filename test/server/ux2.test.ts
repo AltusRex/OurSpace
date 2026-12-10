@@ -74,16 +74,16 @@ describe("menu", () => {
 });
 
 describe("settings", () => {
-  it("comes in five sections, in order, with a menu", async () => {
+  it("comes in four sections, in order, with a menu", async () => {
     const page = await text(writer, "/settings");
-    const ids = ["profile-section", "privacy-safety", "display", "sign-in", "your-data"];
+    const ids = ["privacy-safety", "display", "sign-in", "your-data"];
     for (const id of ids) expect(page).toContain(`href="#${id}"`);
     const at = ids.map((id) => page.indexOf(`<div class="settings-section" id="${id}">`));
     expect(at.every((n) => n > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     // Privacy comes before the password form; delete is in Your data.
     expect(page.indexOf('action="/settings/privacy"')).toBeLessThan(page.indexOf('action="/settings/password"'));
-    expect(page.indexOf('action="/settings/delete"')).toBeGreaterThan(at[4]);
+    expect(page.indexOf('action="/settings/delete"')).toBeGreaterThan(at[3]);
   });
 
   it("marks the toggles to save on change, and they still work as plain forms", async () => {

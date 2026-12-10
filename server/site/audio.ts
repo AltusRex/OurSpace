@@ -25,8 +25,8 @@ export async function ownTracks(db: D1Database, userId: number): Promise<Track[]
 export async function audioPage(ctx: Ctx, u: SessionUser, error?: string, status = 200): Promise<Response> {
   const [result, settings] = await Promise.all([ctx.db.prepare("SELECT id, title, object_key, bytes, ready FROM audio_tracks WHERE user_id = ? ORDER BY id DESC").bind(u.id).all<Track>(), loadSettings(ctx.db)]);
   const tracks = result.results, limits = settings.audio;
-  return page(layout("My audio", u, html`<section class="panel narrow"><h1>My audio</h1><div class="body">
-    <p><a href="/settings/profile">Profile management</a> · <a href="/edit">Design editor</a></p>
+  return page(layout("Music", u, html`<section class="panel narrow"><h1>Music</h1><div class="body">
+    <p>Songs you upload here can go in a Music player box: <a href="/edit">Design my profile</a> · <a href="/settings/profile">Profile details</a></p>
     ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
     ${ctx.url.searchParams.has("saved") && !error ? html`<p class="ok" role="status">Your audio library is updated.</p>` : ""}
     <p>Upload MP3 tracks you made or have permission to share. Pick them in a Music player box. Up to ${limits.maxTracks} tracks, ${limits.maxMiB} MiB each; common ID3 tags are removed. Audio links can be shared by anyone who has the address.</p>

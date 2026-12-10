@@ -1,3 +1,4 @@
+import * as savedBoxes from "./boxes.js";
 /**
  * The shared block library: members publish a box they made (with its style, the boxes inside it
  * and its script) so anyone can add a copy to their own profile from the editor or /library.
@@ -193,6 +194,7 @@ export async function libraryPage(ctx: Ctx, me: SessionUser): Promise<Response> 
   const q = readQuery(ctx);
   const sort = readSort(ctx);
   const rows = await search(ctx, q, sort);
+  const mine = await savedBoxes.names(ctx, me);
   return page(
     layout(
       "Box library",
@@ -207,6 +209,11 @@ export async function libraryPage(ctx: Ctx, me: SessionUser): Promise<Response> 
 </form>
 ${rows.length ? blockList(me, rows) : html`<p class="muted">${q ? "No boxes match that search." : "Nobody has shared a box yet. Be the first!"}</p>`}
 <p class="hint">Boxes with a script run on your profile once scripting is unlocked for you. Everything in a box is checked again when you save your profile, just like boxes you make yourself.</p>
+</div></section>
+<section class="panel" id="my-boxes"><h1>My boxes</h1><div class="body">
+${mine.length
+  ? html`<p>Boxes you kept with <b>Save to My boxes</b> in the editor. Add them from the editor's Toolbox, under My boxes.</p><ul class="steal-list">${mine.map((b) => html`<li><b>${b.name}</b> <form method="post" action="/library/mine/${b.id}/delete" class="inline"><button type="submit" class="small secondary" data-confirm-text="Remove ${b.name} from My boxes?">Remove</button></form></li>`)}</ul>`
+  : html`<p class="muted">Nothing saved yet. In the <a href="/edit">editor</a>, select a box you like and use <b>Save to My boxes</b> to keep it for later.</p>`}
 </div></section>`,
     ),
   );

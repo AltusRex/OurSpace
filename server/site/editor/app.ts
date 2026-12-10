@@ -600,3 +600,14 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
     }
   }
 })();
+
+// The site bar's Create and You menus are <details>: close them on a click elsewhere or Esc.
+{
+  const menus = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>(".site-bar details.nav-menu"));
+  document.addEventListener("click", (e) => {
+    for (const d of menus()) if (d.open && !d.contains(e.target as Node)) d.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") for (const d of menus()) d.open = false;
+  });
+}

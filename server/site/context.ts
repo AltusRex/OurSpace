@@ -29,20 +29,30 @@ export function asset(body: string, type: string): Response {
 
 export const notFound = (ctx: Ctx, message = "There's nothing at this address.") => page(views.messagePage(ctx.user, "Not found", message), 404);
 
+/** Where to send a signed-out visitor: the sign-in page, remembering the page they opened. */
+export function toLogin(ctx: Ctx): Response {
+  const back = ctx.req.method === "GET" ? ctx.url.pathname : "";
+  return redirect(back && back !== "/" && SAME_SITE_PATH.test(back) ? `/login?next=${encodeURIComponent(back)}` : "/login");
+}
+
+/** Same-site paths only, so a crafted link can't send people elsewhere after signing in. */
+export const SAME_SITE_PATH = /^\/(?!\/)[A-Za-z0-9/_-]*$/;
+export const safeNext = (value: string | null | undefined): string => (value && SAME_SITE_PATH.test(value) ? value : "/");
+
 export async function requireUser(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
-  if (!ctx.user) return redirect("/login");
+  if (!ctx.user) return toLogin(ctx);
   return fn(ctx.user);
 }
 
 export async function requireAdmin(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
-  if (!ctx.user) return redirect("/login");
+  if (!ctx.user) return toLogin(ctx);
   if (!ctx.user.is_admin) return notFound(ctx);
   return fn(ctx.user);
 }
 
 /** Admins and members an admin made inviters. */
 export async function requireInviter(ctx: Ctx, fn: (u: SessionUser) => Response | Promise<Response>): Promise<Response> {
-  if (!ctx.user) return redirect("/login");
+  if (!ctx.user) return toLogin(ctx);
   if (!ctx.user.is_admin && !ctx.user.can_invite) return notFound(ctx);
   return fn(ctx.user);
 }

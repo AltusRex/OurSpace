@@ -193,6 +193,44 @@ export const CLIENT_JS = `"use strict";
     }
   });
 })();
+// Times are sent in UTC (readable without script); show them in the reader's own time zone.
+(() => {
+  const fmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const rel = typeof Intl.RelativeTimeFormat === "function" ? new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }) : null;
+  const now = Date.now();
+  for (const t of document.querySelectorAll("time[data-local]")) {
+    const d = new Date(t.getAttribute("datetime"));
+    if (isNaN(d.getTime())) continue;
+    const mins = Math.round((now - d.getTime()) / 60000);
+    t.title = fmt.format(d);
+    if (rel && mins >= 0 && mins < 60) t.textContent = mins < 1 ? "just now" : rel.format(-mins, "minute");
+    else if (rel && mins >= 60 && mins < 24 * 60) t.textContent = rel.format(-Math.round(mins / 60), "hour");
+    else t.textContent = fmt.format(d);
+  }
+})();
+
+// Copy and Share buttons: <button data-copy="id-of-element-holding-the-text">, data-share likewise.
+// Share opens the phone's share sheet; it stays hidden where the browser has none.
+(() => {
+  const textOf = (id) => { const el = document.getElementById(id); return el ? (el.dataset.value || el.textContent || "").trim() : ""; };
+  for (const b of document.querySelectorAll("button[data-copy]")) {
+    b.hidden = false;
+    b.addEventListener("click", async () => {
+      const label = b.textContent;
+      try { await navigator.clipboard.writeText(textOf(b.dataset.copy)); b.textContent = "Copied!"; }
+      catch { b.textContent = "Couldn't copy: select it instead"; }
+      setTimeout(() => { b.textContent = label; }, 2000);
+    });
+  }
+  for (const b of document.querySelectorAll("button[data-share]")) {
+    if (typeof navigator.share !== "function") continue;
+    b.hidden = false;
+    b.addEventListener("click", () => { navigator.share({ title: b.dataset.title || "OurSpace", text: b.dataset.text || undefined, url: textOf(b.dataset.share) }).catch(() => {}); });
+  }
+  for (const b of document.querySelectorAll("button[data-confirm-text]")) {
+    b.addEventListener("click", (e) => { if (!confirm(b.dataset.confirmText)) e.preventDefault(); });
+  }
+})();
 `;
 
 export const SITE_CSS = `
@@ -390,4 +428,12 @@ figure.photo figcaption{margin-top:6px;font-style:italic}
 .trace-result{margin-top:10px;padding-top:6px;border-top:1px solid var(--line)}
 .trace-copies{margin:4px 0;padding-left:20px;font-size:13px}
 input[type=file],select{font:inherit;color:var(--ink)}
+.small-link{font-size:12px;margin-left:8px;font-weight:normal}
+.new-message{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
+.new-message label{margin:0}
+.new-message select{width:auto;max-width:100%}
+.link-actions{display:flex;flex-wrap:wrap;gap:8px}
+.auth-phone .button{margin-top:6px}
+.new-message button{margin-top:0}
+time[data-local]{white-space:nowrap}
 `.trim();

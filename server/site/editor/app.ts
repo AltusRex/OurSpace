@@ -601,13 +601,28 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   }
 })();
 
+// On phones the site bar folds behind its Menu button, as on the rest of the site.
+{
+  const bar = document.querySelector<HTMLElement>("nav.site-bar");
+  const toggle = bar?.querySelector<HTMLButtonElement>(".menu-toggle");
+  if (bar && toggle) {
+    bar.classList.add("collapsible");
+    toggle.hidden = false;
+    toggle.addEventListener("click", () => {
+      const open = bar.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", String(open));
+      for (const d of bar.querySelectorAll<HTMLDetailsElement>(".nav-links details.nav-menu")) d.open = open;
+    });
+  }
+}
+
 // The site bar's Create and You menus are <details>: close them on a click elsewhere or Esc.
 {
   const menus = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>(".site-bar details.nav-menu"));
   document.addEventListener("click", (e) => {
-    for (const d of menus()) if (d.open && !d.contains(e.target as Node)) d.open = false;
+    for (const d of menus()) if (d.open && !d.closest(".open") && !d.contains(e.target as Node)) d.open = false;
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") for (const d of menus()) d.open = false;
+    if (e.key === "Escape") for (const d of menus()) if (!d.closest(".open")) d.open = false;
   });
 }

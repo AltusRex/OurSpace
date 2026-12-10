@@ -403,9 +403,9 @@ export function profilePage(
 <a href="/u/${owner.username}/blog">Blog</a>
 <a href="/u/${owner.username}/comments">Comments</a>
 ${source ? html`<a href="/u/${owner.username}/source" title="${stealable ? "See how this page is made, and steal boxes for your own" : "See what visitors see in View source"}">View source</a>` : ""}
-${mine ? html`<a href="/settings/profile">Profile details</a>` : html`<a class="phone-only" href="/messages/${owner.username}">Send Message</a>${block}`}
+${mine ? html`<a class="phone-only" href="/edit">Design my profile</a><a href="/settings/profile">Profile details</a>` : html`<a class="phone-only" href="/messages/${owner.username}">Send Message</a>${block}`}
 </div></details>${owner.birthdayToday ? html`<span class="birthday-today" title="Birthday today!">🎂</span>` : ""}
-${mine ? html`<a class="button small" href="/edit">Design my profile</a>` : iBlocked ? block : html`${friend}<a class="button small msg-button" href="/messages/${owner.username}">Send Message</a>`}</div>`;
+${mine ? html`<a class="button small bar-action" href="/edit">Design my profile</a>` : iBlocked ? block : html`${friend}<a class="button small bar-action" href="/messages/${owner.username}">Send Message</a>`}</div>`;
   return page(
     owner.display_name,
     user,

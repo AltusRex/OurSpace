@@ -70,10 +70,10 @@ describe("profile line", () => {
     expect(line).toContain("<h1>Writer</h1>");
     for (const href of ["/friends/of/writer", "/u/writer/photos", "/u/writer/blog", "/u/writer/comments"]) expect(line).toContain(`href="${href}"`);
     expect(line).toContain('action="/u/writer/block"');
-    expect(line).toContain('class="button small msg-button" href="/messages/writer">Send Message</a>');
+    expect(line).toContain('class="button small bar-action" href="/messages/writer">Send Message</a>');
     expect(theirs).not.toContain('class="profile-bar"');
     const mine = await text(pal, "/u/pal");
-    expect(mine).toContain('class="button small" href="/edit">Design my profile</a>');
+    expect(mine).toContain('class="button small bar-action" href="/edit">Design my profile</a>');
     expect(mine).toContain('href="/settings/profile">Profile details</a>');
     expect(mine).not.toContain('action="/u/pal/block"');
   });

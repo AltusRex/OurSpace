@@ -79,6 +79,18 @@ body.editor-page{margin:0}
 .site-bar .menu-fine{display:block;padding:6px 14px;font-size:12px;color:#9ab;line-height:1.4}
 .site-bar .menu-fine a{color:#9ab;font-size:12px;line-height:1.4}
 .site-bar .dot{display:inline-block;width:8px;height:8px;margin-left:5px;border-radius:50%;background:#ff6600;vertical-align:middle}
+.site-bar .menu-toggle{display:none}
+@media (max-width:600px){
+  .site-bar.collapsible .nav-links{display:none}
+  .site-bar.collapsible .menu-toggle{display:inline-block}
+  .site-bar.collapsible.open .nav-links{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:0 0 10px}
+  .site-bar.collapsible.open .nav-menu{width:100%}
+  .site-bar.collapsible.open .nav-menu>summary{pointer-events:none;margin-top:6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;opacity:.75}
+  .site-bar.collapsible.open .nav-menu>summary::after{content:none}
+  .site-bar.collapsible.open .menu-panel{position:static;min-width:0;padding:0;background:none;border:0;box-shadow:none}
+  .site-bar.collapsible.open .menu-panel>a,.site-bar.collapsible.open .menu-panel>form>button{padding:4px 0;color:#fff}
+  .site-bar.collapsible.open .menu-fine{padding-left:0}
+}
 .site-bar .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#ff6600;color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:bold}
 .save-state{font-size:13px;color:#dbe6ff}
 .save-state.unsaved{color:#ffcc66;font-weight:bold}

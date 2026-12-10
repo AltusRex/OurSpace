@@ -601,8 +601,8 @@ body.profile-view .site-foot{display:none}
   .bar-inner.collapsible.open .nav-links .menu-panel>a,.bar-inner.collapsible.open .nav-links .menu-panel>form>button{padding:4px 0;color:#fff}
   .bar-inner.collapsible.open .nav-links .menu-panel>form{border-color:rgba(255,255,255,.25)}
   .bar-inner.collapsible.open .nav-links .menu-fine,.bar-inner.collapsible.open .nav-links .menu-fine a{padding-left:0;color:#cfd6e4}
-  .bar-profile{flex:1}
-  .bar-profile .msg-button{display:none}
+  .bar-profile{flex:1;min-width:0}
+  .bar-profile .bar-action{display:none}
   .menu-panel>a.phone-only{display:block}
   .bar-profile h1{font-size:15px;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle}
   .bar-inner.collapsible .menu-toggle{display:inline-block;margin-left:auto}

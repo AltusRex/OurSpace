@@ -146,6 +146,8 @@ export const STEAL_CSS = `.sc-root .sc-box>.sc-steal{position:absolute;top:0;rig
 .sc-root .sc-box>.sc-steal:hover,.sc-root .sc-box>.sc-steal:focus-visible{opacity:1;background:rgba(18,18,24,.92)!important}
 .sc-root .sc-box>.sc-steal:focus-visible{outline:2px solid #fff;outline-offset:-2px}
 .sc-classic .sc-box:has(>.sc-steal),.sc-grid>.sc-box:has(>.sc-steal){position:relative}
+.sc-free>.sc-box:has(>.sc-steal){container-type:inline-size}
+@container (max-width:119px){.sc-root .sc-box>.sc-steal{display:none!important}}
 @media (max-width:640px){.sc-free>.sc-box:has(>.sc-steal){position:relative!important}}
 @media (hover:none){.sc-root .sc-box>.sc-steal{opacity:.8}}`;
 

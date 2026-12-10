@@ -5,7 +5,7 @@ import type { ContainerInstance, Layout, ProfileData } from "../src/model.js";
 import { SCRIPT_STARTERS } from "../src/script/starters.js";
 import { parseSpaceTags } from "../src/script/spaces.js";
 import { fakeHooks, MEDIA } from "./helpers.js";
-import { copyHostsNothing, isCustomBox, memberScript, stealableBoxes, stealCopy, stockHtml } from "../src/steal.js";
+import { copyHostsNothing, isCustomBox, MIN_TAG_WIDTH, taglessBox, memberScript, stealableBoxes, stealCopy, stockHtml } from "../src/steal.js";
 import { STOCK_HTML } from "../playground/stock.js";
 import { PRESETS } from "../playground/presets.js";
 
@@ -90,6 +90,16 @@ describe("stock boxes and the owner's own work", () => {
   });
 });
 
+describe("boxes too small for the tag", () => {
+  it("only counts narrow free-placement boxes", () => {
+    const snow: ContainerInstance = { id: "snow", type: "box", script: "x()", placement: { x: 0, y: 0, w: 24, h: 24 } as any };
+    expect(taglessBox({ canvas: { mode: "free" } as any }, snow)).toBe(true);
+    expect(taglessBox({ canvas: { mode: "free" } as any }, { ...snow, placement: { x: 0, y: 0, w: MIN_TAG_WIDTH, h: 24 } as any })).toBe(false);
+    expect(taglessBox({ canvas: { mode: "classic" } as any }, snow)).toBe(false);
+    expect(taglessBox({}, snow)).toBe(false);
+  });
+});
+
 describe("Join this! (host boxes)", () => {
   const host = SCRIPT_STARTERS["star-board-host"];
   const hostGroup = (): ContainerInstance => ({
@@ -152,6 +162,8 @@ describe("Steal this! links in the profile", () => {
     // The title is escaped like everything else.
     expect(doc).toContain("title=\"Steal this! Copy “About &quot;Writer&quot; &lt;b&gt;” to your editor\"");
     expect(doc).toContain(".sc-root .sc-box>.sc-steal{");
+    // A backstop for free boxes that render too narrow for the tag.
+    expect(doc).toContain("@container (max-width:119px){.sc-root .sc-box>.sc-steal{display:none!important}}");
   });
 
   it("shows no links to the owner, in the editor, or for an address that isn't a steal page", async () => {

@@ -14,7 +14,7 @@
 import type { ContainerInstance, Layout } from "../../src/model.js";
 import { containerType, EXTRA_HTML_KEY } from "../../src/containers.js";
 import { layoutHasScript } from "../../src/index.js";
-import { hostedSpaces, PERSONAL_BOX_TYPES, stealableBoxes, stealCopy, type StolenBox } from "../../src/steal.js";
+import { hostedSpaces, MIN_TAG_WIDTH, PERSONAL_BOX_TYPES, stealableBoxes, stealCopy, taglessBox, type StolenBox } from "../../src/steal.js";
 import { snapshotBoxStyles } from "../../playground/css-bridge.js";
 import { STOCK_HTML } from "../../playground/stock.js";
 import { html, type Html } from "../shared/html.js";
@@ -125,7 +125,10 @@ export async function sourcePage(ctx: Ctx, me: SessionUser, name: string): Promi
   const css = typeof layout.css === "string" ? layout.css.trim() : "";
   const mode = layout.canvas && typeof layout.canvas === "object" && typeof (layout.canvas as { mode?: unknown }).mode === "string" ? String((layout.canvas as { mode: string }).mode) : "classic";
 
-  const boxItems = shown.map((b) => {
+  // Page extras: boxes too small to carry the tag on the page (snowflakes, stickers), stolen from here.
+  const extras = shown.filter((b) => stealable.has(b.id) && taglessBox(layout, b));
+  const extraIds = new Set(extras.map((b) => b.id));
+  const item = (b: ContainerInstance) => {
     const join = stealable.has(b.id) && hostedSpaces(b).length > 0;
     const button = stealable.has(b.id) && !mine ? html` <a class="button small${join ? " join" : ""}" href="/u/${owner.username}/steal/${b.id}">${verb(join)}</a>` : "";
     const custom = stealable.has(b.id) || (!PERSONAL_BOX_TYPES.has(b.type) && b.noSteal === true);
@@ -134,7 +137,9 @@ export async function sourcePage(ctx: Ctx, me: SessionUser, name: string): Promi
     return html`<li><div class="source-box-head"><b>${nameOf(b)}</b> <span class="muted">#${b.id} · ${kind}${b.noSteal === true ? ", kept back from stealing" : ""}</span>${button}</div>${
       b.noSteal === true && !mine ? html`<p class="muted">${owner.display_name} keeps this one to themselves.</p>` : body.length ? html`<details><summary>Show its source</summary>${body}</details>` : ""
     }</li>`;
-  });
+  };
+  const boxItems = shown.filter((b) => !extraIds.has(b.id)).map(item);
+  const extraItems = extras.map(item);
 
   return page(
     views.page(
@@ -149,6 +154,9 @@ ${theme.length ? html`<details><summary>Theme (${theme.length})</summary><table 
 ${script ? code(script) : html`<p class="muted">No profile-wide script.</p>`}
 <h2>CSS</h2>
 ${css ? code(css) : html`<p class="muted">No hand-written CSS.</p>`}
+${extraItems.length ? html`<h2>Page extras</h2>
+<p class="muted">Small things on the page (under ${MIN_TAG_WIDTH}px wide, like falling snowflakes or stickers) have no tag of their own. ${mine ? "Visitors steal them from here." : "Steal them from here."}</p>
+<ul class="steal-list source-boxes">${extraItems}</ul>` : ""}
 <h2>Boxes</h2>
 ${boxItems.length ? html`<ul class="steal-list source-boxes">${boxItems}</ul>` : html`<p class="muted">No boxes yet.</p>`}
 <p class="hint">Copy anything you like by selecting it. Hidden boxes, About me words and the photos and songs ${mine ? "you" : owner.display_name} uploaded aren't shown or copied.${mine ? html` To hide this page from visitors, switch off <a href="/settings#steal">Steal this!</a> in Settings.` : ""}</p>

@@ -186,6 +186,24 @@ describe("Steal this!", () => {
     expect(await text(stranger, "/u/writer/source")).toContain("This profile is set to private.");
   });
 
+  it("small things like snowflakes get no tag on the page, and are stolen from Page extras", async () => {
+    await saveLayout(env, writer, {
+      version: 1,
+      canvas: { mode: "free" },
+      containers: [
+        { id: "snow", type: "box", props: { html: "<p>❄</p>" }, script: "self:spin(360, 1)", placement: { x: 10, y: 10, w: 24, h: 24 } as any },
+        { id: "card", type: "box", title: "Card", props: { html: "<p>my card</p>" }, placement: { x: 100, y: 10, w: 300, h: 200 } as any },
+      ],
+    });
+    const doc = await (await fetchContent(env, await frameSrc("writer", pal))).text();
+    expect([...doc.matchAll(/class="sc-steal[^"]*" href="[^"]+\/steal\/([a-z0-9-]+)"/g)].map((m) => m[1])).toEqual(["card"]);
+    const page = await text(pal, "/u/writer/source");
+    const extras = page.slice(page.indexOf("<h2>Page extras</h2>"), page.indexOf("<h2>Boxes</h2>"));
+    expect(extras).toContain('href="/u/writer/steal/snow">Steal this!');
+    expect(extras).not.toContain("/steal/card");
+    expect((await post(pal, "/u/writer/steal/snow")).status).toBe(200);
+  });
+
   it("your own profile just points you at your editor", async () => {
     expect(await text(writer, "/u/writer/steal/fancy")).toContain("yours already");
     expect((await post(writer, "/u/writer/steal/fancy")).status).toBe(200);

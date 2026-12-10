@@ -91,6 +91,16 @@ body.editor-page{margin:0}
   .site-bar.collapsible.open .menu-panel>a,.site-bar.collapsible.open .menu-panel>form>button{padding:4px 0;color:#fff}
   .site-bar.collapsible.open .menu-fine{padding-left:0}
 }
+@media (max-width:600px){
+  header.band{padding-block:6px 8px;padding-top:calc(env(safe-area-inset-top,0px) + 6px)}
+  .head{align-items:center;gap:6px}
+  .head h1{font-size:16px;margin:0}
+  .head p{display:none}
+  .controls{gap:6px}
+  .controls #live{display:none}
+  .controls button,.layout-tools summary{min-height:32px;padding:4px 8px;font-size:13px}
+  .save-state{font-size:12px}
+}
 .site-bar .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#ff6600;color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:bold}
 .save-state{font-size:13px;color:#dbe6ff}
 .save-state.unsaved{color:#ffcc66;font-weight:bold}

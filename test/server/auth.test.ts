@@ -3,7 +3,7 @@ import { CLIENT_JS } from "../../server/site/client.js";
 import { cleanDisplayName } from "../../server/site/index.js";
 import { deriveClientKey, CLIENT_ITERATIONS } from "../../server/shared/passwords.js";
 import { base32Decode, base32Encode, totpAt, verifyTotp } from "../../server/shared/totp.js";
-import { BOOT, call, codeFor, cookieFrom, inviteLink, join, key, login, makeEnv, secretFrom, SITE, type Env } from "./harness.js";
+import { BOOT, call, codeFor, cookieFrom, follow, inviteLink, join, key, login, makeEnv, secretFrom, SITE, type Env } from "./harness.js";
 
 let env: Env;
 beforeEach(() => {
@@ -219,6 +219,9 @@ describe("recovery with the authenticator app", () => {
     const code = await codeFor(secret);
     const res = await recover(code);
     expect(res.status).toBe(303);
+    // Lands on Home with a note saying what just happened.
+    expect(res.headers.get("Location")).toBe("/?reset=1");
+    expect(await (await follow(env, res)).text()).toContain("Password changed. You&#39;re signed out everywhere else.");
     expect((await call(env, "GET", "/settings", { cookie: first })).status).toBe(303);
     expect((await login(env, "writer", "correct horse battery")).status).toBe(401);
     expect((await login(env, "writer", "brand new password")).status).toBe(303);

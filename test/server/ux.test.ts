@@ -1,6 +1,6 @@
 /** UX audit batch 1: smaller paths through the site that used to be hidden or awkward. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { BOOT, call, inviteLink, join, makeEnv, type Env } from "./harness.js";
+import { BOOT, call, follow, inviteLink, join, makeEnv, type Env } from "./harness.js";
 
 let env: Env;
 let writer: string;
@@ -32,10 +32,14 @@ describe("joining", () => {
 
 describe("invites", () => {
   it("offers Copy and Share buttons for a new link", async () => {
-    const page = await (await call(env, "POST", "/invites", { cookie: writer, form: { note: "joey", days: "7" } })).text();
+    const res = await call(env, "POST", "/invites", { cookie: writer, form: { note: "joey", days: "7" } });
+    expect(res.status).toBe(303);
+    const page = await (await follow(env, res, writer)).text();
     expect(page).toMatch(/<code id="new-invite-link">https:\/\/site\.test\/join\/[A-Za-z0-9_-]+<\/code>/);
     expect(page).toContain('data-copy="new-invite-link"');
     expect(page).toContain('data-share="new-invite-link"');
+    // The link shows once: a refresh (no new post) neither repeats it nor makes another.
+    expect(await (await call(env, "GET", "/invites", { cookie: writer })).text()).not.toContain('id="new-invite-link"');
   });
 });
 

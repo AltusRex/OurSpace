@@ -200,7 +200,7 @@ export async function libraryPage(ctx: Ctx, me: SessionUser): Promise<Response> 
       "Box library",
       me,
       html`<section class="panel"><h1>Box library</h1><div class="body">
-<p>Boxes other members made for everyone to use: games, toys, fancy headers and more. Add one, then make it yours in the editor. To share your own, select a box in the <a href="/edit">editor</a> and use <b>Share in the box library</b>.</p>
+<p>Games, toys and fancy boxes other members made. Add one, then make it yours in the <a href="/edit">editor</a>. Made something cool? Share it from the editor.</p>
 <form method="get" action="/library" class="library-search">
 <label for="library-q" class="sr-only">Search</label>
 <input type="search" id="library-q" name="q" value="${q}" placeholder="Search boxes" maxlength="60">
@@ -208,11 +208,11 @@ export async function libraryPage(ctx: Ctx, me: SessionUser): Promise<Response> 
 <button type="submit" class="small">Search</button>
 </form>
 ${rows.length ? blockList(me, rows) : html`<p class="muted">${q ? "No boxes match that search." : "Nobody has shared a box yet. Be the first!"}</p>`}
-<p class="hint">Boxes with a script run on your profile once scripting is unlocked for you. Everything in a box is checked again when you save your profile, just like boxes you make yourself.</p>
+<p class="hint">Boxes with scripts start working once scripts are unlocked for you.</p>
 </div></section>
 <section class="panel" id="my-boxes"><h1>My boxes</h1><div class="body">
 ${mine.length
-  ? html`<p>Boxes you kept with <b>Save to My boxes</b> in the editor. Add them from the editor's Toolbox, under My boxes.</p><ul class="steal-list">${mine.map((b) => html`<li><b>${b.name}</b> <form method="post" action="/library/mine/${b.id}/delete" class="inline"><button type="submit" class="small secondary" data-confirm-text="Remove ${b.name} from My boxes?">Remove</button></form></li>`)}</ul>`
+  ? html`<p>Boxes you saved in the editor. Add them from the editor's Toolbox.</p><ul class="steal-list">${mine.map((b) => html`<li><b>${b.name}</b> <form method="post" action="/library/mine/${b.id}/delete" class="inline"><button type="submit" class="small secondary" data-confirm-text="Remove ${b.name} from My boxes?">Remove</button></form></li>`)}</ul>`
   : html`<p class="muted">Nothing saved yet. In the <a href="/edit">editor</a>, select a box you like and use <b>Save to My boxes</b> to keep it for later.</p>`}
 </div></section>`,
     ),

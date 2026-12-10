@@ -95,8 +95,20 @@ export async function login(env: Env, username: string, password: string, ip?: s
   return call(env, "POST", "/login", { form: { username, key: await key(username, password) }, ip });
 }
 
+/**
+ * Follows a form post's redirect the way a browser would, sending the session cookie plus any
+ * cookie the post set. Returns the page that the redirect lands on (or the post's own response).
+ */
+export async function follow(env: Env, res: Response, cookie?: string): Promise<Response> {
+  if (res.status !== 303) return res;
+  const extra = cookieFrom(res);
+  const location = res.headers.get("Location") ?? "/";
+  return call(env, "GET", location.replace(/#.*$/, ""), { cookie: [cookie, extra].filter(Boolean).join("; ") });
+}
+
 export async function inviteLink(env: Env, adminCookie: string, note = "friend"): Promise<string> {
-  const html = await (await call(env, "POST", "/admin/invites", { cookie: adminCookie, form: { note, days: "7" } })).text();
+  const res = await call(env, "POST", "/admin/invites", { cookie: adminCookie, form: { note, days: "7" } });
+  const html = await (await follow(env, res, adminCookie)).text();
   const m = /\/join\/([A-Za-z0-9_-]+)<\/code>/.exec(html);
   if (!m) throw new Error("no invite link on page");
   return m[1];

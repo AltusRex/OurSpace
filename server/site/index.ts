@@ -101,6 +101,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     headers.set("Cache-Control", "no-cache");
     return new Response(res.body, { status: res.status, headers });
   }
+  if (method === "GET" && path === "/goodbye") return page(views.messagePage(null, "Account deleted", "Your account and everything in it are gone. Thanks for being part of OurSpace."));
   if (method === "GET" && path === "/licenses") return asset(legal.noticesText, "text/plain; charset=utf-8");
   if (method === "GET" && path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8");
 
@@ -267,7 +268,8 @@ async function homeView(ctx: Ctx): Promise<Response> {
   const boardPanel = html`<section class="panel"><h1>Bulletin board</h1><div class="body">${
     board.length ? bulletins.bulletinList(u, board, ctx.now) : html`<p class="muted">No bulletins from your friends right now.</p>`
   }<p><a href="/bulletins">See all bulletins or post one</a></p></div></section>`;
-  return page(views.homePage(u, html`${social.newForYouPanel(u, counts)}${birthdays.birthdaysPanel(bdays)}${boardPanel}${members}`));
+  const notice = ctx.url.searchParams.get("reset") ? "Password changed. You're signed out everywhere else." : undefined;
+  return page(views.homePage(u, html`${social.newForYouPanel(u, counts)}${birthdays.birthdaysPanel(bdays)}${boardPanel}${members}`, notice));
 }
 
 /* ---------------------------------------------------------------- sign in */
@@ -464,7 +466,7 @@ async function recoverPost(ctx: Ctx): Promise<Response> {
   await clearFailures(ctx.db, userKey);
   await clearFailures(ctx.db, `login:${username}`);
   ctx.track("login");
-  return redirect("/", { "Set-Cookie": session.cookie });
+  return redirect("/?reset=1", { "Set-Cookie": session.cookie });
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -592,7 +594,7 @@ async function deleteAccount(ctx: Ctx, u: SessionUser): Promise<Response> {
   await audio.deleteAllAudio(ctx.db, ctx.env.PHOTOS, u.id);
   await ctx.db.prepare("DELETE FROM users WHERE id = ?").bind(u.id).run();
   ctx.track("account-deleted");
-  return page(views.messagePage(null, "Account deleted", "Your account and everything in it are gone. Thanks for being part of OurSpace."), 200, { "Set-Cookie": clearSessionCookie() });
+  return redirect("/goodbye", { "Set-Cookie": clearSessionCookie() });
 }
 
 async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
@@ -603,6 +605,8 @@ async function signOutEverywhere(ctx: Ctx, u: SessionUser): Promise<Response> {
 /* ---------------------------------------------------------------- admin */
 
 async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
+  const fresh = newLink || error ? { headers: {} } : invites.takeNewInvite(ctx);
+  newLink ??= fresh.link;
   // Hourly counters are only read here, so this is a cheap place to keep the table small.
   await ctx.db.prepare("DELETE FROM hourly_stats WHERE hour < ?").bind(statHour(ctx.now - HOURLY_KEEP_DAYS * 86400)).run();
   const [inviteRows, users, stats, settings, audioUsage, hourly] = await Promise.all([
@@ -630,6 +634,7 @@ async function adminView(ctx: Ctx, u: SessionUser, newLink?: string, error?: str
   return page(
     views.adminPage(u, inviteRows.results, users.results, stats.results, settings.raw, ctx.now, audioUsage, !!ctx.env.PHOTOS, newLink, error, hourly.results),
     status,
+    fresh.headers,
   );
 }
 
@@ -647,7 +652,7 @@ async function createInvite(ctx: Ctx, u: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
   if (!form) return adminView(ctx, u, undefined, "That form didn't come through.", 400);
   const { note, days } = invites.readInviteForm(form, 30);
-  return adminView(ctx, u, await invites.makeInvite(ctx, u, note, days));
+  return invites.redirectWithInvite("/admin#invites", await invites.makeInvite(ctx, u, note, days));
 }
 
 async function revokeInvite(ctx: Ctx, u: SessionUser): Promise<Response> {

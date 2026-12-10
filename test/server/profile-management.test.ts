@@ -58,7 +58,7 @@ describe("audio library", () => {
     await changeLimits({audio_uploads_enabled:"1",audio_max_tracks:"1",audio_max_mib:"1",audio_budget_mib:"1"});
     expect((await upload(mp3())).status).toBe(409);
     expect((await upload(new Uint8Array(1024*1024+1))).status).toBe(413);
-    const page=await (await call(env,"GET","/audio",{cookie})).text(); expect(page).toContain("2/1"); expect(page).toContain("1 MiB each");
+    const page=await (await call(env,"GET","/audio",{cookie})).text(); expect(page).toContain("2/1"); expect(page).toContain("1 MB each");
     await changeLimits({audio_max_tracks:"1",audio_max_mib:"1",audio_budget_mib:"1"});
     expect((await upload(mp3())).status).toBe(503);
     expect((await fetchContent(env,urls[0].url)).status).toBe(200);

@@ -59,7 +59,7 @@ export function blockButton(state: BlockState, them: { username: string; display
     return html`<span class="muted">You blocked ${them.display_name}.</span> <form method="post" action="/u/${them.username}/unblock" class="inline"><button type="submit" class="small secondary">Unblock</button></form>`;
   }
   return html`<details class="inline-menu"><summary>Block</summary><form method="post" action="/u/${them.username}/block" class="inline">
-<p>Blocking ${them.display_name} ends your friendship, removes their comments from your profile, and stops friend requests, comments and messages between you. They aren't told, but they can't open your profile.</p>
+<p>You'll stop being friends, their comments come off your profile, and neither of you can message or comment on the other. They won't be told.</p>
 <button type="submit" class="small secondary">Block ${them.display_name}</button></form></details>`;
 }
 
@@ -117,7 +117,7 @@ export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved:
     "Who can see your profile",
     html`${saved === "privacy" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/privacy">
 <label class="check"><input type="checkbox" name="private"${privacy.privateProfile ? html` checked` : ""}> Private profile: only my friends can see it</label>
-<p class="hint">When this is on, people who aren't your friends see only your name, your profile picture and an Add to Friends button. Your profile, comments, photos, friends list and blog are for your friends. Anyone can still send you a friend request or a message.</p>
+<p class="hint">Everyone else sees just your name, picture and an Add to Friends button. Anyone can still send you a friend request or a message.</p>
 <button type="submit">Save</button>
 </form>`,
     "privacy",
@@ -126,7 +126,7 @@ export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved:
     "Steal this!",
     html`${saved === "steal" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/steal">
 <label class="check"><input type="checkbox" name="allow_steal"${privacy.allowSteal ? html` checked` : ""}> Let visitors steal my boxes</label>
-<p class="hint">Visitors who can see your profile get a <b>Steal this!</b> button on the boxes that are your own work: a box with a Lua script, or HTML you wrote. It copies the box (with its style and script) into their editor. Boxes whose script hosts a shared space get <b>Join this!</b>, which copies the version that joins your space. Stock boxes everyone already has (a Top 8, comments, untouched template boxes), your header, About me and music player, hidden boxes, and the photos and songs you uploaded are never copied. Visitors can also open <b>View source</b> to see your profile script, CSS and your boxes' HTML. Switching this off hides both. To keep one box to yourself, switch it off for that box in the editor.</p>
+<p class="hint">Boxes you made yourself get a <b>Steal this!</b> button, so visitors can copy them to their own profile. Visitors can also use <b>View source</b> to see how your page is built. Your words, photos and songs are never copied. To keep just one box to yourself, turn it off for that box in the editor.</p>
 <button type="submit">Save</button>
 </form>`,
     "steal",
@@ -135,7 +135,7 @@ export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved:
     "Comments on your profile",
     html`${saved === "comments" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/comments">
 <label class="check"><input type="checkbox" name="approve"${privacy.approveComments ? html` checked` : ""}> Approve comments before they show on my profile</label>
-<p class="hint">New comments wait on your comments page until you approve them. Only you and the person who wrote one can see it while it waits.</p>
+<p class="hint">New comments wait on your Comments page until you OK them.</p>
 <button type="submit">Save</button>
 </form>`,
     "comments",
@@ -151,7 +151,7 @@ export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved:
   ),
   deleteAll: box(
   "Delete everything",
-  html`<p>This deletes your account and everything in it, right now: your profile, layout, photos and albums, music tracks, blog, comments you wrote or received, messages, bulletins, friends, saved and shared boxes, scores and feedback. There's no undo and no grace period.</p>
+  html`<p>This deletes your account and everything you've posted, right away. There's no undo.</p>
 <details><summary>Delete my account</summary>
 <form method="post" action="/settings/delete" data-derive data-username="${me.username}">
 <label for="confirm-username">Type your username (<b>${me.username}</b>) to confirm</label>

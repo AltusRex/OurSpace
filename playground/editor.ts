@@ -1179,8 +1179,8 @@ export class Editor {
       parts.push(theme);
       if (!this.free) {
         const how = this.classic
-          ? "Drag boxes to rearrange them, or onto a group to put them inside it. Drag a box's side handle across the middle line to make it full width, and drag the line between the columns to resize them."
-          : "Drag boxes to other cells, or onto a group to put them inside it. Drag a selected box's corner and side handles to resize it.";
+          ? "Drag boxes to move them, or onto a group to put them inside. Drag the line between the columns to resize them."
+          : "Drag boxes to other cells, or onto a group to put them inside. Drag a box's corners to resize it.";
         parts.push(section("Placement", note(how), note("Free placement allows any position and size on desktop."),
           button("Switch to free placement", () => this.convertToFree(), "primary")));
       }
@@ -1199,7 +1199,7 @@ export class Editor {
         cssValueField(label, prop, styles.values[prop], styles.direct.has(prop), styles.editable, v => this.editCss(target, prop, v), { color: dflt }),
       );
     }
-    rows.unshift(note(styles.editable ? "Theme controls write CSS variables into Your CSS. Direct profile, body or html rules synchronize here; other selectors may override them." : "Finish or repair Your CSS before changing visual styles. Your source is preserved."));
+    rows.unshift(note(styles.editable ? "These colors and fonts apply to your whole page." : "Finish or repair Your CSS before changing visual styles. Your source is preserved."));
     if (this.free) {
       rows.push(
         numberField("Canvas width (px)", layout.canvas?.width ?? 960, 320, 2400, (v) =>
@@ -1241,7 +1241,7 @@ export class Editor {
       selectField("When the mouse is over it", fx.hover ?? "", options(HOVER_EFFECTS), (v) => set("hover", v)),
       selectField("When the profile opens", fx.enter ?? "", options(ENTER_EFFECTS), (v) => set("enter", v)),
       selectField("Speed", fx.speed ?? "normal", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]], (v) => set("speed", v)),
-      note("No code needed. Effects hold still while you edit; press Preview to watch them. Visitors who turned on reduced motion in their system settings see the box still."),
+      note("No code needed. Effects hold still while you edit; press Preview to see them move."),
     );
   }
 
@@ -1313,7 +1313,7 @@ export class Editor {
     nameInput.value = id;
     nameInput.maxLength = 32;
     nameInput.spellcheck = false;
-    const nameRow = labelled("Name", nameInput, `Scripts find this box with box("${id}"), CSS with #${id}. Direct CSS rules follow a rename; complex selectors stay in source. Lowercase letters, numbers and dashes.`);
+    const nameRow = labelled("Name", nameInput, `Scripts use box("${id}") and CSS uses #${id}. Lowercase letters, numbers and dashes.`);
     nameInput.addEventListener("change", () => {
       const next = nameInput.value.trim().toLowerCase();
       if (next === id) return;
@@ -1356,7 +1356,7 @@ export class Editor {
       // a template's) unless the owner keeps one to themselves. Stock boxes never get one.
       titleRows.push(
         checkField("Visitors can “Steal this!”", box.noSteal !== true, (v) => edit((b) => (v ? delete b.noSteal : (b.noSteal = true)), "noSteal")),
-        note("A copy goes to their editor, without hidden boxes or your uploaded photos and songs. Settings can switch it off for your whole profile."),
+        note("Visitors can copy this box to their own profile. Your photos and songs aren't copied."),
       );
     }
     // What's in the box comes first, then how it looks, then effects; the rest waits below.
@@ -1372,7 +1372,7 @@ export class Editor {
       out.push(section("Placement",
         selectField("Width", this.columnOfBox(id), [["left", "Left column"], ["right", "Right column"], ["full", "Both columns (full width)"]], (v) =>
           this.store.update((l) => setClassicColumn(l, id, v as ClassicColumn), "inspector", `${id}:column`)),
-        note("Or drag the handle on the box's side across the middle line. Drag a box up or down to move it; full-width boxes can go anywhere on the page."),
+        note("Or drag the handle on the box's side across the middle line."),
       ));
     }
     if (depth === 0 && this.grid) {

@@ -55,7 +55,7 @@ const BLOCKED = new Set(DEFAULT_BLOCKED_DOMAINS);
 MEDIA_PICKER.labels = { ...STICKER_LABELS };
 MEDIA_PICKER.audioLabels = {};
 MEDIA_PICKER.audioLibrary = "/audio";
-MEDIA_PICKER.hint = "Paste a link to a picture or song file (it must end up at an actual file, like .png or .mp3). OurSpace fetches it and serves it itself, so visitors never contact that site.";
+MEDIA_PICKER.hint = "Paste a link straight to a picture or song file (like .png or .mp3).";
 STARTERS["music-player"] = { ...STARTERS["music-player"], props: { track: "", song: "Song title", artist: "Artist" } };
 STARTERS.image = { ...STARTERS.image, props: { src: "media:stars", alt: "" } };
 
@@ -361,8 +361,8 @@ let firstLook = false;
 function openLooks(first = false) {
   firstLook = first;
   $("look-intro").textContent = first
-    ? "Welcome! Pick a look to start from. You can change every part of it, and nothing is published until you press Save profile."
-    : "Start from one of these, then change anything you like. Your current layout is replaced, but Undo brings it back, and nothing is published until you press Save profile.";
+    ? "Welcome! Pick a look to start from. You can change all of it, and nothing goes live until you Save."
+    : "Start from one of these and change anything you like. Undo brings your old one back, and nothing goes live until you Save.";
   $("look-close").textContent = first ? "Start with the Classic look" : "Keep what I have";
   lookDialog.showModal();
 }
@@ -562,7 +562,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
     const have = api.scripting.friends ?? 0;
     const lock = Object.assign(document.createElement("p"), {
       className: "script-lock",
-      textContent: `Scripts unlock once you have ${need} friends (you have ${have}). You can write and try one now, but your profile won't save with it until then.`,
+      textContent: `Scripts unlock at ${need} friends (you have ${have}). You can try one now, but you can't save it yet.`,
     });
     $("pane-script").prepend(lock);
   }

@@ -82,7 +82,7 @@ const panel = (title: string, body: Html, cls = "") =>
 
 const errorLine = (error?: string) => (error ? html`<p class="error" role="alert">${error}</p>` : "");
 
-export function homePage(user: SessionUser | null, extra?: Html): Html {
+export function homePage(user: SessionUser | null, extra?: Html, notice?: string): Html {
   if (!user) {
     return page(
       "Welcome",
@@ -96,8 +96,8 @@ No ads, no algorithms, no hustle.</p>
       ),
     );
   }
-  return page("Home", user, html`${panel(`Hi, ${user.display_name}!`, html`<p>Welcome to the OurSpace testbed.
-<a href="/edit">Decorate your profile</a>, post a <a href="/bulletins">bulletin</a>, find people below, and leave them a comment.</p>`)}${extra ?? ""}`);
+  return page("Home", user, html`${panel(`Hi, ${user.display_name}!`, html`${notice ? html`<p class="ok" role="status">${notice}</p>` : ""}<p>Here's what your friends have been up to.</p>
+<p class="home-links"><a class="button small" href="/u/${user.username}">My profile</a> <a class="button small secondary" href="/edit">Design my profile</a> <a class="button small secondary" href="/bulletins">Post a bulletin</a></p>`)}${extra ?? ""}`);
 }
 
 export function loginPage(opts: { username?: string; error?: string; next?: string } = {}): Html {
@@ -126,13 +126,13 @@ export function loginPage(opts: { username?: string; error?: string; next?: stri
 /** The scan-or-type authenticator block, plus the code field that proves it worked. */
 function authenticatorFields(secretB32: string, account: string): Html {
   const uri = otpauthUri(secretB32, account);
-  return html`<p>An authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password, ...) is your only way back in if you forget your password. There's no email reset.</p>
-<p class="auth-phone"><b>Signing up on your phone?</b> Install an authenticator app first, then tap:<br><a class="button" href="${uri}">Add OurSpace to my authenticator app</a><br><span class="hint">If nothing opens, copy the key below and paste it into the app as a new account.</span></p>
-<p class="auth-desk"><b>On a computer?</b> Scan this with the app on your phone:</p>
+  return html`<p>If you ever forget your password, an authenticator app (like Google Authenticator or Microsoft Authenticator) is how you get back in. There's no email reset.</p>
+<p class="auth-phone">Got the app? Tap this:<br><a class="button" href="${uri}">Add OurSpace to my authenticator app</a><br><span class="hint">Nothing opened? Copy the key below into the app instead.</span></p>
+<p class="auth-desk">Scan this with the app on your phone:</p>
 ${trusted(qrSvg(uri, "QR code for your authenticator app"))}
-<details><summary>Or type this key into the app</summary><code class="secret" id="totp-key" data-value="${secretB32}">${secretB32.replace(/(.{4})/g, "$1 ").trim()}</code> <button type="button" class="small" data-copy="totp-key" hidden>Copy key</button></details>
+<details class="totp-key"><summary>Or type this key into the app</summary><code class="secret" id="totp-key" data-value="${secretB32}">${secretB32.replace(/(.{4})/g, "$1 ").trim()}</code> <button type="button" class="small" data-copy="totp-key" hidden>Copy key</button></details>
 <input type="hidden" name="totp_secret" value="${secretB32}">
-<label for="totp_code">Then type the 6-digit code the app shows for OurSpace</label>
+<label for="totp_code">Now type the 6-digit code the app shows</label>
 <input type="text" id="totp_code" name="totp_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required>`;
 }
 
@@ -147,17 +147,17 @@ export function joinPage(token: string, secretB32: string, values: JoinValues, e
     null,
     panel(
       firstAdmin ? "Create the first (admin) account" : invitedBy ? `${invitedBy} invited you!` : "You're invited!",
-      html`${errorLine(error)}${invitedBy ? html`<p>${invitedBy} invited you to OurSpace. Pick your names and a password, then set up your way back in. They'll be your first friend.</p>` : ""}
+      html`${errorLine(error)}${invitedBy ? html`<p>Pick a name and password and you're in. ${invitedBy} will be your first friend.</p>` : ""}
 <form method="post" action="/join/${token}" data-derive>
-<label for="display_name">Display name <span class="hint">(what people see; change it any time)</span></label>
+<label for="display_name">Display name <span class="hint">(you can change it later)</span></label>
 <input type="text" id="display_name" name="display_name" value="${values.display_name ?? ""}" maxlength="40" required>
-<label for="username">Username <span class="hint">(3 to 20 letters, numbers or _; this is your address and can't change)</span></label>
+<label for="username">Username <span class="hint">(3 to 20 letters, numbers or _; can't change later)</span></label>
 <input type="text" id="username" name="username" value="${values.username ?? ""}" pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
 <label for="pw-new">Password <span class="hint">(${MIN_PASSWORD_LENGTH}+ characters)</span></label>
 <input type="password" id="pw-new" data-key="key" data-min="${MIN_PASSWORD_LENGTH}" autocomplete="new-password" required>
 <label for="pw-confirm">Password again</label>
 <input type="password" id="pw-confirm" data-confirm="pw-new" autocomplete="new-password" required>
-<h2>Recovery</h2>
+<h2>In case you forget your password</h2>
 ${authenticatorFields(secretB32, "member")}
 <p class="fine">By creating an account, you agree to the <a href="/terms" target="_blank">Terms of Service</a> and the <a href="/privacy" target="_blank">Privacy Policy</a>. You must be 13 or older.</p>
 <button type="submit">Create my account</button>
@@ -217,13 +217,13 @@ export function settingsPage(user: SessionUser, newSecretB32: string, msg: Setti
     user,
     html`${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}${errorLine(msg.error)}
 <nav class="settings-menu" aria-label="Settings sections"><a href="#privacy-safety">Privacy and safety</a> <a href="#display">Sound and display</a> <a href="#sign-in">Sign-in and recovery</a> <a href="#your-data">Your data</a></nav>
-<p class="hint settings-hint">Your name, headline, mood, birthday, photos and music are under <b>Create</b> in the top bar: <a href="/settings/profile">Profile details</a> · <a href="/u/${user.username}/photos">Photos</a> · <a href="/audio">Music</a>.</p>
+<p class="hint settings-hint">Looking for your name, mood or photos? They're under <b>Create</b>: <a href="/settings/profile">Profile details</a> · <a href="/u/${user.username}/photos">Photos</a> · <a href="/audio">Music</a>.</p>
 ${section("privacy-safety", "Privacy and safety", html`${parts.privacy}${parts.comments}${parts.blocked}${parts.steal}`)}
 ${section("display", "Sound and display", html`${panel(
   "Autoplay",
   html`<form method="post" action="/settings/autoplay" class="autosave">
 <label class="check"><input type="checkbox" name="allow_autoplay"${user.allow_autoplay ? html` checked` : ""}> Let profiles play music and videos when I visit</label>
-<p class="hint">Only boxes their owner set to play on load start by themselves. Your browser still has the last word on sound: when it says no, the player just waits for you to press play. Firefox and Safari let you allow autoplay for this site in their site settings (the icon left of the address). Chrome and Edge decide for themselves and say yes more often the more you use the site. Phones usually say no.</p>
+<p class="hint">Songs set to play on load will start by themselves. Your browser can still block sound (phones usually do); then just press play.</p>
 <button type="submit">Save</button>
 </form>`,
   "narrow",
@@ -231,7 +231,7 @@ ${section("display", "Sound and display", html`${panel(
   "Accessibility",
   html`<form method="post" action="/settings/accessibility" class="autosave">
 <label class="check"><input type="checkbox" name="straighten_boxes"${user.straighten_boxes ? html` checked` : ""}> Straighten tilted boxes</label>
-<p class="hint">Profiles can turn their boxes at an angle. Tick this to see every box straight, which is easier to read. Phones always show boxes straight.</p>
+<p class="hint">Shows every box straight, even on profiles that tilt them. Easier to read.</p>
 <button type="submit">Save</button>
 </form>`,
   "narrow",
@@ -273,16 +273,16 @@ ${section("your-data", "Your data", html`${parts.spaces}${parts.deleteAll}`)}`,
 }
 
 export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, birthday: Html, error?: string, saved = false, picture?: Html): Html {
-  return page("Profile details", user, html`${picture ? panel("Profile picture", picture, "narrow") : ""}${panel("Profile management", html`
-    <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">Music</a> · <a href="/u/${user.username}/blog">My blog</a></p>
+  return page("Profile details", user, html`${picture ? panel("Profile picture", picture, "narrow") : ""}${panel("Your details", html`
+    
     ${errorLine(error)}${saved && !error ? html`<p class="ok" role="status">Your profile details are saved.</p>` : ""}
-    <p>Your username <b>${user.username}</b> is your permanent sign-in name and profile address. Your display name can be anything within the site rules.</p>
+    <p>Your username <b>${user.username}</b> can't change. Your display name can.</p>
     <form method="post" action="/settings/profile">
       <label for="display-name">Display name</label><input id="display-name" name="display_name" value="${fields.displayName}" maxlength="40" required>
       <label for="headline">Headline <span class="hint">(optional, 160 characters)</span></label><input id="headline" name="headline" value="${fields.headline}" maxlength="160">
       <label for="mood">Mood <span class="hint">(optional, 60 characters)</span></label><input id="mood" name="mood" value="${fields.mood}" maxlength="60">
       ${birthday}
-      <p class="hint">These details are plain text and are visible to members. They update the profile header without changing your design. Leave optional fields blank to clear them.</p>
+      <p class="hint">These show at the top of your profile. Your design stays the same.</p>
       <button type="submit">Save details</button>
     </form><p><a href="/u/${user.username}">View your profile</a></p>`, "narrow")}`, { photos: !!picture });
 }
@@ -444,7 +444,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
   <div class="head">
     <div>
       <h1>Edit your <b>profile</b></h1>
-      <p>Drag boxes anywhere, or write any CSS you like. Nothing changes on your profile until you press Save.</p>
+      <p>Drag things around and make it yours. Nothing goes live until you press Save.</p>
     </div>
     <div class="controls">
 
@@ -484,13 +484,13 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
         </div>
       </div>
       <div id="pane-design" role="region" aria-labelledby="tab-design"><div id="design-panel" class="design-panel"><p class="insp-note">Loading visual editor…</p></div></div>
-        <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden><p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p><div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button><label for="css-breakpoint">Breakpoint</label><select id="css-breakpoint"><option value="640">Phone (640px)</option><option value="900">Tablet (900px)</option><option value="1200">Laptop (1200px)</option></select><button type="button" id="css-responsive">Add responsive rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
+        <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden><p class="panel-note">The Design tab and this CSS stay in sync. A rule like <code>#about { color: purple; }</code> shows up in that box's style controls.</p><div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button><label for="css-breakpoint">Breakpoint</label><select id="css-breakpoint"><option value="640">Phone (640px)</option><option value="900">Tablet (900px)</option><option value="1200">Laptop (1200px)</option></select><button type="button" id="css-responsive">Add responsive rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea></div>
         <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
-          <p class="panel-note">Edit a box’s HTML, including additional HTML on stock boxes. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
+          <p class="panel-note">Edit a box's HTML. Scripts and forms aren't allowed here (use the Script tab for scripts).</p>
           <label for="html-field">HTML field</label><select id="html-field"></select><label for="html-node">Element</label><select id="html-node"><option value="">Whole field</option></select><div class="script-bar" id="html-tools"></div>
           <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
           <p id="html-hint" class="panel-note" role="status"></p>
-          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the safe CSS rules. See Checks for removed or changed content.</p>
+          <p class="panel-note">Headings, lists, tables, images and links all work. Anything removed shows up under Checks.</p>
         </div>
       <div id="pane-script" role="tabpanel" aria-labelledby="tab-script" hidden>
         <div class="script-bar">
@@ -555,9 +555,9 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
   </div>
   <div class="notes">
     <p><b>Shortcuts:</b> <code>glitter</code>, <code>rounded</code>, <code>text-glow</code>, <code>box-glow</code>, <code>blink</code>, <code>rainbow-text</code>, <code>scroll-box</code>. Box types work as selectors (<code>top8</code>, <code>blurbs</code>, <code>music-player</code>) and box ids as <code>#song</code>.</p>
-    <p><b>Songs and pictures:</b> upload your own in <a href="/u/${user.username}/photos" target="_blank" rel="noopener">Photos</a> and <a href="/audio" target="_blank" rel="noopener">Music</a>, then pick them in a Picture or Music player box (the lists update when you come back to this tab). A link straight to a file (.mp3, .png, .gif…) works too: OurSpace checks it when you save and serves it itself.</p>
-    <p><b>Video and music embeds</b> (YouTube, Vimeo, Spotify, SoundCloud, Bandcamp, Mixcloud, Deezer, TikTok, Internet Archive) load only when a visitor clicks play.</p>
-    <p><b>Links</b> are checked when you save, after following redirects. Store and donation links are removed; links to your other socials stay.</p>
+    <p><b>Songs and pictures:</b> upload them in <a href="/u/${user.username}/photos" target="_blank" rel="noopener">Photos</a> and <a href="/audio" target="_blank" rel="noopener">Music</a>, then pick them in a Picture or Music player box. A direct link to a file (.mp3, .png, .gif) works too.</p>
+    <p><b>Videos and songs</b> from YouTube, Spotify, SoundCloud and more load when a visitor presses play.</p>
+    <p><b>Links</b> to your other socials are fine. Shop and donation links get removed when you save.</p>
   </div>
 </main>
 <dialog id="look-dialog" class="look-dialog" aria-labelledby="look-title">

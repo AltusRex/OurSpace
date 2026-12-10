@@ -1,7 +1,7 @@
 /** Batch 1 of the MySpace-era features: first friends, bulletins, "new for you", blocking, comment approval and delete-everything. */
 import { beforeEach, describe, expect, it } from "vitest";
 import { BULLETIN_TTL } from "../../server/site/bulletins.js";
-import { BOOT, call, clearFriendships, fetchContent, inviteLink, join, key, makeEnv, saveLayout, type Env } from "./harness.js";
+import { BOOT, call, clearFriendships, fetchContent, follow, inviteLink, join, key, makeEnv, saveLayout, type Env } from "./harness.js";
 
 let env: Env;
 let writer: string;
@@ -35,7 +35,7 @@ describe("your inviter is your first friend", () => {
 
   it("an inviter (not only an admin) becomes the first friend too", async () => {
     await post(writer, "/admin/inviter", { username: "pal", on: "1" });
-    const html = await (await post(pal, "/invites", { note: "mo", days: "7" })).text();
+    const html = await (await follow(env, await post(pal, "/invites", { note: "mo", days: "7" }), pal)).text();
     const token = /\/join\/([A-Za-z0-9_-]+)<\/code>/.exec(html)![1];
     await join(env, token, "momo", "momo's long password", "Momo");
     const friendsOfMo = db().prepare("SELECT b.username FROM friends f JOIN users a ON a.id = f.user_id JOIN users b ON b.id = f.friend_id WHERE a.username = 'momo'").all();
@@ -253,9 +253,11 @@ describe("delete everything", () => {
     await post(pal, "/u/joey/block");
     await post(pal, "/feedback", { kind: "idea", body: "more glitter" });
     const res = await del(pal, "pal", "another good password");
-    expect(res.status).toBe(200);
+    // Redirects, so refreshing the goodbye page can't post the delete form again.
+    expect(res.status).toBe(303);
+    expect(res.headers.get("Location")).toBe("/goodbye");
     expect(res.headers.get("Set-Cookie")).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/);
-    expect(await res.text()).toContain("Your account and everything in it are gone.");
+    expect(await (await follow(env, res)).text()).toContain("Your account and everything in it are gone.");
     expect(db().prepare("SELECT username FROM users ORDER BY id").all()).toEqual([{ username: "writer" }, { username: "joey" }]);
     for (const table of ["sessions WHERE user_id = 2", "profiles WHERE user_id = 2", "friends WHERE user_id = 2 OR friend_id = 2", "comments", "messages", "bulletins", "blocks", "feedback"]) {
       expect(db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });

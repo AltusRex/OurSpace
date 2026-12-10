@@ -70,7 +70,7 @@ export function setupSharedBlocks(store: Store, editor: Editor, base = "/api/lib
     });
     return section(
       "Box library",
-      note("Share a copy of this box, with its style, the boxes inside it and its script, for any member to add to their profile. Shared boxes are public to members."),
+      note("Share a copy of this box so any member can add it to their profile."),
       share,
       ...(message && sharedFrom === b.id ? [note(message)] : []),
     );

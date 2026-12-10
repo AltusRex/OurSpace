@@ -84,11 +84,20 @@ export async function loadPrivacy(db: D1Database, me: number): Promise<PrivacySe
   return { approveComments: !!p?.approve_comments, privateProfile: !!p?.private, allowSteal: p ? !!p.allow_steal : true, blocked: b.results };
 }
 
+/** The comment-approval switch. It lives on your own Comments page, where you approve them. */
+export function commentApprovalForm(on: boolean, saved = false): Html {
+  return html`<section class="panel narrow" id="comments"><h1>Comment approval</h1><div class="body">${saved ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/comments">
+<label class="check"><input type="checkbox" name="approve"${on ? html` checked` : ""}> Approve comments before they show on my profile</label>
+<p class="hint">New comments wait here until you OK them.</p>
+<button type="submit">Save</button>
+</form></div></section>`;
+}
+
 export async function commentSettingsPost(ctx: Ctx, me: SessionUser): Promise<Response> {
   const form = await readForm(ctx.req);
   const on = form?.get("approve") === "on" ? 1 : 0;
   await ctx.db.prepare("UPDATE profiles SET approve_comments = ? WHERE user_id = ?").bind(on, me.id).run();
-  return redirect("/settings?saved=comments#comments");
+  return redirect(`/u/${me.username}/comments?saved=1`);
 }
 
 /** The owner approves a waiting comment on their own profile. */
@@ -106,7 +115,6 @@ export async function approveComment(ctx: Ctx, me: SessionUser, ownerName: strin
 export interface SettingsPanels {
   privacy: Html;
   steal: Html;
-  comments: Html;
   blocked: Html;
   deleteAll: Html;
 }
@@ -130,15 +138,6 @@ export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved:
 <button type="submit">Save</button>
 </form>`,
     "steal",
-  ),
-  comments: box(
-    "Comments on your profile",
-    html`${saved === "comments" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/comments">
-<label class="check"><input type="checkbox" name="approve"${privacy.approveComments ? html` checked` : ""}> Approve comments before they show on my profile</label>
-<p class="hint">New comments wait on your Comments page until you OK them.</p>
-<button type="submit">Save</button>
-</form>`,
-    "comments",
   ),
   blocked: box(
   "Blocked people",

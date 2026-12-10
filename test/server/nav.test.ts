@@ -80,6 +80,21 @@ describe("profile line", () => {
   });
 });
 
+describe("one name menu on your own profile", () => {
+  it("folds the account links into the profile's name menu and drops the second name menu", async () => {
+    const mine = await text(pal, "/u/pal");
+    expect(mine).not.toContain('class="nav-menu nav-you"');
+    const menu = mine.slice(mine.indexOf('class="nav-menu profile-menu"'), mine.indexOf("</details>", mine.indexOf('class="nav-menu profile-menu"')));
+    for (const bit of ['href="/settings"', 'href="/feedback"', 'action="/logout"', 'href="/settings/profile"', 'href="/u/pal/comments"']) expect(menu).toContain(bit);
+    expect(menu.match(/href="\/u\/pal\/comments"/g)).toHaveLength(1);
+  });
+
+  it("keeps your own name menu on other people's profiles and other pages", async () => {
+    expect(await text(pal, "/u/writer")).toContain('class="nav-menu nav-you"');
+    expect(await text(pal, "/")).toContain('class="nav-menu nav-you"');
+  });
+});
+
 describe("pages that moved", () => {
   it("drops the link-only Profile section from Settings and points to Create", async () => {
     const page = await text(pal, "/settings");

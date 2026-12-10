@@ -715,7 +715,8 @@ async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError
   if (seen === "private") return privacy.privatePage(ctx, u, owner, photos.pictureUrl(ctx, await photos.pictureKey(ctx.db, owner.id)));
   const list = await social.loadComments(ctx.db, owner.id, u.id);
   if (owner.id === u.id && !commentError) await social.markCommentsSeen(ctx, u);
-  return page(views.commentsPage(u, owner, social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft, (k) => photos.pictureUrl(ctx, k))), commentError ? 400 : 200);
+  const approval = owner.id === u.id ? safety.commentApprovalForm((await safety.loadPrivacy(ctx.db, u.id)).approveComments, ctx.url.searchParams.has("saved")) : html``;
+  return page(views.commentsPage(u, owner, social.commentsPanel(u, owner, list, commentError?.error, commentError?.draft, (k) => photos.pictureUrl(ctx, k)), approval), commentError ? 400 : 200);
 }
 
 async function commentPost(ctx: Ctx, u: SessionUser, name: string): Promise<Response> {

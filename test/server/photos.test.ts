@@ -122,6 +122,68 @@ describe("uploading", () => {
   });
 });
 
+describe("photos as profile backgrounds", () => {
+  const bgLayout = (url: string) => ({ version: 1, css: `body { background: url(${url}) no-repeat; }`, containers: [] });
+  const frameOf = async (cookie: string, name: string) => {
+    const page = await get(cookie, `/u/${name}`);
+    return /<iframe class="profile-frame" src="([^"]+)"/.exec(page)![1].replace(/&#38;/g, "&");
+  };
+
+  it("lets a sandboxed profile frame load uploaded photos and art", async () => {
+    await upload(writer, [{ name: "bg.jpg", bytes: JPEG }]);
+    const url = photoUrlFor(photoRows()[0].object_key);
+    // A profile without embeds is sandboxed without allow-same-origin: an opaque origin, which a
+    // "same-site" resource policy refuses. Media must say "cross-origin"; pages stay "same-site".
+    for (const path of [url, CONTENT + "/s/stars.svg"]) {
+      const res = await fetchContent(env, path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Cross-Origin-Resource-Policy"), path).toBe("cross-origin");
+      expect(res.headers.get("Content-Security-Policy"), path).toContain("sandbox");
+    }
+    expect((await saveLayout(env, writer, bgLayout("media:photo-1"))).body.diagnostics).toEqual([]);
+    const frame = await fetchContent(env, await frameOf(pal, "writer"));
+    expect(frame.status).toBe(200);
+    expect(frame.headers.get("Cross-Origin-Resource-Policy")).toBe("same-site");
+    expect(frame.headers.get("Content-Security-Policy")).not.toContain("allow-same-origin");
+    expect(await frame.text()).toContain(url);
+    expect((await fetchContent(env, CONTENT + "/nobody-here-xyz")).headers.get("Cross-Origin-Resource-Policy")).toBe("same-site");
+  });
+
+  it("accepts a pasted address of the member's own photo without fetching it", async () => {
+    await upload(writer, [{ name: "bg.jpg", bytes: JPEG }]);
+    const url = photoUrlFor(photoRows()[0].object_key);
+    let fetches = 0;
+    // The site Worker can't fetch the content Worker on the same workers.dev zone.
+    env.siteEnv.FETCH = async () => {
+      fetches++;
+      return new Response("unavailable", { status: 403 });
+    };
+    for (const pasted of [url, url + "?x=1"]) {
+      const saved = await saveLayout(env, writer, bgLayout(pasted));
+      expect(saved.status).toBe(200);
+      expect(saved.body.diagnostics).toEqual([]);
+      const compiled = (db().prepare("SELECT compiled_json FROM profiles WHERE user_id = 1").get() as { compiled_json: string }).compiled_json;
+      expect(compiled).toContain(`url(${url})`);
+      expect(compiled).not.toContain("?x=1");
+    }
+    expect(await (await fetchContent(env, await frameOf(pal, "writer"))).text()).toContain(url);
+
+    // Someone else's photo, an unknown one, a crafted path and a photo used as a font all fail.
+    const refused = [
+      [pal, bgLayout(url)],
+      [writer, bgLayout(CONTENT + "/p/AAAAAAAAAAAAAAAAAAAAAA.jpg")],
+      [writer, bgLayout(CONTENT + "/p/../a/x.mp3")],
+      [writer, { version: 1, css: `@font-face { font-family: x; src: url(${url}); }`, containers: [] }],
+    ] as const;
+    for (const [cookie, layout] of refused) {
+      const saved = await saveLayout(env, cookie, layout);
+      expect(saved.body.diagnostics?.some((d) => d.message.includes("couldn't be copied")), JSON.stringify(layout)).toBe(true);
+    }
+    expect((db().prepare("SELECT compiled_json FROM profiles WHERE user_id = 2").get() as { compiled_json: string }).compiled_json).not.toContain(url);
+    expect(fetches).toBe(0);
+  });
+});
+
 describe("albums and editing", () => {
   it("creates albums, files photos in them, and keeps photos when an album is deleted", async () => {
     const created = await post(writer, "/albums", { title: "Summer 2006" });

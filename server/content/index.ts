@@ -48,13 +48,20 @@ const BASE_HEADERS = {
   "Cross-Origin-Resource-Policy": "same-site",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 };
+/** Pictures, songs and art that profile frames load. A profile frame without embeds is sandboxed
+ * without allow-same-origin, so its origin is opaque, and the browser refuses a "same-site"
+ * resource to an opaque origin (ERR_BLOCKED_BY_RESPONSE.NotSameSite, checked in Chromium): every
+ * uploaded photo, sticker and proxied picture showed as broken there. These files are public by
+ * their unguessable or signed address anyway, so any page may embed them. Pages and errors keep
+ * "same-site". */
+const EMBEDDABLE = { "Cross-Origin-Resource-Policy": "cross-origin" };
 /** Media and art are never documents: no scripts, no framing, sandboxed if opened directly. */
-const MEDIA_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'" };
+const MEDIA_HEADERS = { ...BASE_HEADERS, ...EMBEDDABLE, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'" };
 /** Uploaded songs: the browser's own player must be able to load the file when a member opens
  * it directly ("Open audio"). A sandboxed document has an opaque origin, so its player can't
  * load the song (checked in Chromium), and without media-src neither can it. An audio/mpeg
  * response with nosniff is never parsed as a page, and script-src still falls back to 'none'. */
-const AUDIO_HEADERS = { ...BASE_HEADERS, "Content-Security-Policy": "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'" };
+const AUDIO_HEADERS = { ...BASE_HEADERS, ...EMBEDDABLE, "Content-Security-Policy": "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'" };
 
 function plain(status: number, text: string): Response {
   return new Response(text, {

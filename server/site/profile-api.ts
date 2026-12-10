@@ -12,7 +12,7 @@ import type { D1Database } from "../shared/d1.js";
 import { checkLink, DEFAULT_BLOCKED_DOMAINS, hostBlocked } from "../shared/links.js";
 import { isProxyableUrl, mediaTypeOk, signMediaUrl } from "../shared/media.js";
 import { STICKERS, stickerUrl } from "../shared/stickers.js";
-import { photoUrl } from "../shared/r2.js";
+import { PHOTO_PATH, photoUrl } from "../shared/r2.js";
 import { AUDIO_PATH, audioUrl } from "../shared/audio.js";
 
 export const MAX_LAYOUT_BYTES = 256 * 1024;
@@ -66,6 +66,18 @@ export function makeHooks(deps: SaveDeps, blocked: Set<string>, stats: Map<strin
         const row = await deps.db.prepare("SELECT object_key FROM audio_tracks WHERE object_key = ? AND user_id = ? AND ready = 1")
           .bind(`audio/${name}`, userId).first<{ object_key: string }>();
         return row ? audioUrl(deps.contentOrigin, row.object_key) : null;
+      }
+      // The same for a photo address copied from My photos (or a profile-picture crop). The site
+      // Worker can't fetch the content Worker on the same workers.dev zone, so this check used to
+      // fail with "couldn't be copied". Only the member's own photos resolve.
+      if (parsed.origin === new URL(deps.contentOrigin).origin && parsed.pathname.startsWith("/p/")) {
+        const name = PHOTO_PATH.exec(parsed.pathname)?.[1];
+        if (!name || kind !== "image" || userId === undefined) return null;
+        const key = `photos/${name}`;
+        const row = await deps.db
+          .prepare("SELECT object_key FROM photos WHERE object_key = ?1 AND user_id = ?2 UNION SELECT object_key FROM picture_crops WHERE object_key = ?1 AND user_id = ?2")
+          .bind(key, userId).first<{ object_key: string }>();
+        return row ? photoUrl(deps.contentOrigin, row.object_key) : null;
       }
       if (budget.left <= 0) return null;
       budget.left--;

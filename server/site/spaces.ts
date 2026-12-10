@@ -332,7 +332,7 @@ export async function joinedSpaces(db: D1Database, me: number) {
 /** The Settings panel listing joined spaces, each with a Leave button. */
 export function joinedPanel(list: Awaited<ReturnType<typeof joinedSpaces>>) {
   return html`<section class="panel" id="shared-spaces"><h2>Shared boards and stores you joined</h2><div class="body">
-<p class="muted">When you press Join on a friend's game, your display name and best score (boards) or what you add (stores) show on every profile that shows it. Leaving removes all of it.</p>
+<p class="muted">Games you joined on friends' profiles. Your name and scores show there. Leave to remove them.</p>
 ${
   list.length
     ? html`<ul class="joined-spaces">${list.map(

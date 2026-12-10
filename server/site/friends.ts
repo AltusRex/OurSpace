@@ -209,7 +209,7 @@ ${
   f.length
     ? panel(
         "Your Top 8",
-        html`${saved ? html`<p class="ok" role="status">Top 8 saved.</p>` : ""}<p>Pick who shows up in the Top friends box on your profile. Only the people you pick show there. Leave every slot empty to show your first friends instead.</p>
+        html`${saved ? html`<p class="ok" role="status">Top 8 saved.</p>` : ""}<p>Pick who shows up in your Top 8. Leave it empty to show your first friends.</p>
 <form method="post" action="/friends/top8" class="top8-form">${[1, 2, 3, 4, 5, 6, 7, 8].map(pick)}<button type="submit">Save Top 8</button></form>`,
       )
     : ""

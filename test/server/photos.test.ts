@@ -370,7 +370,7 @@ describe("deleting an account", () => {
     await upload(writer, [{ name: "c.jpg", bytes: JPEG }]);
     await post(pal, `/photos/${photoRows()[2].id}/comments`, { body: "cute" });
     const res = await post(pal, "/settings/delete", { confirm_username: "pal", current_key: await key("pal", "another good password") });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(303);
     expect(photoRows().map((r) => r.user_id)).toEqual([1]);
     expect([...env.PHOTOS.objects.keys()]).toEqual([photoRows()[0].object_key]);
     expect(db().prepare("SELECT COUNT(*) AS n FROM photo_comments").get()).toEqual({ n: 0 });

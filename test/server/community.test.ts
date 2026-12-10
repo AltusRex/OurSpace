@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { routeLabel, statNames } from "../../server/site/stats.js";
-import { BOOT, call, inviteLink, join, makeEnv, type Env } from "./harness.js";
+import { BOOT, call, follow, inviteLink, join, makeEnv, type Env } from "./harness.js";
 
 let env: Env;
 let admin: string;
@@ -15,7 +15,7 @@ const q = (sql: string, ...args: unknown[]) => env.DB.raw.prepare(sql).all(...(a
 const makeInviter = (username: string, on = true) => call(env, "POST", "/admin/inviter", { cookie: admin, form: { username, on: on ? "1" : "0" } });
 const palInvite = async (note = "buddy") => {
   const res = await call(env, "POST", "/invites", { cookie: pal, form: { note, days: "30" } });
-  return { res, link: /\/join\/([A-Za-z0-9_-]+)<\/code>/.exec(await res.text())?.[1] };
+  return { res, link: /\/join\/([A-Za-z0-9_-]+)<\/code>/.exec(await (await follow(env, res, pal)).text())?.[1] };
 };
 
 describe("inviters", () => {
@@ -37,7 +37,7 @@ describe("inviters", () => {
     const home = await (await call(env, "GET", "/", { cookie: pal })).text();
     expect(home).toContain('href="/invites"');
     const { res, link } = await palInvite("my cousin");
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(303);
     expect(link).toBeTruthy();
     // Inviters' links are capped at 7 days even if they ask for 30.
     const [inv] = q("SELECT created_at, expires_at FROM invites WHERE note = 'my cousin'") as { created_at: number; expires_at: number }[];
@@ -85,7 +85,7 @@ describe("feedback", () => {
   it("stores feedback with the page it came from, without names in the path", async () => {
     const page = await (await site("/feedback", { Referer: "https://site.test/u/writer" })).text();
     expect(page).toContain('name="page" value="/u/:name"');
-    expect(page).toContain("public issue");
+    expect(page).toContain("posted publicly");
     const res = await send({ kind: "bug", body: "the <b>save</b> button‮ is gone", page: "/u/:name" });
     expect(res.status).toBe(303);
     expect(q("SELECT kind, body, page, exported_at FROM feedback")).toEqual([{ kind: "bug", body: "the <b>save</b> button is gone", page: "/u/:name", exported_at: null }]);

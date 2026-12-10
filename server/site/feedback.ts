@@ -42,10 +42,10 @@ export async function feedbackPage(ctx: Ctx, u: SessionUser, from: string, opts:
       "Feedback",
       u,
       html`<section class="panel narrow"><h1>Send feedback</h1><div class="body">
-${opts.sent ? html`<p class="ok" role="status">Thanks! Your feedback is saved and will be posted to GitHub.</p>` : ""}
+${opts.sent ? html`<p class="ok" role="status">Thanks! We got it.</p>` : ""}
 ${opts.error ? html`<p class="error" role="alert">${opts.error}</p>` : ""}
 <p>Tell us what broke, what confused you, or what you wish OurSpace did.</p>
-<p class="hint">Heads up: feedback becomes a public issue on the project's GitHub page so it can be worked on. Your username isn't included, but don't put anything private in it.</p>
+<p class="hint">Heads up: feedback is posted publicly (without your name) so it can be fixed. Don't include anything private.</p>
 <form method="post" action="/feedback">
 <fieldset class="choices"><legend>What kind?</legend>${(Object.keys(KINDS) as Kind[]).map(
         (k) => html`<label><input type="radio" name="kind" value="${k}"${k === kind ? html` checked` : ""}> ${KINDS[k]}</label>`,

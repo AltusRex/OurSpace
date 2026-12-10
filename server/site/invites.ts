@@ -5,7 +5,7 @@
  */
 import { randomBytes, sha256Hex, toB64url } from "../shared/crypto.js";
 import { html, type Html } from "../shared/html.js";
-import { readForm, redirect } from "../shared/http.js";
+import { getCookie, readForm, redirect } from "../shared/http.js";
 import { page, type Ctx } from "./context.js";
 import type { SessionUser } from "./session.js";
 import { cleanText } from "./social.js";
@@ -34,6 +34,28 @@ export async function makeInvite(ctx: Ctx, by: SessionUser, note: string, days: 
     .run();
   ctx.track("invite-created");
   return `${ctx.url.origin}/join/${token}`;
+}
+
+/*
+ * A new invite link is shown once. The form posts, then redirects, so refreshing the page can't
+ * make a second link. The link rides along in a short-lived cookie that the next page view reads
+ * and clears; only the hash is ever stored in the database.
+ */
+const NEW_INVITE_COOKIE = "__Host-ourspace_new_invite";
+const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
+
+/** Redirect to `location`, carrying the new invite link for one page view. */
+export function redirectWithInvite(location: string, link: string): Response {
+  const token = link.slice(link.lastIndexOf("/") + 1);
+  return redirect(location, { "Set-Cookie": `${NEW_INVITE_COOKIE}=${token}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Strict` });
+}
+
+/** The invite link made just before this page view, if any, and the header that forgets it. */
+export function takeNewInvite(ctx: Ctx): { link?: string; headers: Record<string, string> } {
+  const token = getCookie(ctx.req, NEW_INVITE_COOKIE);
+  if (!token) return { headers: {} };
+  const headers = { "Set-Cookie": `${NEW_INVITE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict` };
+  return TOKEN_RE.test(token) ? { link: `${ctx.url.origin}/join/${token}`, headers } : { headers };
 }
 
 export function readInviteForm(form: URLSearchParams | null, maxDays: number): { note: string; days: number } {
@@ -89,12 +111,14 @@ export function inviteTable(rows: (MyInviteRow & { created_by_name?: string | nu
 }
 
 export function newLinkPanel(link: string): Html {
-  return html`<section class="panel"><h1>New invite link</h1><div class="body"><p>Send this to the person you're inviting. It works once, and it won't be shown again, so copy it now.</p>
+  return html`<section class="panel"><h1>New invite link</h1><div class="body"><p>Send this to the person you're inviting. Copy it now: it won't be shown again.</p>
 <p class="link-box"><code id="new-invite-link">${link}</code></p>
 <p class="link-actions"><button type="button" data-copy="new-invite-link" hidden>Copy link</button> <button type="button" class="secondary" data-share="new-invite-link" data-title="Join me on OurSpace" data-text="Here's your invite to OurSpace:" hidden>Share…</button></p></div></section>`;
 }
 
 export async function invitesPage(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {
+  const fresh = newLink || error ? { headers: {} } : takeNewInvite(ctx);
+  newLink ??= fresh.link;
   const [rows, limit] = await Promise.all([myInvites(ctx, u), inviterLimit(ctx, u)]);
   const maxDays = u.is_admin ? 30 : INVITER_MAX_DAYS;
   return page(
@@ -103,8 +127,8 @@ export async function invitesPage(ctx: Ctx, u: SessionUser, newLink?: string, er
       u,
       html`${error ? html`<p class="error" role="alert">${error}</p>` : ""}${newLink ? newLinkPanel(newLink) : ""}
 <section class="panel narrow"><h1>Invite someone</h1><div class="body">
-<p>You can invite people you know to the OurSpace testbed. Each link works once.${
-        u.is_admin ? "" : html` You can have up to ${INVITER_OPEN_LIMIT} unused links at a time, and make ${INVITER_MONTHLY_LIMIT} every 30 days.`
+<p>Invite people you know. Each link works once.${
+        u.is_admin ? "" : html` You can have ${INVITER_OPEN_LIMIT} open links at a time.`
       }</p>
 ${
   limit
@@ -121,6 +145,7 @@ ${
 <section class="panel"><h1>My invites</h1><div class="body">${inviteTable(rows, ctx.now, "/invites/revoke")}</div></section>`,
     ),
     status,
+    fresh.headers,
   );
 }
 
@@ -130,7 +155,7 @@ export async function createPost(ctx: Ctx, u: SessionUser): Promise<Response> {
   const limit = await inviterLimit(ctx, u);
   if (limit) return invitesPage(ctx, u, undefined, limit, 429);
   const { note, days } = readInviteForm(form, u.is_admin ? 30 : INVITER_MAX_DAYS);
-  return invitesPage(ctx, u, await makeInvite(ctx, u, note, days));
+  return redirectWithInvite("/invites", await makeInvite(ctx, u, note, days));
 }
 
 /** Members can delete their own unused invites. */

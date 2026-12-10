@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import site from "../../server/site/index.js";
 import type { Layout } from "../../src/model.js";
-import { BOOT, call, CONTENT, fetchContent, inviteLink, join, makeEnv, saveLayout, SITE, type Env } from "./harness.js";
+import { BOOT, designAll, call, CONTENT, fetchContent, inviteLink, join, makeEnv, saveLayout, SITE, type Env } from "./harness.js";
 
 let env: Env;
 let admin: string;
@@ -164,6 +164,7 @@ describe("site assets after a deploy", () => {
   it("tags the site script with its content, so a new deploy is never served from an old cache", async () => {
     const { ASSET_VERSION } = await import("../../server/site/views.js");
     expect(ASSET_VERSION).not.toBe("1");
+    designAll(env);
     const page = await (await call(env, "GET", "/edit", { cookie: admin })).text();
     expect(page).toContain(`/static/editor.js?v=${ASSET_VERSION}`);
   });

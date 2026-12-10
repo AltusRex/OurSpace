@@ -5,6 +5,7 @@
  * network is needed), then applies the worker's commands to the profile's own boxes after
  * checking each one again. It also keeps a watchdog: a worker that stops answering is ended.
  */
+import { PING_MS, watchdogTick, type WatchState } from "./watchdog.js";
 import { allowFlash, EASE_CSS, isFlash, safeStyle } from "./commands.js";
 import type { BoxBounds, Command } from "./engine.js";
 import { isInteractable, normalizeLimits, playBox } from "./limits.js";
@@ -381,15 +382,18 @@ declare const WORKER_SOURCE: string;
     worker.postMessage({ t: "bounds", bounds: allBounds(), page: pageSize() });
     for (const [name, data] of spaces) worker.postMessage({ t: "space", name, data });
 
+    const watch: WatchState = { lastTick: performance.now(), lastPong };
     const watchdog = setInterval(() => {
       if (!worker) return clearInterval(watchdog);
-      if (performance.now() - lastPong > 3000) {
+      watch.lastPong = Math.max(watch.lastPong, lastPong);
+      if (watchdogTick(watch, performance.now())) {
         clearInterval(watchdog);
         stop("they stopped responding");
         return;
       }
+      lastPong = watch.lastPong;
       worker.postMessage({ t: "ping" });
-    }, 1000);
+    }, PING_MS);
 
     // Listen on the whole document, not just the layout: the layout is a centered column, and
     // the page margins beside it are still the profile. Positions stay relative to the layout,

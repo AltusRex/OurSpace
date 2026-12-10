@@ -209,6 +209,12 @@ export const CLIENT_JS = `"use strict";
   }
 })();
 
+// On phones the QR code is hidden, so the authenticator key starts unfolded.
+(() => {
+  if (!matchMedia("(max-width:600px),(pointer:coarse)").matches) return;
+  for (const d of document.querySelectorAll("details.totp-key")) d.open = true;
+})();
+
 // Copy and Share buttons: <button data-copy="id-of-element-holding-the-text">, data-share likewise.
 // Share opens the phone's share sheet; it stays hidden where the browser has none.
 (() => {
@@ -349,9 +355,9 @@ export const SITE_CSS = `
 .button.join,.steal button{background:var(--accent)}.button.join{background:var(--good)}
 .source h2{font-size:15px;margin:18px 0 6px;color:var(--brand-2)}.source-box-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.source-boxes details{margin:6px 0 0}.source-theme th{width:40%;font-weight:normal}
 .steal-script{max-height:260px;overflow:auto;margin:0 0 12px;padding:8px;background:var(--bg);border:1px dashed var(--line);font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-:root{--bg:#e5e5e5;--panel:#fff;--ink:#111;--muted:#555;--brand:#036;--brand-2:#6699cc;--accent:#f60;--line:#b1d0f0;--bad:#b00020;--good:#06702a;
+:root{--bg:#e5e5e5;--panel:#fff;--field:#fff;--field-line:#7f97b2;--ink:#111;--muted:#555;--brand:#036;--brand-2:#6699cc;--accent:#f60;--line:#b1d0f0;--bad:#b00020;--good:#06702a;
   font:14px/1.5 Verdana,Arial,sans-serif;color:var(--ink);background:var(--bg)}
-@media (prefers-color-scheme:dark){:root{--bg:#14161c;--panel:#1f232b;--ink:#e8e8ea;--muted:#a4a8b3;--brand:#0b1a2e;--brand-2:#3d6b99;--line:#33465e;--bad:#ff6b81;--good:#6fd68f}}
+@media (prefers-color-scheme:dark){:root{--bg:#14161c;--panel:#1f232b;--field:#2a2f39;--field-line:#5a7390;--ink:#e8e8ea;--muted:#a4a8b3;--brand:#0b1a2e;--brand-2:#3d6b99;--line:#33465e;--bad:#ff6b81;--good:#6fd68f}}
 body{margin:0;background:var(--bg)}
 a{color:var(--brand-2)}
 .bar{background:var(--brand);color:#fff;padding:0 16px}
@@ -373,9 +379,12 @@ main{max-width:960px;margin:16px auto;padding:0 16px}
 .narrow{max-width:460px}
 label{display:block;font-weight:bold;margin:12px 0 4px}
 label .hint{font-weight:normal;color:var(--muted)}
-input[type=text],input[type=password],input[type=number],input[type=search]{width:100%;padding:8px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input:not([type]),input[type=text],input[type=password],input[type=number],input[type=search],input[type=date],input[type=url]{width:100%;padding:8px;font:inherit;border:1px solid var(--field-line);border-radius:3px;background:var(--field);color:var(--ink)}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+input:disabled,textarea:disabled,select:disabled{background:var(--bg);opacity:.7}
 button,.button{display:inline-block;margin-top:14px;padding:8px 16px;font:inherit;font-weight:bold;background:var(--accent);color:#fff;border:0;cursor:pointer;text-decoration:none}
-button.secondary{background:var(--brand-2)}
+button.secondary,.button.secondary{background:var(--brand-2)}
+.home-links .button.small{margin:4px 6px 0 0}
 button:disabled{opacity:.6;cursor:wait}
 .error{color:var(--bad);font-weight:bold}
 .ok{color:var(--good);font-weight:bold}
@@ -408,7 +417,7 @@ form.inline{display:inline;margin:0}
 .new-members .joined{font-size:12px;color:var(--muted);display:block}
 .new-members form{margin-top:6px}
 .new-members button.small{margin:0}
-textarea{width:100%;min-height:90px;padding:8px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+textarea{width:100%;min-height:90px;padding:8px;font:inherit;border:1px solid var(--field-line);border-radius:3px;background:var(--field);color:var(--ink)}
 .comment{border-bottom:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:140px 1fr;gap:10px}
 .comment:last-child{border-bottom:0}
 .comment .who{font-weight:bold}
@@ -427,7 +436,7 @@ button.small,.button.small{margin:0 0 0 6px;padding:4px 10px;font-size:13px}
 .people .person:last-child{border-bottom:0}
 .top8-form{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;max-width:520px}
 .top8-form label{margin:0}
-.top8-form select{padding:6px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.top8-form select{padding:6px;font:inherit;border:1px solid var(--field-line);background:var(--field);color:var(--ink)}
 .top8-form button{grid-column:1/-1;justify-self:start}
 .top8-form.enhanced>label,.top8-form.enhanced>select{display:none}
 .top8-picker{grid-column:1/-1}
@@ -552,6 +561,8 @@ input[type=file],select{font:inherit;color:var(--ink)}
 .new-message select{width:auto;max-width:100%}
 .link-actions{display:flex;flex-wrap:wrap;gap:8px}
 .auth-phone .button{margin-top:6px}
+@media (min-width:601px) and (pointer:fine){.auth-phone{display:none}}
+@media (max-width:600px),(pointer:coarse){.auth-desk,.auth-desk+.qr{display:none}}
 .settings-menu{display:flex;flex-wrap:wrap;gap:6px 16px;max-width:640px;margin:0 0 8px;padding:10px 14px;background:var(--panel);border:1px solid var(--line)}
 .settings-head{margin:22px 0 6px;font-size:18px}
 .settings-hint{max-width:640px}
@@ -601,8 +612,8 @@ body.profile-view .site-foot{display:none}
   .bar-inner.collapsible.open .nav-links .menu-panel>a,.bar-inner.collapsible.open .nav-links .menu-panel>form>button{padding:4px 0;color:#fff}
   .bar-inner.collapsible.open .nav-links .menu-panel>form{border-color:rgba(255,255,255,.25)}
   .bar-inner.collapsible.open .nav-links .menu-fine,.bar-inner.collapsible.open .nav-links .menu-fine a{padding-left:0;color:#cfd6e4}
-  .bar-profile{flex:1}
-  .bar-profile .msg-button{display:none}
+  .bar-profile{flex:1;min-width:0}
+  .bar-profile .bar-action{display:none}
   .menu-panel>a.phone-only{display:block}
   .bar-profile h1{font-size:15px;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle}
   .bar-inner.collapsible .menu-toggle{display:inline-block;margin-left:auto}
@@ -610,5 +621,27 @@ body.profile-view .site-foot{display:none}
   body.profile-view .profile-bar img.avatar{width:32px;height:32px}
 }
 .new-message button{margin-top:0}
+.welcome-toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;box-sizing:border-box;width:max-content;max-width:calc(100vw - 32px);padding:10px 14px;background:var(--panel);color:var(--ink);border:2px solid var(--accent);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.welcome-toast .button.small{margin:0}
+.welcome-toast .close{margin-left:4px;font-size:20px;line-height:1;text-decoration:none;color:var(--muted)}
+.welcome-form fieldset{border:0;padding:0;margin:0 0 18px}
+.welcome-form legend{font-size:16px;font-weight:bold;color:var(--brand-2);padding:0}
+.welcome-form legend .hint{font-weight:normal;font-size:13px;color:var(--muted)}
+.welcome .body>p:first-of-type,.welcome-form{max-width:620px}
+.look-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:8px}
+.look-choice{margin:0;font-weight:normal}
+.look-choice input{position:absolute;opacity:0;width:1px;height:1px}
+.look-choice .look-card{display:flex;flex-direction:column;gap:4px;height:100%;box-sizing:border-box;padding:8px;border:2px solid var(--line);border-radius:6px;background:var(--field);cursor:pointer}
+.look-choice input:checked+.look-card{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.look-choice input:focus-visible+.look-card{outline:2px solid var(--accent);outline-offset:2px}
+.look-choice .look-swatch{display:block;width:100%;height:28px;border-radius:4px;border:1px solid rgba(0,0,0,.2)}
+.look-choice .blurb{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;vertical-align:middle}
+.warn{padding:8px 10px;border-left:4px solid var(--accent);background:var(--bg)}
+.make-it-yours .checklist{list-style:none;margin:0;padding:0}
+.make-it-yours .checklist li{padding:4px 0 4px 26px;position:relative}
+.make-it-yours .checklist li::before{content:"";position:absolute;left:0;top:7px;width:14px;height:14px;border:2px solid var(--brand-2);border-radius:3px}
+.make-it-yours .checklist li.done{color:var(--muted)}
+.make-it-yours .checklist li.done::before{background:var(--good);border-color:var(--good)}
 time[data-local]{white-space:nowrap}
 `.trim();

@@ -29,7 +29,7 @@ import { setupHtmlComposer } from "../../../playground/html-composer.js";
 import { setupHtmlTab } from "../../../playground/html-tab.js";
 import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
 import { setupSharedBlocks } from "../../../playground/shared-blocks.js";
-import { embedStandIns, galleryPresets, presetSwatches, PRESET_BLURBS } from "./preview.js";
+import { embedStandIns } from "./preview.js";
 
 interface ProfileApi {
   username: string;
@@ -55,7 +55,7 @@ const BLOCKED = new Set(DEFAULT_BLOCKED_DOMAINS);
 MEDIA_PICKER.labels = { ...STICKER_LABELS };
 MEDIA_PICKER.audioLabels = {};
 MEDIA_PICKER.audioLibrary = "/audio";
-MEDIA_PICKER.hint = "Paste a link to a picture or song file (it must end up at an actual file, like .png or .mp3). OurSpace fetches it and serves it itself, so visitors never contact that site.";
+MEDIA_PICKER.hint = "Paste a link straight to a picture or song file (like .png or .mp3).";
 STARTERS["music-player"] = { ...STARTERS["music-player"], props: { track: "", song: "Song title", artist: "Artist" } };
 STARTERS.image = { ...STARTERS.image, props: { src: "media:stars", alt: "" } };
 
@@ -355,37 +355,6 @@ boxesBox.addEventListener("input", () => {
   }
 });
 autoplay.addEventListener("change", () => schedule(0));
-// The template gallery: a card per look, with its colours.
-const lookDialog = $<HTMLDialogElement>("look-dialog");
-let firstLook = false;
-function openLooks(first = false) {
-  firstLook = first;
-  $("look-intro").textContent = first
-    ? "Welcome! Pick a look to start from. You can change every part of it, and nothing is published until you press Save profile."
-    : "Start from one of these, then change anything you like. Your current layout is replaced, but Undo brings it back, and nothing is published until you press Save profile.";
-  $("look-close").textContent = first ? "Start with the Classic look" : "Keep what I have";
-  lookDialog.showModal();
-}
-$<HTMLDivElement>("look-grid").replaceChildren(
-  ...galleryPresets(PRESETS).map(([key, p]) => {
-    const card = Object.assign(document.createElement("button"), { type: "button", className: "look-card" });
-    const swatch = Object.assign(document.createElement("span"), { className: "look-swatch" });
-    swatch.setAttribute("aria-hidden", "true");
-    for (const c of presetSwatches(p.layout)) swatch.append(Object.assign(document.createElement("i"), { style: `background:${c}` }));
-    card.append(swatch, Object.assign(document.createElement("b"), { textContent: p.label }), Object.assign(document.createElement("span"), { className: "blurb", textContent: PRESET_BLURBS[key] ?? "" }));
-    card.addEventListener("click", () => {
-      lookDialog.close();
-      editor.select(null);
-      store.set(livePreset(structuredClone(PRESETS[key].layout)), "file");
-      reportUX("ux-template-picked");
-      showSaveState();
-    });
-    return card;
-  }),
-);
-$("pick-look").addEventListener("click", () => openLooks(false));
-$("look-close").addEventListener("click", () => lookDialog.close());
-lookDialog.addEventListener("close", () => { if (firstLook) showSaveState(); firstLook = false; });
 undoBtn.addEventListener("click", () => store.undo());
 redoBtn.addEventListener("click", () => store.redo());
 $("download").addEventListener("click", () => downloadLayout(store.layout));
@@ -562,7 +531,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
     const have = api.scripting.friends ?? 0;
     const lock = Object.assign(document.createElement("p"), {
       className: "script-lock",
-      textContent: `Scripts unlock once you have ${need} friends (you have ${have}). You can write and try one now, but your profile won't save with it until then.`,
+      textContent: `Scripts unlock at ${need} friends (you have ${have}). You can try one now, but you can't save it yet.`,
     });
     $("pane-script").prepend(lock);
   }
@@ -571,10 +540,8 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   store.reset(start, "init");
   ready = true;
   reportUX("ux-editor-ready", performance.now() - editorStarted);
-  showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a look or start editing, then Save");
+  showSaveState(api.layout ? "All changes saved" : "Not published yet. Press Save when you're ready.");
   modes.syncActive();
-  // A brand-new member: offer the looks before anything else (unless they came to add a library box).
-  if (!api.layout && !new URLSearchParams(location.search).has("block")) openLooks(true);
   // Opened from "Add to my profile" in the block library.
   await sharedBlocks.addFromAddress();
 
@@ -601,13 +568,28 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   }
 })();
 
+// On phones the site bar folds behind its Menu button, as on the rest of the site.
+{
+  const bar = document.querySelector<HTMLElement>("nav.site-bar");
+  const toggle = bar?.querySelector<HTMLButtonElement>(".menu-toggle");
+  if (bar && toggle) {
+    bar.classList.add("collapsible");
+    toggle.hidden = false;
+    toggle.addEventListener("click", () => {
+      const open = bar.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", String(open));
+      for (const d of bar.querySelectorAll<HTMLDetailsElement>(".nav-links details.nav-menu")) d.open = open;
+    });
+  }
+}
+
 // The site bar's Create and You menus are <details>: close them on a click elsewhere or Esc.
 {
   const menus = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>(".site-bar details.nav-menu"));
   document.addEventListener("click", (e) => {
-    for (const d of menus()) if (d.open && !d.contains(e.target as Node)) d.open = false;
+    for (const d of menus()) if (d.open && !d.closest(".open") && !d.contains(e.target as Node)) d.open = false;
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") for (const d of menus()) d.open = false;
+    if (e.key === "Escape") for (const d of menus()) if (!d.closest(".open")) d.open = false;
   });
 }

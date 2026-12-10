@@ -12,9 +12,8 @@ import type { Hooks } from "../../../src/hooks.js";
 import type { Diagnostic } from "../../../src/diagnostics.js";
 import type { Layout, ProfileData } from "../../../src/model.js";
 import { readLayoutFile, toLayoutFile } from "../../../src/layoutfile.js";
-import { adoptLegacyLayout } from "../../../src/steal.js";
 import { SPACECSS_VERSION } from "../../../src/version.js";
-import { PRESETS, templateLayout } from "../../../playground/presets.js";
+import { PRESETS, withName } from "../../../playground/presets.js";
 import { Editor, MEDIA_PICKER, STARTERS } from "../../../playground/editor.js";
 import { Viewport, type ViewMode } from "../../../playground/viewport.js";
 import { Store, type Source } from "../../../playground/store.js";
@@ -63,7 +62,7 @@ STARTERS.image = { ...STARTERS.image, props: { src: "media:stars", alt: "" } };
 /** Templates use the playground's pretend song; there's no such file here. */
 /** A template ready for this member: no sample song file, and their display name filled in. */
 function livePreset(layout: Layout): Layout {
-  return templateLayout(JSON.parse(JSON.stringify(layout).replace(/"media:song"/g, '""')), data.user.name);
+  return withName(JSON.parse(JSON.stringify(layout).replace(/"media:song"/g, '""')), data.user.name);
 }
 
 const hooks: Hooks = {
@@ -548,9 +547,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
     });
     $("pane-script").prepend(lock);
   }
-  const loaded = api.layout ? readLayoutFile(api.layout).layout : null;
-  // An older saved layout gets its template marks now, so boxes added from here on stay stealable.
-  const start = loaded ? adoptLegacyLayout(loaded) : livePreset(structuredClone(PRESETS[STARTER].layout));
+  const start = api.layout ? (readLayoutFile(api.layout).layout ?? livePreset(PRESETS[STARTER].layout)) : livePreset(structuredClone(PRESETS[STARTER].layout));
   savedJson = api.layout ? JSON.stringify(start) : "";
   store.reset(start, "init");
   ready = true;

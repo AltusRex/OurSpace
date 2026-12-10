@@ -361,6 +361,7 @@ export function profilePage(
   friend: Html,
   scripted = false,
   stealable = false,
+  source = false,
 ): Html {
   const mine = user.username === owner.username;
   return page(
@@ -368,7 +369,7 @@ export function profilePage(
     user,
     html`<div class="profile-bar">${owner.picture ? html`<img class="avatar" src="${owner.picture}" alt="">` : ""}<h1>${owner.display_name}</h1><span class="muted">ourspace/${owner.username}</span>${owner.birthdayToday ? html` <span class="birthday-today">🎂 Birthday today!</span>` : ""}
 ${mine ? html`<a class="button small" href="/edit">Edit my profile</a>` : html`${friend} <a class="button small" href="/messages/${owner.username}">Send Message</a>`}
-<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/photos">Photos</a> <a href="/u/${owner.username}/blog">Blog</a> <a href="/u/${owner.username}/comments">Comments</a>${stealable ? html` <a href="/u/${owner.username}/steal" title="Copy a box from this profile into your editor">Steal a box</a>` : ""}</div>
+<a href="/friends/of/${owner.username}">Friends</a> <a href="/u/${owner.username}/photos">Photos</a> <a href="/u/${owner.username}/blog">Blog</a> <a href="/u/${owner.username}/comments">Comments</a>${source ? html` <a href="/u/${owner.username}/source" title="${stealable ? "See how this page is made, and steal boxes for your own" : "See what visitors see in View source"}">View source</a>` : ""}</div>
 <iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores" data-via="${owner.username}"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"

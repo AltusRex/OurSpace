@@ -240,6 +240,7 @@ export const SITE_CSS = `
 .space-join p{margin:0 0 8px}
 .steal-list{list-style:none;margin:0;padding:0}.steal-list li{padding:6px 0;border-bottom:1px solid var(--line)}.steal-list .button.small{margin:0 8px 0 0}
 .button.join,.steal button{background:var(--accent)}.button.join{background:var(--good)}
+.source h2{font-size:15px;margin:18px 0 6px;color:var(--brand-2)}.source-box-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.source-boxes details{margin:6px 0 0}.source-theme th{width:40%;font-weight:normal}
 .steal-script{max-height:260px;overflow:auto;margin:0 0 12px;padding:8px;background:var(--bg);border:1px dashed var(--line);font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 :root{--bg:#e5e5e5;--panel:#fff;--ink:#111;--muted:#555;--brand:#036;--brand-2:#6699cc;--accent:#f60;--line:#b1d0f0;--bad:#b00020;--good:#06702a;
   font:14px/1.5 Verdana,Arial,sans-serif;color:var(--ink);background:var(--bg)}

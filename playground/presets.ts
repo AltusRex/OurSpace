@@ -2,6 +2,9 @@
 import { containerType } from "../src/containers.js";
 import type { ContainerInstance, Layout } from "../src/model.js";
 
+/** What a new Custom box says (the editor's "Custom box" button). Stock, like template boxes. */
+export const STARTER_BOX_HTML = "<p>Write anything here. <b>HTML</b> works.</p>";
+
 /**
  * Templates write `{name}` where the member's display name goes. `withName` fills it in when a
  * template is loaded, HTML-escaped inside HTML boxes. Box titles keep `{name}`: the renderer fills
@@ -21,16 +24,6 @@ export function withName(layout: Layout, name: string): Layout {
     return { ...c, ...(props ? { props } : {}), ...(c.children ? { children: c.children.map(fill) } : {}) };
   };
   return { ...layout, containers: layout.containers.map(fill) };
-}
-
-/**
- * A template ready for this member: `{name}` filled in, and every box (and the boxes inside it)
- * marked as coming from a template. Visitors get no "Steal this!" button for those boxes.
- */
-export function templateLayout(layout: Layout, name: string): Layout {
-  const mark = (c: ContainerInstance): ContainerInstance => ({ ...c, fromTemplate: true, ...(c.children ? { children: c.children.map(mark) } : {}) });
-  const named = withName(layout, name);
-  return { ...named, stealMarks: true, containers: named.containers.map(mark) };
 }
 
 /** The classic two-column set of boxes most templates start from. */

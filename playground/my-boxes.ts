@@ -24,21 +24,13 @@ export interface BoxLibrary {
 export const MAX_SAVED_BOXES = 50;
 export const MAX_SAVED_BOX_BYTES = 64 * 1024;
 
-/**
- * The box as it gets saved: no place on the page (only its size), everything else kept. A saved
- * box is the member's own, so it loses the template mark and can be stolen like any box they add.
- */
+/** The box as it gets saved: no place on the page (only its size), everything else kept. */
 export function toSaved(box: ContainerInstance): ContainerInstance {
   const copy = structuredClone(box);
   const p = copy.placement as { w?: number; h?: number } | undefined;
   delete copy.placement;
   if (p && typeof p.w === "number" && typeof p.h === "number") copy.placement = { x: 0, y: 0, w: p.w, h: p.h };
   delete copy.hidden;
-  const unmark = (b: ContainerInstance) => {
-    delete b.fromTemplate;
-    b.children?.forEach(unmark);
-  };
-  unmark(copy);
   return copy;
 }
 

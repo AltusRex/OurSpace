@@ -370,7 +370,11 @@ async function photoChecks() {
 async function cleanup() {
   if (!joined) return;
   const res = await http("POST", "/settings/delete", { form: { confirm_username: username, current_key: clientKey(username, password) } });
-  check("cleanup", "test account deleted itself", res.status === 200, `HTTP ${res.status}`);
+  // Success redirects to /goodbye (post/redirect/get, since PR 71); every failure renders an error page.
+  const where = res.headers.get("location") ?? "";
+  const deleted = (res.status === 303 || res.status === 302) && new URL(where, SITE).pathname === "/goodbye";
+  check("cleanup", "test account deleted itself", deleted, `HTTP ${res.status} ${where}`);
+  if (deleted) cookie = "";
   const gone = await fetch(`${SITE}/u/${username}`, { redirect: "manual" });
   check("cleanup", "its profile is gone", gone.status === 404 || gone.status === 303 || gone.status === 302, `HTTP ${gone.status}`);
 }

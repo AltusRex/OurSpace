@@ -1,0 +1,165 @@
+<title>OurSpace Profile Builder</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!-- @playground-styles: the build copies the playground styles here, so both pages look alike. -->
+<style>
+/* Profile Builder additions on top of the playground's styles. */
+#code-tools .tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+#run[aria-pressed=true]{background:#ffcc66;border-color:#ffcc66;font-weight:bold}
+.frame-wrap #script-preview{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+#frame-outer.running #preview{visibility:hidden}
+#frame-outer.running .overlay{display:none}
+.console{list-style:none;margin:0;padding:8px 16px;flex:1;min-height:180px;overflow:auto;font:12.5px/1.5 ui-monospace,Consolas,"DejaVu Sans Mono",monospace;background:var(--code-bg)}
+.console li{padding:2px 0;border-bottom:1px solid var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.console li time{color:var(--muted);margin-right:8px}
+.console li.error{color:var(--err)}.console li.warn{color:var(--warn)}.console li.info{color:var(--muted)}.console li.event{color:var(--ok)}
+.builder-list{list-style:none;margin:0;padding:8px 16px;display:grid;gap:6px}
+.builder-list li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--rule);border-radius:4px}
+.builder-list li b{flex:1}
+.builder-list li small{color:var(--muted)}
+.editor [role=tabpanel] .script-bar button,.editor [role=tabpanel] .script-bar select{font:inherit;font-size:13px;padding:4px 8px}
+</style>
+
+
+<header class="band">
+  <div class="head">
+    <div>
+      <h1>OurSpace <b>Profile Builder</b></h1>
+      <p>Plan, design, preview and test a profile. Drag boxes, or write the CSS, HTML, Lua and JSON yourself. It all goes through the same safety checks as the live site.</p>
+    </div>
+    <div class="controls">
+
+      <button type="button" id="undo" class="edit-only" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" id="run" aria-pressed="false" title="Run your Lua scripts in the preview (Ctrl+Enter)">&#9654; Run scripts</button>
+      <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
+      <button type="button" id="save" class="primary" title="Download the .ourspace.json file (Ctrl+S)">Save file</button>
+
+
+
+      <details class="layout-tools edit-only"><summary>File and snapshots</summary><div class="layout-tools-inner">
+      <label for="preset" class="edit-only">Start from <select id="preset"></select></label>   <button type="button" id="load" class="edit-only">Open file</button> <button type="button" id="export-html" class="edit-only" title="Download the rendered profile as one HTML page">Export page</button> <button type="button" id="snap-save" class="edit-only">Take snapshot</button> <input type="file" id="load-file" accept=".json,application/json" hidden>
+      <span id="version" class="version"></span></div></details>
+    </div>
+  </div>
+</header>
+
+<main class="band">
+  <div class="work">
+    <section class="editor" aria-label="Editor">
+      <div class="mode-switch" role="group" aria-label="Editing mode">
+        <button type="button" id="tab-design" aria-pressed="true" aria-controls="pane-design">Design</button>
+        <button type="button" id="mode-code" aria-pressed="false">Code</button>
+      </div>
+      <div id="code-tools" hidden>
+        <label class="design-picker code-picker">Inspect source for <select id="code-target"><option value="">Whole profile</option></select></label>
+        <div class="tabs" role="tablist" aria-label="Code tools">
+        <button role="tab" id="tab-css" aria-controls="pane-css" aria-selected="true">CSS</button>
+        <button role="tab" id="tab-html" aria-controls="pane-html" aria-selected="false">HTML</button>
+        <button role="tab" id="tab-script" aria-controls="pane-script" aria-selected="false">Script</button>
+        <button role="tab" id="tab-boxes" aria-controls="pane-boxes" aria-selected="false">Boxes</button>
+        <button role="tab" id="tab-file" aria-controls="pane-file" aria-selected="false">File</button>
+        <button role="tab" id="tab-data" aria-controls="pane-data" aria-selected="false">Test data</button>
+        <button role="tab" id="tab-console" aria-controls="pane-console" aria-selected="false">Console <span class="badge" id="console-count" hidden>0</span></button>
+        <button role="tab" id="tab-snaps" aria-controls="pane-snaps" aria-selected="false">Snapshots</button>
+        <button role="tab" id="tab-msg" aria-controls="pane-msg" aria-selected="false">Checks <span class="badge" id="msg-count" hidden>0</span></button>
+        <button role="tab" id="tab-out" aria-controls="pane-out" aria-selected="false">Output</button>
+        </div>
+      </div>
+      <div id="pane-design" role="region" aria-labelledby="tab-design">
+        <div id="design-panel" class="design-panel"><p class="insp-note">Loading visual editor…</p></div>
+      </div>
+      <div id="pane-css" role="tabpanel" aria-labelledby="tab-css" hidden>
+        <p class="panel-note">Visual styles and your CSS share the same source. Direct rules for a box, such as <code>#about { color: purple; }</code>, populate its style controls. Advanced selectors stay in code.</p>
+        <div class="script-bar"><span id="css-target-hint"></span><button type="button" id="css-jump">Find rule</button><button type="button" id="css-add-rule">Add rule</button><label for="css-breakpoint">Breakpoint</label><select id="css-breakpoint"><option value="640">Phone (640px)</option><option value="900">Tablet (900px)</option><option value="1200">Laptop (1200px)</option></select><button type="button" id="css-responsive">Add responsive rule</button></div><textarea id="css" spellcheck="false" aria-label="Your CSS"></textarea>
+      </div>
+        <div id="pane-html" role="tabpanel" aria-labelledby="tab-html" hidden>
+          <p class="panel-note">Edit a box's HTML, including additional HTML on stock boxes. Your profile shell stays protected; scripts, forms and unsafe attributes are not allowed.</p>
+          <label for="html-field">HTML field</label><select id="html-field"></select><label for="html-node">Element</label><select id="html-node"><option value="">Whole field</option></select>
+          <div class="script-bar" id="html-tools"></div>
+          <textarea id="html-source" spellcheck="false" aria-label="HTML source"></textarea>
+          <p id="html-hint" class="panel-note" role="status"></p>
+          <p class="panel-note">Try headings, paragraphs, lists, tables, details, images and links. Inline styles follow the same safe CSS rules. See Checks for removed or changed content.</p>
+        </div>
+      <div id="pane-script" role="tabpanel" aria-labelledby="tab-script" hidden>
+        <div class="script-bar">
+          <select id="script-starter" aria-label="Add a starter script"><option value="">Add a starter script…</option></select>
+        </div>
+        <textarea id="script" spellcheck="false" aria-label="Your Lua script" placeholder="-- Your Lua script goes here. Pick a starter above to see how it works."></textarea>
+        <p id="script-status" class="panel-note" role="status"></p>
+        <p class="panel-note">Scripts run on the OurSpace site, inside your profile only. They can move, change and listen to your own boxes, by name. Any box can have its own script (pick it under "Script for"); in it, <code>self</code> is that box. Press Run scripts (Ctrl+Enter) to try them in the preview; <code>print()</code> output and errors show in the Console tab.</p>
+      </div>
+      <div id="pane-boxes" role="tabpanel" aria-labelledby="tab-boxes" hidden>
+        <p class="panel-note">The boxes on your profile, as a drag-and-drop editor would save them: type, placement, settings and styles.</p>
+        <textarea id="boxes" spellcheck="false" aria-label="Boxes"></textarea>
+      </div>
+      <div id="pane-file" role="tabpanel" aria-labelledby="tab-file" hidden>
+        <p class="panel-note">The whole <code>.ourspace.json</code> file: boxes, CSS, scripts and settings in one place. Edit it, then Apply. It is checked the same way as opening a file.</p>
+        <div class="script-bar"><button type="button" id="file-apply">Apply</button><button type="button" id="file-reset">Undo my edits here</button><button type="button" id="file-copy">Copy</button><span id="file-state" class="panel-note" role="status"></span></div>
+        <textarea id="file-source" spellcheck="false" aria-label="Layout file"></textarea>
+      </div>
+      <div id="pane-data" role="tabpanel" aria-labelledby="tab-data" hidden>
+        <p class="panel-note">The pretend profile the preview shows: name, mood, friends, comments, blog posts and shared-space data. Only for testing; it is never part of your file.</p>
+        <div class="script-bar"><label for="data-scenario">Scenario</label><select id="data-scenario"></select><button type="button" id="data-apply">Apply</button><button type="button" id="data-reset">Back to the sample</button><span id="data-state" class="panel-note" role="status"></span></div>
+        <textarea id="data-source" spellcheck="false" aria-label="Test data"></textarea>
+      </div>
+      <div id="pane-console" role="tabpanel" aria-labelledby="tab-console" hidden>
+        <div class="script-bar"><button type="button" id="console-run">&#9654; Run</button><button type="button" id="console-restart">Restart</button><button type="button" id="console-clear">Clear</button><label><input type="checkbox" id="console-spaces" checked> Pretend shared spaces save</label></div>
+        <p class="panel-note">What your scripts said while running: <code>print()</code>, errors, pauses, scores and writes to shared spaces. Nothing here leaves this page.</p>
+        <ol id="console" class="console" aria-live="polite"></ol>
+      </div>
+      <div id="pane-snaps" role="tabpanel" aria-labelledby="tab-snaps" hidden>
+        <p class="panel-note">Snapshots are saved copies of your work, kept in this browser. Take one before a big change; restoring one can be undone.</p>
+        <ul id="snaps" class="builder-list"></ul>
+      </div>
+      <div id="pane-msg" role="tabpanel" aria-labelledby="tab-msg" hidden>
+        <p class="panel-note">What was removed or changed, and why.</p>
+        <ol id="messages"></ol>
+      </div>
+      <div id="pane-out" role="tabpanel" aria-labelledby="tab-out" hidden>
+        <p class="panel-note">The CSS visitors actually get: scoped to <code>.sc-root</code>, images moved to our own server.</p>
+        <pre id="output"></pre>
+      </div>
+    </section>
+
+    <section class="stage" aria-label="Preview">
+      <div class="stage-bar">
+        <b>Preview</b>
+        <button type="button" id="edit-design" class="edit-only">Design tools</button>
+        <button type="button" id="open-checks" class="edit-only">Checks <span id="stage-check-count" class="badge" hidden></span></button>
+        <span id="design-mode-hint" class="edit-only" aria-live="polite">Click a box to edit.</span>
+        <div class="views" role="group" aria-label="Preview size">
+          <button type="button" data-view="fit" aria-pressed="true" title="Shrink the whole profile to fit">Fit</button>
+          <button type="button" data-view="actual" aria-pressed="false" title="Actual size">100%</button>
+          <button type="button" data-view="phone" aria-pressed="false" title="How it looks on a phone">Phone</button>
+        </div>
+        <label><input type="checkbox" id="autoplay"> Visitor allows autoplay</label>
+        <p id="status">Compiling…</p>
+      </div>
+      <div class="frame-outer" id="frame-outer">
+        <div class="frame-wrap" id="frame-wrap">
+          <!-- allow-same-origin lets the editor read where boxes are drawn; scripts stay off inside. -->
+          <iframe id="preview" sandbox="allow-same-origin" scrolling="no" title="Profile preview"></iframe>
+          <div id="overlay" class="overlay" aria-hidden="true"></div>
+          <!-- Running scripts gets its own opaque-origin frame (no allow-same-origin), like the live site. -->
+          <iframe id="script-preview" sandbox="allow-scripts" title="Profile preview with your scripts running" hidden></iframe>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="notes">
+    <p><b>Your work is saved in this browser</b> as you go. Save file downloads the <code>.ourspace.json</code> to open in the live editor at <code>/edit</code> (Open layout) or here again.</p>
+    <p><b>Shortcuts:</b> Ctrl+S saves the file, Ctrl+Enter runs or restarts scripts, Esc leaves Preview, Ctrl+Z and Ctrl+Y undo and redo.</p>
+    <p><b>Same rules as the site.</b> The compiler, HTML cleaner and Lua runtime here are the ones the live site uses, so anything removed here is removed there too. Pictures are stand-ins, and link checks are a quick local version of the site's.</p>
+  </div>
+</main>
+<dialog id="check-dialog" aria-labelledby="check-title">
+  <h2 id="check-title">Layout check</h2>
+  <p id="check-headline"></p>
+  <ul id="check-lines"></ul>
+  <div class="dialog-actions">
+    <button type="button" id="check-cancel">Close</button>
+    <button type="button" id="check-open" class="primary">Open it</button>
+  </div>
+</dialog>
+<script src="builder.js"></script>

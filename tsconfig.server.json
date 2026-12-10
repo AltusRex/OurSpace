@@ -6,5 +6,5 @@
     "declaration": false,
     "types": ["node"]
   },
-  "include": ["server", "test/server"]
+  "include": ["server", "test/server", "builder"]
 }

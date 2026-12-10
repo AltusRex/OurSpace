@@ -4,13 +4,15 @@
 
 `playground/index.html` and `playground/playground.js` are **built files that are committed on
 purpose**, so anyone can download the repo (even as a ZIP, on a fresh Windows install with
-nothing installed) and double-click `playground/index.html` to try SpaceCSS.
+nothing installed) and double-click `playground/index.html` to try SpaceCSS. The same goes for
+the Profile Builder: `builder/index.html` and `builder/builder.js`, built by the same command.
 
 That only works if they stay in sync with the code. So:
 
-- **Never edit them by hand.** Edit `playground/template.html`, `playground/*.ts` or `src/`.
+- **Never edit them by hand.** Edit `playground/template.html`, `builder/template.html`,
+  `playground/*.ts`, `builder/*.ts` or `src/`.
 - **Rebuild before every commit** that touches `src/`, `playground/`, the build script or
-  `package.json`: `npm run playground`, then commit the two built files with your change.
+  `package.json`: `npm run playground`, then commit the built files with your change.
 
 Three things enforce this:
 

@@ -96,6 +96,20 @@ export function isCustomBox(box: ContainerInstance, stock: StockHtml): boolean {
   return check(box, 0);
 }
 
+/** The narrowest box that gets a "Steal this!" tag on the page; smaller ones are listed in View source instead. */
+export const MIN_TAG_WIDTH = 120;
+
+/**
+ * Whether a box is too small for the tag on the page: a free-placement box narrower than
+ * MIN_TAG_WIDTH, like a falling snowflake or a sticker. It can still be stolen from View source.
+ * (The page's CSS also hides the tag on any free box that renders narrower, as a backstop.)
+ */
+export function taglessBox(layout: Pick<Layout, "canvas"> | null | undefined, box: ContainerInstance): boolean {
+  if ((layout?.canvas as { mode?: unknown } | undefined)?.mode !== "free") return false;
+  const w = (box.placement as { w?: unknown } | undefined)?.w;
+  return typeof w === "number" && w < MIN_TAG_WIDTH;
+}
+
 /** Every script in a box tree. */
 export function boxScripts(box: ContainerInstance): string[] {
   const out: string[] = [];

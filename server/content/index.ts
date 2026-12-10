@@ -10,7 +10,7 @@
  */
 import { hasScripts, renderProfileDocument, profileHeaders, type CompiledProfile } from "../../src/index.js";
 import type { Layout } from "../../src/model.js";
-import { stealableBoxes } from "../../src/steal.js";
+import { stealableBoxes, taglessBox } from "../../src/steal.js";
 import { STOCK_HTML } from "../../playground/stock.js";
 import { ConfigError, deriveKeys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
@@ -172,7 +172,10 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
 /** The boxes that get "Steal this!": decided from the saved layout, the same way the steal pages decide. */
 function stealIdsOf(layoutJson: string | null): string[] {
   try {
-    return layoutJson ? stealableBoxes(JSON.parse(layoutJson) as Layout, STOCK_HTML).map((b) => b.id) : [];
+    if (!layoutJson) return [];
+    const layout = JSON.parse(layoutJson) as Layout;
+    // Boxes too small for the tag (a snowflake, a sticker) are stolen from View source instead.
+    return stealableBoxes(layout, STOCK_HTML).filter((b) => !taglessBox(layout, b)).map((b) => b.id);
   } catch {
     return [];
   }

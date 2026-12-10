@@ -37,6 +37,21 @@ await build({
   logLevel: "warning",
 });
 
+// The photo library's script (drop zone, bulk selection, profile picture cropper): /static/photos.js.
+await build({
+  absWorkingDir: root,
+  entryPoints: ["server/site/photos-client/main.ts"],
+  outfile: `${out}/photos.js`,
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  minify: true,
+  legalComments: "none",
+  banner: { js: LICENSE_BANNER },
+  logLevel: "warning",
+});
+
 // Same look as the playground: reuse its stylesheet, plus a few rules for living inside the site.
 const template = readFileSync("playground/template.html", "utf8");
 const css = /<style>([\s\S]*?)<\/style>/.exec(template)[1];
@@ -54,4 +69,4 @@ body.editor-page{margin:0}
 .script-help li{margin:3px 0}
 `;
 writeFileSync(`${out}/editor.css`, css + extra);
-console.log(`${out}/editor.js + editor.css`);
+console.log(`${out}/editor.js + editor.css + photos.js`);

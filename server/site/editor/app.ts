@@ -126,6 +126,28 @@ let username = "";
 let savedJson = "";
 let ready = false;
 
+/** Makes one of the member's photos pickable (dropdown and thumbnail). False if it looks wrong. */
+function addPhoto(p: { ref: string; url: string; caption: string }): boolean {
+  if (!/^media:photo-\d+$/.test(p.ref) || !/^https?:\/\//.test(p.url)) return false;
+  PHOTO_URLS[p.ref] = p.url;
+  MEDIA_PICKER.labels[p.ref] = `Your photo: ${p.caption || p.ref.slice("media:photo-".length)}`;
+  MEDIA_PICKER.thumbs[p.ref] = p.url;
+  return true;
+}
+
+// Upload straight from a Picture box: same endpoint and checks as the photo library.
+MEDIA_PICKER.uploadPhoto = async (file: File) => {
+  if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type)) throw new Error("Pick a JPEG, PNG, GIF or WebP picture.");
+  if (file.size > 8 * 1024 * 1024) throw new Error("That picture is bigger than 8 MB.");
+  const body = new FormData();
+  body.append("file", file);
+  const res = await fetch("/api/photos/upload", { method: "POST", body, credentials: "same-origin" });
+  const out = (await res.json().catch(() => ({}))) as { photos?: { ref: string; url: string; caption: string }[]; error?: string };
+  const photo = out.photos?.[0];
+  if (!res.ok || !photo || !addPhoto(photo)) throw new Error(out.error ?? "That upload didn't work. Try again.");
+  return photo.ref;
+};
+
 function loadAudio(tracks: ProfileApi["audio"] = []) {
   for (const key of Object.keys(AUDIO_URLS)) delete AUDIO_URLS[key];
   MEDIA_PICKER.audioLabels = {};
@@ -482,11 +504,7 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   username = api.username;
   data = api.data;
   loadAudio(api.audio);
-  for (const p of api.photos ?? []) {
-    if (!/^media:photo-\d+$/.test(p.ref) || !/^https?:\/\//.test(p.url)) continue;
-    PHOTO_URLS[p.ref] = p.url;
-    MEDIA_PICKER.labels[p.ref] = `Your photo: ${p.caption || p.ref.slice("media:photo-".length)}`;
-  }
+  for (const p of api.photos ?? []) addPhoto(p);
   const loaded = api.layout ? readLayoutFile(api.layout).layout : null;
   // An older saved layout gets its template marks now, so boxes added from here on stay stealable.
   const start = loaded ? adoptLegacyLayout(loaded) : livePreset(structuredClone(PRESETS.free.layout));

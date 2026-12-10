@@ -212,6 +212,9 @@ async function main() {
     check("site", "a save from another origin is refused", res.status >= 400, `HTTP ${res.status}`);
   }
 
+  // 2b. Photo uploads and profile picture crops: only real pictures get in, only from OurSpace.
+  await photoChecks();
+
   let pw;
   try {
     pw = await import("playwright");
@@ -310,6 +313,58 @@ async function main() {
   } finally {
     await browser?.close();
   }
+}
+
+const enc = (t) => [...t].map((c) => c.charCodeAt(0));
+/** A tiny JPEG-shaped file with a GPS note in its EXIF block (stripped on upload). */
+const TINY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 19, ...enc("Exif\0\0GPS 37.77N!"), 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 1, 2, 3, 0xff, 0xd9]);
+
+async function sendFile(path, bytes, name, type, origin = SITE) {
+  const form = new FormData();
+  form.append("file", new File([bytes], name, { type }));
+  return fetch(SITE + path, { method: "POST", headers: { Cookie: cookie, Origin: origin }, body: form, redirect: "manual" });
+}
+
+async function photoChecks() {
+  const area = "photos";
+  const first = await sendFile("/api/photos/upload", TINY_JPEG, "me.jpg", "image/jpeg");
+  if (first.status === 503) return void check(area, "photos are switched off here (skipped)", true);
+  const out = await first.json().catch(() => ({}));
+  const photo = out.photos?.[0];
+  if (!check(area, "a real picture uploads through the drag-and-drop API", first.status === 200 && photo, `HTTP ${first.status} ${out.error ?? ""}`)) return;
+  const attacks = [
+    ["an SVG with script", '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "cute.svg", "image/svg+xml"],
+    ["HTML named .jpg", "<!doctype html><script>alert(document.cookie)</script>", "photo.jpg", "image/jpeg"],
+    ["a polyglot starting with HTML", "<html><body onload=alert(1)>\xff\xd8\xff", "poly.jpg", "image/jpeg"],
+  ];
+  for (const [what, text, name, type] of attacks) {
+    const up = await sendFile("/api/photos/upload", new TextEncoder().encode(text), name, type);
+    check(area, `upload refuses ${what}`, up.status === 415, `HTTP ${up.status}`);
+    const crop = await sendFile(`/photos/${photo.id}/crop`, new TextEncoder().encode(text), name, type);
+    check(area, `profile picture crop refuses ${what}`, crop.status === 415, `HTTP ${crop.status}`);
+  }
+  const cross = await sendFile("/api/photos/upload", TINY_JPEG, "x.jpg", "image/jpeg", "https://evil.test");
+  check(area, "an upload from another origin is refused", cross.status === 403, `HTTP ${cross.status}`);
+  const crossCrop = await sendFile(`/photos/${photo.id}/crop`, TINY_JPEG, "x.jpg", "image/jpeg", "https://evil.test");
+  check(area, "a crop from another origin is refused", crossCrop.status === 403, `HTTP ${crossCrop.status}`);
+  const crop = await sendFile(`/photos/${photo.id}/crop`, TINY_JPEG, "picture.jpg", "image/jpeg");
+  const cropped = await crop.json().catch(() => ({}));
+  check(area, "a real crop is saved", crop.status === 200 && typeof cropped.url === "string", `HTTP ${crop.status} ${cropped.error ?? ""}`);
+  for (const [what, url] of [["photo", photo.url], ["crop", cropped.url]]) {
+    if (!url?.startsWith(CONTENT + "/p/")) {
+      check(area, `${what} is served from the content origin`, false, String(url));
+      continue;
+    }
+    const res = await fetch(url);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    check(area, `${what}: served sandboxed, nosniff, as a picture`, /sandbox/.test(res.headers.get("content-security-policy") ?? "") && res.headers.get("x-content-type-options") === "nosniff" && /^image\//.test(res.headers.get("content-type") ?? ""));
+    check(area, `${what}: readable only by the site (CORS)`, res.headers.get("access-control-allow-origin") === new URL(SITE).origin && !res.headers.get("access-control-allow-credentials"), res.headers.get("access-control-allow-origin") ?? "none");
+    check(area, `${what}: location data stripped`, !bytes.includes(Buffer.from("GPS")));
+  }
+  // Tidy up now; deleting the account would remove them anyway.
+  await http("POST", "/photos/bulk", { form: { ids: String(photo.id), action: "delete", confirm: "1" } });
+  const gone = cropped.url ? await fetch(cropped.url) : null;
+  check(area, "deleting the photo removes its crop too", !gone || gone.status === 404, gone ? `HTTP ${gone.status}` : "");
 }
 
 async function cleanup() {

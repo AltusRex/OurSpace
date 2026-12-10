@@ -8,6 +8,7 @@ import type { D1Database } from "../shared/d1.js";
 import { html, type Html } from "../shared/html.js";
 import { readForm, redirect } from "../shared/http.js";
 import { hustleCheck } from "../shared/hustle.js";
+import { PICTURE } from "../shared/profile-data.js";
 import { notFound, page, type Ctx } from "./context.js";
 import { findUser, relation, safeBack } from "./friends.js";
 import { BLOCKED_MESSAGE, BLOCKED_SQL, blockState } from "./safety.js";
@@ -51,7 +52,7 @@ export async function loadComments(db: D1Database, profileId: number, viewerId: 
   const rows = await db
     .prepare(
       `SELECT c.id, c.author_id, u.username, u.display_name, c.body, c.created_at, c.pending,
-         (SELECT p.object_key FROM photos p WHERE p.id = u.picture_photo_id AND p.user_id = u.id) AS picture
+         ${PICTURE("u")} AS picture
        FROM comments c JOIN users u ON u.id = c.author_id
        WHERE c.profile_id = ?1 AND (c.pending = 0 OR c.author_id = ?2 OR c.profile_id = ?2)
        ORDER BY c.pending DESC, c.created_at DESC, c.id DESC LIMIT ?3`,

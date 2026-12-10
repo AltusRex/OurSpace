@@ -20,7 +20,7 @@ function contentHash(text: string): string {
   return (h >>> 0).toString(36);
 }
 
-export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string } = {}): Html {
+export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string; photos?: boolean } = {}): Html {
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -30,6 +30,7 @@ export function page(title: string, user: SessionUser | null, content: Html, opt
 <title>${title} | OurSpace</title>
 <link rel="stylesheet" href="/static/site.css?v=${ASSET_VERSION}">
 ${opts.script ? html`<script src="/static/auth.js?v=${ASSET_VERSION}" defer></script>` : ""}
+${opts.photos ? html`<script src="/static/photos.js?v=${ASSET_VERSION}" defer></script>` : ""}
 </head>
 <body${opts.bodyClass ? html` class="${opts.bodyClass}"` : ""}>
 <header class="bar"><nav class="bar-inner" aria-label="Main">
@@ -243,8 +244,8 @@ ${panel(
   );
 }
 
-export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, birthday: Html, error?: string, saved = false): Html {
-  return page("Profile details", user, panel("Profile management", html`
+export function profileSettingsPage(user: SessionUser, fields: { displayName: string; headline: string; mood: string }, birthday: Html, error?: string, saved = false, picture?: Html): Html {
+  return page("Profile details", user, html`${picture ? panel("Profile picture", picture, "narrow") : ""}${panel("Profile management", html`
     <p><a href="/settings">Account and security settings</a> · <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a> · <a href="/u/${user.username}/blog">My blog</a></p>
     ${errorLine(error)}${saved && !error ? html`<p class="ok" role="status">Your profile details are saved.</p>` : ""}
     <p>Your username <b>${user.username}</b> is your permanent sign-in name and profile address. Your display name can be anything within the site rules.</p>
@@ -255,7 +256,7 @@ export function profileSettingsPage(user: SessionUser, fields: { displayName: st
       ${birthday}
       <p class="hint">These details are plain text and are visible to members. They update the profile header without changing your design. Leave optional fields blank to clear them.</p>
       <button type="submit">Save details</button>
-    </form><p><a href="/u/${user.username}">View your profile</a></p>`, "narrow"));
+    </form><p><a href="/u/${user.username}">View your profile</a></p>`, "narrow")}`, { photos: !!picture });
 }
 
 export interface InviteRow {

@@ -7,10 +7,12 @@
  * The stock looks live here and nowhere else in the member's editor.
  */
 import { PRESETS, withName } from "../../playground/presets.js";
+import { STOCK_HTML } from "../../playground/stock.js";
+import { isCustomBox, stockHtml } from "../../src/steal.js";
 import type { ContainerInstance, Layout } from "../../src/model.js";
 import { canScript, loadSettings } from "../shared/settings.js";
 import { html, type Html } from "../shared/html.js";
-import { readForm, redirect } from "../shared/http.js";
+import { getCookie, readForm, redirect } from "../shared/http.js";
 import { PICTURE } from "../shared/profile-data.js";
 import { page, type Ctx } from "./context.js";
 import { checkDetails, CONTROL_CHARS } from "./details.js";
@@ -171,6 +173,69 @@ function placeBelow(layout: Layout, boxes: ContainerInstance[]): ContainerInstan
   return boxes.map((b) => ({ ...b, id: fresh(b.id) }));
 }
 
+/* ---------------------------------------------------------------- starter profiles */
+
+const squash = (s: unknown) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "");
+const PRESET_LAYOUTS = Object.values(PRESETS).map((p) => p.layout);
+const STOCK_CSS = new Set(PRESET_LAYOUTS.map((l) => squash(l.css)));
+const STOCK_THEMES = new Set(PRESET_LAYOUTS.map((l) => JSON.stringify(l.theme ?? {})));
+/** Every template's About me and Who I'd like to meet text, as patterns ({name} = any name). */
+const STOCK_BLURBS = stockHtml([{ containers: PRESET_LAYOUTS.flatMap((l) => collectBlurbs(l.containers)) }]);
+const STOCK_INTERESTS = new Set<string>();
+for (const l of PRESET_LAYOUTS) visit(l.containers, (b) => { if (b.type === "interests") for (const k of INTEREST_KEYS) if (squash(b.props?.[k])) STOCK_INTERESTS.add(squash(b.props?.[k])); });
+
+function visit(list: ContainerInstance[] | undefined, fn: (b: ContainerInstance) => void, depth = 0): void {
+  if (!Array.isArray(list) || depth > 8) return;
+  for (const b of list) {
+    if (!b || typeof b !== "object") continue;
+    fn(b);
+    visit(b.children, fn, depth + 1);
+  }
+}
+
+/** Template blurbs as stand-in Custom boxes, so stockHtml can turn them into patterns. */
+function collectBlurbs(list: ContainerInstance[]): ContainerInstance[] {
+  const out: ContainerInstance[] = [];
+  visit(list, (b) => {
+    if (b.type !== "blurbs") return;
+    for (const k of ["aboutMe", "meet"]) if (typeof b.props?.[k] === "string") out.push({ id: "x", type: "box", props: { html: b.props[k] } });
+  });
+  return out;
+}
+
+const stockBlurb = (v: unknown) => {
+  const t = squash(v);
+  return !t || STOCK_BLURBS.exact.has(t) || STOCK_BLURBS.patterns.some((re) => re.test(t));
+};
+
+/**
+ * Whether a member's profile is still a starter: never designed, or a stock look nobody has
+ * made their own yet (no words of their own in About me or Interests, no custom boxes or
+ * scripts, and the look's own CSS and colours). These members get nudged to "Make it yours";
+ * anyone who has customized their page doesn't.
+ */
+export function isStarterProfile(layoutJson: string | null | undefined): boolean {
+  if (!layoutJson) return true;
+  let layout: Layout;
+  try {
+    layout = JSON.parse(layoutJson) as Layout;
+  } catch {
+    return true;
+  }
+  if (!layout || !Array.isArray(layout.containers)) return true;
+  if (squash(layout.script)) return false;
+  if (squash(layout.css) && !STOCK_CSS.has(squash(layout.css))) return false;
+  if (layout.theme && Object.keys(layout.theme).length && !STOCK_THEMES.has(JSON.stringify(layout.theme))) return false;
+  let own = false;
+  visit(layout.containers, (b) => {
+    if (own) return;
+    if (isCustomBox(b, STOCK_HTML)) own = true;
+    else if (b.type === "blurbs" && (!stockBlurb(b.props?.aboutMe) || !stockBlurb(b.props?.meet))) own = true;
+    else if (b.type === "interests" && INTEREST_KEYS.some((k) => squash(b.props?.[k]) && !STOCK_INTERESTS.has(squash(b.props?.[k])))) own = true;
+  });
+  return !own;
+}
+
 /* ---------------------------------------------------------------- page */
 
 export interface WelcomeValues {
@@ -276,8 +341,22 @@ export async function welcomePost(ctx: Ctx, u: SessionUser): Promise<Response> {
 /** How long a new member sees the "Make it yours" checklist on Home. */
 export const CHECKLIST_DAYS = 14;
 
+/** "Not now" on the Home nudge hides it for a while, on this browser. */
+const LATER_COOKIE = "__Host-ourspace_setup_later";
+const LATER_DAYS = 30;
+
+export function laterPost(): Response {
+  return redirect("/", { "Set-Cookie": `${LATER_COOKIE}=1; Path=/; Max-Age=${LATER_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` });
+}
+
+/** Whether this member's profile is still a starter (see isStarterProfile). */
+export async function starterProfile(ctx: Ctx, u: SessionUser): Promise<boolean> {
+  const row = await ctx.db.prepare("SELECT layout_json FROM profiles WHERE user_id = ?").bind(u.id).first<{ layout_json: string | null }>();
+  return isStarterProfile(row?.layout_json);
+}
+
 interface Progress {
-  designed: number;
+  layout_json: string | null;
   picture: string | null;
   friends: number;
   bulletins: number;
@@ -290,7 +369,7 @@ export async function makeItYoursPanel(ctx: Ctx, u: SessionUser): Promise<Html> 
   const p = await ctx.db
     .prepare(
       `SELECT
-         EXISTS (SELECT 1 FROM profiles WHERE user_id = u.id AND layout_json IS NOT NULL) AS designed,
+         (SELECT layout_json FROM profiles WHERE user_id = u.id) AS layout_json,
          ${PICTURE("u")} AS picture,
          (SELECT COUNT(*) FROM friends WHERE user_id = u.id AND status = 'accepted') AS friends,
          (SELECT COUNT(*) FROM bulletins WHERE author_id = u.id) AS bulletins,
@@ -300,9 +379,18 @@ export async function makeItYoursPanel(ctx: Ctx, u: SessionUser): Promise<Html> 
     )
     .bind(u.id)
     .first<Progress>();
-  if (!p || ctx.now - p.joined > CHECKLIST_DAYS * 86400) return html``;
+  if (!p) return html``;
+  const starter = isStarterProfile(p.layout_json);
+  if (ctx.now - p.joined > CHECKLIST_DAYS * 86400) {
+    // Past the first weeks, only a profile that's still a starter gets a nudge, and "Not now" hides it.
+    if (!starter || getCookie(ctx.req, LATER_COOKIE)) return html``;
+    return html`<section class="panel make-it-yours"><h1>Make it yours</h1><div class="body">
+<p>Your profile still has the starter look. Answer a few questions and we'll fill it in for you. It takes about two minutes.</p>
+<form method="post" action="/welcome/later" class="nudge-actions"><a class="button small" href="/welcome">Make it yours</a> <button type="submit" class="small secondary">Not now</button></form>
+</div></section>`;
+  }
   const steps: [boolean, string, string][] = [
-    [!!p.designed, "Set up your profile", "/welcome"],
+    [!starter, "Set up your profile", "/welcome"],
     [!!p.picture, "Add a profile picture", "/settings/profile"],
     [p.friends >= 2, "Add a friend", "/people"],
     [p.comments > 0, "Leave someone a comment", "/people"],

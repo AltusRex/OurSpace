@@ -105,6 +105,8 @@ body.editor-page{margin:0}
 .save-state{font-size:13px;color:#dbe6ff}
 .save-state.unsaved{color:#ffcc66;font-weight:bold}
 .controls a.button-link{color:#fff;font-size:14px}
+.setup-nudge{max-width:1800px;margin:0 auto 12px;padding:8px 12px;border:1px solid #ffcc66;border-radius:6px;background:#fff8e1;color:#3b2f00;font-size:14px}
+.setup-nudge a{color:#0b1a40;font-weight:bold}
 .controls a.start-over{display:inline-flex;align-items:center;min-height:36px;box-sizing:border-box;padding:6px 10px;border:1px solid #8fb0e8;border-radius:4px;color:#fff;font-size:14px;text-decoration:none}
 .controls a.start-over:hover{background:rgba(255,255,255,.12)}
 #script-preview{display:block;width:100%;height:75vh;border:0;background:#fff}

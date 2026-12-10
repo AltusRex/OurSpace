@@ -1,6 +1,8 @@
 /** UX audit pass 2: Home, the authenticator setup on phones, and form posts that redirect. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { BOOT, call, inviteLink, join, makeEnv, type Env } from "./harness.js";
+import { PRESETS, withName } from "../../playground/presets.js";
+import { isStarterProfile } from "../../server/site/welcome.js";
+import { BOOT, call, cookieFrom, inviteLink, join, makeEnv, type Env } from "./harness.js";
 
 let env: Env;
 let writer: string;
@@ -136,5 +138,57 @@ describe("make it yours", () => {
     env.DB.raw.prepare("UPDATE users SET created_at = created_at - 15 * 86400").run();
     home = await (await call(env, "GET", "/", { cookie: writer })).text();
     expect(home).not.toContain("Make it yours");
+  });
+});
+
+describe("starter profiles get nudged to Make it yours", () => {
+  const preset = (key: string) => {
+    const l = JSON.parse(JSON.stringify(PRESETS[key].layout).replace(/"media:song"/g, '""'));
+    return JSON.stringify(withName(l, "Pal <3"));
+  };
+  const edit = (key: string, fn: (l: { containers: { type: string; props?: Record<string, unknown> }[]; css?: string; script?: string }) => void) => {
+    const l = JSON.parse(preset(key));
+    fn(l);
+    return JSON.stringify(l);
+  };
+
+  it("treats no profile and untouched templates as starters", () => {
+    expect(isStarterProfile(null)).toBe(true);
+    for (const key of Object.keys(PRESETS).filter((k) => k !== "attack")) expect(isStarterProfile(preset(key)), key).toBe(true);
+    // Settings-only changes (a box moved, removed or added from the toolbox) don't count.
+    expect(isStarterProfile(edit("classic", (l) => { l.containers.reverse(); l.containers.pop(); }))).toBe(true);
+  });
+
+  it("leaves customized profiles alone", () => {
+    expect(isStarterProfile(edit("classic", (l) => { l.containers.find((c) => c.type === "blurbs")!.props!.aboutMe = "<p>my own words</p>"; }))).toBe(false);
+    expect(isStarterProfile(edit("classic", (l) => { l.containers.find((c) => c.type === "interests")!.props!.music = "Paramore"; }))).toBe(false);
+    expect(isStarterProfile(edit("classic", (l) => { l.css = "#me { color: red; }"; }))).toBe(false);
+    expect(isStarterProfile(edit("classic", (l) => { l.script = "print('hi')"; }))).toBe(false);
+    expect(isStarterProfile(edit("classic", (l) => { l.containers.push({ type: "box", props: { html: "<p>hello there</p>" } }); }))).toBe(false);
+  });
+
+  const setLayout = (json: string | null) => env.DB.raw.prepare("UPDATE profiles SET layout_json = ? WHERE user_id = (SELECT id FROM users WHERE username = 'writer')").run(json);
+  const age = () => env.DB.raw.prepare("UPDATE users SET created_at = created_at - 30 * 86400").run();
+  const home = async (cookie = writer) => (await call(env, "GET", "/", { cookie })).text();
+
+  it("nudges older members with a starter profile on Home, until they say not now", async () => {
+    age();
+    setLayout(preset("classic"));
+    expect(await home()).toContain("Your profile still has the starter look.");
+    const later = await call(env, "POST", "/welcome/later", { cookie: writer, form: {} });
+    expect(later.status).toBe(303);
+    expect(later.headers.get("Set-Cookie")).toMatch(/^__Host-ourspace_setup_later=1;.*Max-Age=2592000/);
+    expect(await home(`${writer}; ${cookieFrom(later)}`)).not.toContain("starter look");
+    setLayout(edit("classic", (l) => { l.css = "#me { color: red; }"; }));
+    expect(await home()).not.toContain("Make it yours");
+  });
+
+  it("counts a starter as not set up in the first-weeks checklist, and hints in the editor", async () => {
+    setLayout(preset("emo"));
+    expect(await home()).toContain('<a href="/welcome">Set up your profile</a>');
+    expect(await (await call(env, "GET", "/edit", { cookie: writer })).text()).toContain('class="setup-nudge"');
+    setLayout(edit("emo", (l) => { l.containers.find((c) => c.type === "blurbs")!.props!.aboutMe = "<p>mine</p>"; }));
+    expect(await home()).toContain("<s>Set up your profile</s>");
+    expect(await (await call(env, "GET", "/edit", { cookie: writer })).text()).not.toContain('class="setup-nudge"');
   });
 });

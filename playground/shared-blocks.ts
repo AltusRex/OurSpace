@@ -50,17 +50,17 @@ export function setupSharedBlocks(store: Store, editor: Editor, base = "/api/lib
   };
 
   editor.inspectorExtras.push((b) => {
-    const share = button("Share in the block library", async () => {
+    const share = button("Share in the box library", async () => {
       const hit = findBox(store.layout.containers, b.id);
       if (!hit) return;
-      const name = prompt("Name your block. Every member will see it in the block library:", hit.box.title || hit.box.id)?.trim();
+      const name = prompt("Name your box. Every member will see it in the box library:", hit.box.title || hit.box.id)?.trim();
       if (!name) return;
       const description = prompt("Say what it does, in a sentence (optional):", "")?.trim() ?? "";
       try {
         const portable = snapshotBoxStyles(store.layout, hit.box);
         if (!portable) throw new Error("Finish Your CSS before sharing this box so its visual styles go with it.");
         await call(base, { method: "POST", body: JSON.stringify({ name: name.slice(0, 60), description: description.slice(0, 300), box: toSaved(portable) }) });
-        message = `Shared "${name.slice(0, 60)}". Members can add it from the block library.`;
+        message = `Shared "${name.slice(0, 60)}". Members can add it from the box library.`;
         await load();
       } catch (e) {
         message = (e as Error).message;
@@ -69,8 +69,8 @@ export function setupSharedBlocks(store: Store, editor: Editor, base = "/api/lib
       editor.renderPanel();
     });
     return section(
-      "Block library",
-      note("Share a copy of this box, with its style, the boxes inside it and its script, for any member to add to their profile. Shared blocks are public to members."),
+      "Box library",
+      note("Share a copy of this box, with its style, the boxes inside it and its script, for any member to add to their profile. Shared boxes are public to members."),
       share,
       ...(message && sharedFrom === b.id ? [note(message)] : []),
     );
@@ -80,16 +80,16 @@ export function setupSharedBlocks(store: Store, editor: Editor, base = "/api/lib
     const rows: HTMLElement[] = [];
     const search = document.createElement("input");
     search.type = "search";
-    search.placeholder = "Search shared blocks";
+    search.placeholder = "Search shared boxes";
     search.maxLength = 60;
     search.value = query;
-    search.setAttribute("aria-label", "Search the block library");
+    search.setAttribute("aria-label", "Search the box library");
     search.addEventListener("change", () => {
       query = search.value.trim();
       void load();
     });
     rows.push(search);
-    if (loaded && !blocks.length) rows.push(note(query ? "No blocks match that search." : "Nobody has shared a block yet."));
+    if (loaded && !blocks.length) rows.push(note(query ? "No boxes match that search." : "Nobody has shared a box yet."));
     for (const item of blocks.slice(0, 20)) {
       const row = document.createElement("div");
       row.className = "my-box";
@@ -98,7 +98,7 @@ export function setupSharedBlocks(store: Store, editor: Editor, base = "/api/lib
       row.append(b);
       if (item.mine) {
         const del = button("✕", async () => {
-          if (!confirm(`Take "${item.name}" out of the block library? Copies already on profiles stay.`)) return;
+          if (!confirm(`Take "${item.name}" out of the box library? Copies already on profiles stay.`)) return;
           sharedFrom = "";
           try {
             await call(`${base}/${encodeURIComponent(item.id)}/delete`, { method: "POST", body: "{}" });
@@ -108,7 +108,7 @@ export function setupSharedBlocks(store: Store, editor: Editor, base = "/api/lib
           }
           await load();
         }, "link");
-        del.setAttribute("aria-label", `Take ${item.name} out of the block library`);
+        del.setAttribute("aria-label", `Take ${item.name} out of the box library`);
         row.append(del);
       }
       rows.push(row);
@@ -120,7 +120,7 @@ export function setupSharedBlocks(store: Store, editor: Editor, base = "/api/lib
     more.textContent = "Browse the whole library";
     rows.push(more);
     if (message && !sharedFrom) rows.push(note(message));
-    return section("Block library", ...rows);
+    return section("Box library", ...rows);
   });
 
   void load();

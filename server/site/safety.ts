@@ -142,7 +142,7 @@ ${box(
 )}
 ${box(
   "Delete everything",
-  html`<p>This deletes your account and everything in it, right now: your profile, layout, blog, comments you wrote or received, messages, bulletins, friends, scores and feedback. There's no undo and no grace period.</p>
+  html`<p>This deletes your account and everything in it, right now: your profile, layout, photos and albums, music tracks, blog, comments you wrote or received, messages, bulletins, friends, saved and shared boxes, scores and feedback. There's no undo and no grace period.</p>
 <details><summary>Delete my account</summary>
 <form method="post" action="/settings/delete" data-derive data-username="${me.username}">
 <label for="confirm-username">Type your username (<b>${me.username}</b>) to confirm</label>

@@ -29,29 +29,13 @@ export function page(title: string, user: SessionUser | null, content: Html, opt
 <meta name="referrer" content="same-origin">
 <title>${title} | OurSpace</title>
 <link rel="stylesheet" href="/static/site.css?v=${ASSET_VERSION}">
-${opts.script ? html`<script src="/static/auth.js?v=${ASSET_VERSION}" defer></script>` : ""}
+<script src="/static/auth.js?v=${ASSET_VERSION}" defer></script>
 ${opts.photos ? html`<script src="/static/photos.js?v=${ASSET_VERSION}" defer></script>` : ""}
 </head>
 <body${opts.bodyClass ? html` class="${opts.bodyClass}"` : ""}>
 <header class="bar"><nav class="bar-inner" aria-label="Main">
 <a class="logo" href="/">Our<span>Space</span></a>
-${
-  user
-    ? html`<a class="nav" href="/u/${user.username}">My profile</a>
-<a class="nav" href="/edit">Edit</a>
-<a class="nav" href="/bulletins">Bulletins</a>
-<a class="nav" href="/u/${user.username}/blog">Blog</a>
-<a class="nav" href="/library">Blocks</a>
-<a class="nav" href="/u/${user.username}/photos">Photos</a>
-<a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
-<a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
-${user.can_invite || user.is_admin ? html`<a class="nav" href="/invites">Invite</a>` : ""}
-<a class="nav" href="/settings">Settings</a>
-${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
-<a class="nav" href="/feedback">Feedback</a>
-<form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form>`
-    : html`<a class="nav" href="/login">Sign in</a>`
-}
+${user ? navLinks(user) : html`<a class="nav" href="/login">Sign in</a>`}
 </nav></header>
 <main>
 ${content}
@@ -59,6 +43,23 @@ ${content}
 <footer class="site-foot"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/licenses">Licenses</a> · <a href="https://github.com/AltusRex/OurSpace" rel="noopener noreferrer">Source</a></footer>
 </body>
 </html>`;
+}
+
+/** The main menu, the same on every signed-in page (the editor too). */
+export function navLinks(user: SessionUser): Html {
+  return html`<a class="nav" href="/u/${user.username}">My profile</a>
+<a class="nav" href="/edit">Edit</a>
+<a class="nav" href="/bulletins">Bulletins</a>
+<a class="nav" href="/u/${user.username}/blog">Blog</a>
+<a class="nav" href="/library">Box library</a>
+<a class="nav" href="/u/${user.username}/photos">Photos</a>
+<a class="nav" href="/messages">Messages${user.unread ? html` <span class="count">${user.unread}</span>` : ""}</a>
+<a class="nav" href="/friends">Friends${user.requests ? html` <span class="count">${user.requests}</span>` : ""}</a>
+${user.can_invite || user.is_admin ? html`<a class="nav" href="/invites">Invite</a>` : ""}
+<a class="nav" href="/settings">Settings</a>
+${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
+<a class="nav" href="/feedback">Feedback</a>
+<form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form>`;
 }
 
 const panel = (title: string, body: Html, cls = "") =>
@@ -84,14 +85,15 @@ No ads, no algorithms, no hustle.</p>
 <a href="/edit">Decorate your profile</a>, post a <a href="/bulletins">bulletin</a>, find people below, and leave them a comment.</p>`)}${extra ?? ""}`);
 }
 
-export function loginPage(opts: { username?: string; error?: string } = {}): Html {
+export function loginPage(opts: { username?: string; error?: string; next?: string } = {}): Html {
+  const next = opts.next && opts.next !== "/" ? opts.next : "";
   return page(
     "Sign in",
     null,
     panel(
       "Sign in",
-      html`${errorLine(opts.error)}
-<form method="post" action="/login" data-derive>
+      html`${errorLine(opts.error)}${next && !opts.error ? html`<p>Sign in to see that page. You'll go straight there.</p>` : ""}
+<form method="post" action="/login" data-derive>${next ? html`<input type="hidden" name="next" value="${next}">` : ""}
 <label for="username">Username</label>
 <input type="text" id="username" name="username" value="${opts.username ?? ""}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
 <label for="password">Password</label>
@@ -109,12 +111,13 @@ export function loginPage(opts: { username?: string; error?: string } = {}): Htm
 /** The scan-or-type authenticator block, plus the code field that proves it worked. */
 function authenticatorFields(secretB32: string, account: string): Html {
   const uri = otpauthUri(secretB32, account);
-  return html`<p>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password, ...).
-It's how you get back in if you forget your password. There's no email reset.</p>
+  return html`<p>An authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password, ...) is your only way back in if you forget your password. There's no email reset.</p>
+<p class="auth-phone"><b>Signing up on your phone?</b> Install an authenticator app first, then tap:<br><a class="button" href="${uri}">Add OurSpace to my authenticator app</a><br><span class="hint">If nothing opens, copy the key below and paste it into the app as a new account.</span></p>
+<p class="auth-desk"><b>On a computer?</b> Scan this with the app on your phone:</p>
 ${trusted(qrSvg(uri, "QR code for your authenticator app"))}
-<details><summary>Can't scan? Type this key instead</summary><code class="secret">${secretB32.replace(/(.{4})/g, "$1 ").trim()}</code></details>
+<details><summary>Or type this key into the app</summary><code class="secret" id="totp-key" data-value="${secretB32}">${secretB32.replace(/(.{4})/g, "$1 ").trim()}</code> <button type="button" class="small" data-copy="totp-key" hidden>Copy key</button></details>
 <input type="hidden" name="totp_secret" value="${secretB32}">
-<label for="totp_code">6-digit code from the app</label>
+<label for="totp_code">Then type the 6-digit code the app shows for OurSpace</label>
 <input type="text" id="totp_code" name="totp_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required>`;
 }
 
@@ -123,13 +126,13 @@ export interface JoinValues {
   username?: string;
 }
 
-export function joinPage(token: string, secretB32: string, values: JoinValues, error?: string, firstAdmin = false): Html {
+export function joinPage(token: string, secretB32: string, values: JoinValues, error?: string, firstAdmin = false, invitedBy: string | null = null): Html {
   return page(
     "Join",
     null,
     panel(
-      firstAdmin ? "Create the first (admin) account" : "You're invited!",
-      html`${errorLine(error)}
+      firstAdmin ? "Create the first (admin) account" : invitedBy ? `${invitedBy} invited you!` : "You're invited!",
+      html`${errorLine(error)}${invitedBy ? html`<p>${invitedBy} invited you to OurSpace. Pick your names and a password, then set up your way back in. They'll be your first friend.</p>` : ""}
 <form method="post" action="/join/${token}" data-derive>
 <label for="display_name">Display name <span class="hint">(what people see; change it any time)</span></label>
 <input type="text" id="display_name" name="display_name" value="${values.display_name ?? ""}" maxlength="40" required>
@@ -396,7 +399,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
 <script src="/static/editor.js?v=${ASSET_VERSION}" defer></script>
 </head>
 <body class="editor-page" data-content-origin="${contentOrigin}">
-<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a><a href="/u/${user.username}">My profile</a><a href="/settings/profile">Profile details</a><a href="/audio" target="_blank" rel="noopener">My audio</a><a href="/friends">Friends</a><a href="/settings">Settings</a><a href="/feedback">Feedback</a></nav>
+<nav class="site-bar" aria-label="Main"><a href="/"><b>OurSpace</b></a>${navLinks(user)}</nav>
 <header class="band">
   <div class="head">
     <div>
@@ -409,13 +412,14 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
       <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
       <button type="button" id="save" class="primary" title="Publish (Ctrl+S)">Save profile</button>
+      <button type="button" id="pick-look" class="edit-only" title="Start from one of the ready-made looks">Pick a look</button>
 
       <span id="save-state" class="save-state" role="status">Loading your profile…</span>
 
 
 
-      <details class="layout-tools edit-only"><summary>Layout tools</summary><div class="layout-tools-inner">
-      <label for="preset" class="edit-only">Start from <select id="preset"></select></label> <button type="button" id="refresh-audio" class="edit-only">Refresh audio library</button> <button type="button" id="download" class="edit-only" title="Download a copy of this layout as a file">Download file</button> <button type="button" id="load" class="edit-only">Open file</button> <input type="file" id="load-file" accept=".json,application/json" hidden>
+      <details class="layout-tools edit-only"><summary>Files</summary><div class="layout-tools-inner">
+      <button type="button" id="download" class="edit-only" title="Download a copy of this layout as a file">Download a copy</button> <button type="button" id="load" class="edit-only">Open a layout file</button> <input type="file" id="load-file" accept=".json,application/json" hidden>
       <span id="version" class="version"></span></div></details>
     </div>
   </div>
@@ -487,7 +491,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
     <section class="stage" aria-label="Preview">
       <div class="stage-bar">
         <b>Preview</b>
-        <button type="button" id="edit-design" class="edit-only">Design tools</button>
+        <button type="button" id="edit-design" class="edit-only">Box settings</button>
         <button type="button" id="open-checks" class="edit-only">Checks <span id="stage-check-count" class="badge" hidden></span></button>
         <span id="design-mode-hint" class="edit-only" aria-live="polite">Click a box to edit.</span>
         <div class="views" role="group" aria-label="Preview size">
@@ -510,11 +514,17 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
   </div>
   <div class="notes">
     <p><b>Shortcuts:</b> <code>glitter</code>, <code>rounded</code>, <code>text-glow</code>, <code>box-glow</code>, <code>blink</code>, <code>rainbow-text</code>, <code>scroll-box</code>. Box types work as selectors (<code>top8</code>, <code>blurbs</code>, <code>music-player</code>) and box ids as <code>#song</code>.</p>
-    <p><b>Songs and pictures</b> come from web addresses for now. Paste a link straight to the file (.mp3, .png, .gif…). OurSpace checks it when you save and serves it itself.</p>
+    <p><b>Songs and pictures:</b> upload your own in <a href="/u/${user.username}/photos" target="_blank" rel="noopener">Photos</a> and <a href="/audio" target="_blank" rel="noopener">My audio</a>, then pick them in a Picture or Music player box (the lists update when you come back to this tab). A link straight to a file (.mp3, .png, .gif…) works too: OurSpace checks it when you save and serves it itself.</p>
     <p><b>Video and music embeds</b> (YouTube, Vimeo, Spotify, SoundCloud, Bandcamp, Mixcloud, Deezer, TikTok, Internet Archive) load only when a visitor clicks play.</p>
     <p><b>Links</b> are checked when you save, after following redirects. Store and donation links are removed; links to your other socials stay.</p>
   </div>
 </main>
+<dialog id="look-dialog" class="look-dialog" aria-labelledby="look-title">
+  <h2 id="look-title">Pick a look</h2>
+  <p id="look-intro">Start from one of these, then change anything you like. Nothing is published until you press Save profile.</p>
+  <div id="look-grid" class="look-grid"></div>
+  <div class="dialog-actions"><button type="button" id="look-close">Keep what I have</button></div>
+</dialog>
 <dialog id="check-dialog" aria-labelledby="check-title">
   <h2 id="check-title">Layout check</h2>
   <p id="check-headline"></p>

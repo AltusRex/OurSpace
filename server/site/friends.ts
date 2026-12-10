@@ -173,8 +173,8 @@ export async function friendsPage(ctx: Ctx, me: SessionUser): Promise<Response> 
     )}</select>`;
   };
   const person = (p: Row, actions: Html) => html`<li class="person"><a href="/u/${p.username}"><b>${p.display_name}</b></a> <span class="muted">${p.username}</span> ${actions}</li>`;
-  const button = (action: string, label: string, name: string, extra: Html | string = "", cls = "") =>
-    html`<form method="post" action="${action}" class="inline"><input type="hidden" name="name" value="${name}">${extra}<button type="submit" class="small ${cls}">${label}</button></form>`;
+  const button = (action: string, label: string, name: string, extra: Html | string = "", cls = "", confirmText = "") =>
+    html`<form method="post" action="${action}" class="inline"><input type="hidden" name="name" value="${name}">${extra}<button type="submit" class="small ${cls}"${confirmText ? html` data-confirm-text="${confirmText}"` : ""}>${label}</button></form>`;
 
   return page(
     layout(
@@ -202,7 +202,7 @@ export async function friendsPage(ctx: Ctx, me: SessionUser): Promise<Response> 
 ${panel(
   `Your friends (${f.length})`,
   f.length
-    ? html`<ul class="people">${f.map((p) => person(p, button("/friends/remove", "Remove", p.username, "", "secondary")))}</ul>`
+    ? html`<ul class="people">${f.map((p) => person(p, button("/friends/remove", "Remove", p.username, "", "secondary", `Remove ${p.display_name} as a friend? This ends it for both of you.`)))}</ul>`
     : html`<p class="muted">No friends yet. Everyone starts somewhere! Add people from the list below.</p>`,
 )}
 ${

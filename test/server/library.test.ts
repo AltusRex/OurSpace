@@ -59,7 +59,7 @@ describe("block library", () => {
     expect((await share(writer, { id: "Bad Id", type: "box" })).status).toBe(400);
     expect((await share(writer, star, "  ")).status).toBe(400);
     expect((await share(writer, star, "Buy my stickers")).body.error).toContain("asks people to buy something");
-    expect((await share(writer, { ...star, props: { html: "<p>tip jar: venmo me</p>" } })).body.error).toMatch(/^Something in the block/);
+    expect((await share(writer, { ...star, props: { html: "<p>tip jar: venmo me</p>" } })).body.error).toMatch(/^Something in the box/);
     expect((await share(writer, { ...star, script: 'self:set_text("donate to my patreon")' })).status).toBe(400);
     expect((await share(writer, { id: "pic", type: "image", props: { src: "media:photo-3" } })).body.error).toContain("photos or songs you uploaded");
     expect(db().prepare("SELECT COUNT(*) AS n FROM shared_blocks").get()).toEqual({ n: 0 });

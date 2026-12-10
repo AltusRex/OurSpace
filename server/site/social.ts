@@ -21,8 +21,9 @@ export const MAX_MESSAGE = 4000;
 export const COMMENTS_PER_HOUR = 30;
 export const MESSAGES_PER_HOUR = 60;
 
-export const when = (t: number): string =>
-  new Date(t * 1000).toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) + " UTC";
+/** A time, readable as UTC without script; the site script shows it in the reader's own time zone. */
+export const when = (t: number): Html =>
+  html`<time datetime="${new Date(t * 1000).toISOString()}" data-local>${new Date(t * 1000).toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })} UTC</time>`;
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
 export const cleanText = (s: string, max: number): string => s.replace(/\r\n?/g, "\n").replace(CONTROL, "").replace(/\n{4,}/g, "\n\n\n").trim().slice(0, max);
@@ -89,6 +90,8 @@ ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
 ${owner.id === me.id && waiting ? html`<p class="new-strip">${waiting} comment${waiting === 1 ? "" : "s"} waiting for your approval</p>` : ""}
 ${comments.map(
   (c) => html`<article class="comment${c.pending ? " pending" : ""}"><div class="who">${pic(c.picture)}<a href="/u/${c.username}">${c.display_name}</a><span class="when">${when(c.created_at)}</span>${
+    c.author_id !== me.id && !c.pending ? html`<a class="small-link" href="/u/${c.username}/comments#comment-body">Reply on their page</a>` : ""
+  }${
     c.pending ? html`<span class="muted">${owner.id === me.id ? "Waiting for your approval" : "Waiting for approval"}</span>` : ""
   }${
     c.pending && owner.id === me.id
@@ -153,6 +156,21 @@ interface Convo {
 }
 
 export async function inboxPage(ctx: Ctx, me: SessionUser): Promise<Response> {
+  // "New message": the friend picker sends ?to=name.
+  const to = (ctx.url.searchParams.get("to") ?? "").toLowerCase();
+  if (/^[a-z0-9_]{3,20}$/.test(to)) return redirect(`/messages/${to}`);
+  const friendRows = await ctx.db
+    .prepare(
+      `SELECT u.username, u.display_name FROM friends f JOIN users u ON u.id = f.friend_id
+       WHERE f.user_id = ? AND f.status = 'accepted' ORDER BY u.display_name COLLATE NOCASE LIMIT 500`,
+    )
+    .bind(me.id)
+    .all<{ username: string; display_name: string }>();
+  const newMessage = friendRows.results.length
+    ? html`<form method="get" action="/messages" class="new-message"><label for="msg-to">New message to</label> <select id="msg-to" name="to" required><option value="">Pick a friend…</option>${friendRows.results.map(
+        (f) => html`<option value="${f.username}">${f.display_name} (${f.username})</option>`,
+      )}</select> <button type="submit" class="small">Write</button></form>`
+    : "";
   const rows = await ctx.db
     .prepare(
       `WITH mine AS (
@@ -174,13 +192,13 @@ export async function inboxPage(ctx: Ctx, me: SessionUser): Promise<Response> {
       me,
       panel(
         "Messages",
-        list.length
+        html`${newMessage}${list.length
           ? html`${list.map(
               (c) => html`<div class="convo${c.unread ? " unread" : ""}"><div><a class="who" href="/messages/${c.username}">${c.display_name}</a>${
                 c.unread ? html` <span class="count-inline">(${c.unread} new)</span>` : ""
               }<div class="preview">${c.last_from_me ? "You: " : ""}${c.last_body.slice(0, 120)}</div></div><span class="muted">${when(c.last_at)}</span></div>`,
             )}`
-          : html`<p class="muted">No messages yet. Open someone's profile and press Send Message, or pick a friend from <a href="/friends">Friends</a>.</p>`,
+          : html`<p class="muted">No messages yet. Pick a friend above, or open someone's profile and press Send Message.</p>`}`,
       ),
     ),
   );

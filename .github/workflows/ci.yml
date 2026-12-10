@@ -20,11 +20,11 @@ jobs:
       - run: npm run build:runtime
       - name: Third-party notices are up to date
         run: npm run notices -- --check
-      - name: Committed playground is up to date
+      - name: Committed playground and Profile Builder are up to date
         run: |
           npm run playground
-          if ! git diff --quiet -- playground/; then
-            echo "::error::playground/index.html or playground/playground.js is out of date. Run 'npm run playground' and commit the result."
-            git diff --stat -- playground/
+          if ! git diff --quiet -- playground/ builder/; then
+            echo "::error::The built playground or Profile Builder (index.html, playground.js, builder.js) is out of date. Run 'npm run playground' and commit the result."
+            git diff --stat -- playground/ builder/
             exit 1
           fi

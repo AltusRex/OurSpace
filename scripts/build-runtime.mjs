@@ -4,7 +4,7 @@
 // Output: server/content/public/rt/lua-runtime.js (not committed; Wrangler runs this before deploys).
 import { build } from "esbuild";
 import { LICENSE_BANNER } from "./license-banner.mjs";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -63,19 +63,23 @@ const fengariPatches = {
 
 const common = { absWorkingDir: root, bundle: true, platform: "browser", target: "es2020", minify: true, legalComments: "none", banner: { js: LICENSE_BANNER }, logLevel: "warning", write: false };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.chdir(root);
-  mkdirSync(out, { recursive: true });
+/** Builds the runtime (frame + embedded worker) and returns its source. Also used by the Profile Builder. */
+export async function buildRuntimeSource() {
   const worker = await build({ ...common, entryPoints: ["src/script/worker.ts"], format: "iife", define: { process: "undefined", "process.env.FENGARICONF": "undefined" }, plugins: [fengariPatches] });
   const workerSource = worker.outputFiles[0].text;
-  await build({
+  const frame = await build({
     ...common,
-    write: true,
     entryPoints: ["src/script/frame.ts"],
-    outfile: `${out}/lua-runtime.js`,
     format: "iife",
     define: { WORKER_SOURCE: JSON.stringify(workerSource) },
   });
+  return frame.outputFiles[0].text;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.chdir(root);
+  mkdirSync(out, { recursive: true });
+  writeFileSync(`${out}/lua-runtime.js`, await buildRuntimeSource());
   const size = readFileSync(`${out}/lua-runtime.js`).length;
   console.log(`${out}/lua-runtime.js (${Math.round(size / 1024)} KB)`);
 }

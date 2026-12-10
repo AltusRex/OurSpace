@@ -26,6 +26,14 @@ layout downloads your layout as a file; Open layout checks it against the curren
 before loading it. Preview hides the editor and shows the profile as visitors will see it;
 the Fit, 100% and Phone buttons change the preview size.
 
+**Profile Builder:** double-click `builder/index.html` for the full development suite. It is
+the playground's editor plus what you need to plan and test a profile offline: Lua scripts
+really run in the preview (Run scripts, or Ctrl+Enter) with a Console for `print()` output,
+errors and shared-space writes; the File tab edits the whole `.ourspace.json` as code; the Test
+data tab changes the pretend member (brand new, popular, long names, shared spaces); snapshots
+keep versions in your browser; and Export page saves the rendered profile as one HTML file. It
+uses the site's own compiler, sanitizer and Lua runtime, so it follows the same rules.
+
 **For development** (Node.js 22+):
 
 ```bash
@@ -48,6 +56,7 @@ The built playground is committed on purpose and must be rebuilt before every co
 | `src/render.ts` | Per-view rendering, CSP and response headers |
 | `src/hooks.ts` | Where the platform plugs in media re-hosting and link checking |
 | `playground/` | A live editor to try layouts and attacks (`index.html` and `playground.js` are built; edit `template.html` and the `.ts` files) |
+| `builder/` | The Profile Builder, a standalone dev suite for layout files (`index.html` and `builder.js` are built; edit `template.html` and the `.ts` files) |
 | `server/site/` | The main site Worker: pages, sign-in, invites, admin |
 | `server/content/` | The user-content Worker: serves profiles on a separate origin |
 | `server/shared/` | Passwords, sessions, authenticator codes, signed frame URLs |

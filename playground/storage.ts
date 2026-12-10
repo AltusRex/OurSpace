@@ -6,17 +6,17 @@ import { SPACECSS_VERSION } from "../src/version.js";
 
 const KEY = "ourspace.playground.autosave";
 
-export function autosave(layout: Layout) {
+export function autosave(layout: Layout, key = KEY) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(toLayoutFile(layout)));
+    localStorage.setItem(key, JSON.stringify(toLayoutFile(layout)));
   } catch {
     // Private window or storage blocked: auto-save is a convenience only.
   }
 }
 
-export function readAutosave(): string | null {
+export function readAutosave(key = KEY): string | null {
   try {
-    return localStorage.getItem(KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
@@ -29,10 +29,14 @@ export function clearAutosave() {
 }
 
 export function downloadLayout(layout: Layout) {
-  const blob = new Blob([JSON.stringify(toLayoutFile(layout), null, 2)], { type: "application/json" });
+  downloadText(JSON.stringify(toLayoutFile(layout), null, 2), "my-layout.ourspace.json", "application/json");
+}
+
+export function downloadText(text: string, name: string, type: string) {
+  const blob = new Blob([text], { type });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `my-layout.ourspace.json`;
+  a.download = name;
   document.body.append(a);
   a.click();
   a.remove();

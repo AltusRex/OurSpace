@@ -63,6 +63,7 @@ body.editor-page{margin:0}
 .site-bar{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px}
 .site-bar a{margin-right:0}
 .site-bar form{display:inline;margin:0}
+.site-bar .nav-links{display:contents}
 .site-bar button.nav{background:none;border:0;padding:0;margin:0;color:#fff;font:inherit;font-size:14px;line-height:36px;cursor:pointer}
 .site-bar button.nav:hover{text-decoration:underline}
 .site-bar .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#ff6600;color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:bold}

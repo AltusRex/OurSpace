@@ -231,6 +231,37 @@ export const CLIENT_JS = `"use strict";
     b.addEventListener("click", (e) => { if (!confirm(b.dataset.confirmText)) e.preventDefault(); });
   }
 })();
+// Settings toggles save as soon as they change; their Save buttons are only for no-script browsers.
+(() => {
+  for (const form of document.querySelectorAll("form.autosave")) {
+    const button = form.querySelector("button[type=submit]");
+    if (button) button.hidden = true;
+    const note = document.createElement("span");
+    note.className = "autosave-note";
+    note.setAttribute("role", "status");
+    (form.querySelector("label.check") || form).appendChild(note);
+    form.addEventListener("change", async () => {
+      note.textContent = " Saving…";
+      try {
+        const res = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), credentials: "same-origin", redirect: "manual" });
+        note.textContent = res.ok || res.type === "opaqueredirect" ? " Saved" : " Not saved. Try again.";
+      } catch { note.textContent = " Not saved. Check your connection."; }
+    });
+  }
+})();
+
+// On phones the menu folds behind one button (the links stay visible without script).
+(() => {
+  const nav = document.querySelector("nav.bar-inner");
+  const toggle = nav && nav.querySelector(".menu-toggle");
+  if (!toggle) return;
+  nav.classList.add("collapsible");
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    const open = nav.classList.toggle("open");
+    toggle.setAttribute("aria-expanded", String(open));
+  });
+})();
 `;
 
 export const SITE_CSS = `
@@ -247,7 +278,7 @@ export const SITE_CSS = `
 body{margin:0;background:var(--bg)}
 a{color:var(--brand-2)}
 .bar{background:var(--brand);color:#fff;padding:0 16px}
-.bar-inner{max-width:960px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:48px}
+.bar-inner{max-width:1100px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-height:48px}
 .logo{color:#fff;font-weight:bold;font-size:20px;text-decoration:none;margin-right:auto}
 .logo span{color:var(--accent)}
 .bar a.nav,.bar button.nav{color:#fff;text-decoration:none;background:none;border:0;font:inherit;padding:4px 0;cursor:pointer}
@@ -264,7 +295,7 @@ main{max-width:960px;margin:16px auto;padding:0 16px}
 .narrow{max-width:460px}
 label{display:block;font-weight:bold;margin:12px 0 4px}
 label .hint{font-weight:normal;color:var(--muted)}
-input[type=text],input[type=password],input[type=number]{width:100%;padding:8px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=text],input[type=password],input[type=number],input[type=search]{width:100%;padding:8px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 button,.button{display:inline-block;margin-top:14px;padding:8px 16px;font:inherit;font-weight:bold;background:var(--accent);color:#fff;border:0;cursor:pointer;text-decoration:none}
 button.secondary{background:var(--brand-2)}
 button:disabled{opacity:.6;cursor:wait}
@@ -434,6 +465,26 @@ input[type=file],select{font:inherit;color:var(--ink)}
 .new-message select{width:auto;max-width:100%}
 .link-actions{display:flex;flex-wrap:wrap;gap:8px}
 .auth-phone .button{margin-top:6px}
+.settings-menu{display:flex;flex-wrap:wrap;gap:6px 16px;max-width:640px;margin:0 0 8px;padding:10px 14px;background:var(--panel);border:1px solid var(--line)}
+.settings-head{margin:22px 0 6px;font-size:18px}
+.settings-section .panel{max-width:640px}
+.bar .menu-toggle{display:none}
+.people-search label{margin-top:0}
+.people-search-row{display:flex;gap:8px;align-items:center}
+.people-search-row input{flex:1}
+.people-search-row button{margin-top:0}
+.pager{display:flex;gap:16px;align-items:center}
+.autosave-note{font-size:13px;color:var(--good);font-weight:normal}
+.nav-links{display:contents}
+.menu-toggle .count{margin-left:4px}
+@media (max-width:600px){
+  .bar-inner.collapsible .nav-links{display:none}
+  .bar-inner.collapsible.open .nav-links{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:4px 0 10px;gap:2px}
+  .bar-inner.collapsible .menu-toggle{display:inline-block;margin-left:auto}
+  body.profile-view .profile-bar{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding:6px 12px}
+  body.profile-view .profile-bar img.avatar{width:32px;height:32px}
+  body.profile-view .site-foot{display:none}
+}
 .new-message button{margin-top:0}
 time[data-local]{white-space:nowrap}
 `.trim();

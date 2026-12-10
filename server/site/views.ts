@@ -47,8 +47,11 @@ ${content}
 
 /** The main menu, the same on every signed-in page (the editor too). */
 export function navLinks(user: SessionUser): Html {
-  return html`<a class="nav" href="/u/${user.username}">My profile</a>
+  const waiting = user.unread + user.requests;
+  return html`<button type="button" class="nav menu-toggle" aria-expanded="false" aria-controls="nav-links" hidden>Menu${waiting ? html`<span class="count">${waiting}</span>` : ""}</button>
+<div class="nav-links" id="nav-links"><a class="nav" href="/u/${user.username}">My profile</a>
 <a class="nav" href="/edit">Edit</a>
+<a class="nav" href="/people">People</a>
 <a class="nav" href="/bulletins">Bulletins</a>
 <a class="nav" href="/u/${user.username}/blog">Blog</a>
 <a class="nav" href="/library">Box library</a>
@@ -59,7 +62,7 @@ ${user.can_invite || user.is_admin ? html`<a class="nav" href="/invites">Invite<
 <a class="nav" href="/settings">Settings</a>
 ${user.is_admin ? html`<a class="nav" href="/admin">Admin</a>` : ""}
 <a class="nav" href="/feedback">Feedback</a>
-<form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form>`;
+<form method="post" action="/logout"><button class="nav" type="submit">Sign out</button></form></div>`;
 }
 
 const panel = (title: string, body: Html, cls = "") =>
@@ -185,13 +188,43 @@ export interface SettingsMessages {
   error?: string;
 }
 
-export function settingsPage(user: SessionUser, newSecretB32: string, msg: SettingsMessages = {}, extra: Html | string = ""): Html {
+export interface SettingsParts {
+  privacy: Html;
+  steal: Html;
+  comments: Html;
+  blocked: Html;
+  deleteAll: Html;
+  spaces: Html;
+}
+
+/** Settings in five short sections, with a menu at the top. */
+export function settingsPage(user: SessionUser, newSecretB32: string, msg: SettingsMessages = {}, parts: SettingsParts): Html {
+  const section = (id: string, title: string, body: Html) => html`<div class="settings-section" id="${id}"><h2 class="settings-head">${title}</h2>${body}</div>`;
   return page(
     "Settings",
     user,
     html`${msg.ok ? html`<p class="ok" role="status">${msg.ok}</p>` : ""}${errorLine(msg.error)}
-${panel("Profile management", html`<p>Change the name, headline and mood that other members see, or manage your profile picture and design.</p><p><a class="button" href="/settings/profile">Edit profile details</a> <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a></p>`, "narrow")}
-${panel(
+<nav class="settings-menu" aria-label="Settings sections"><a href="#profile-section">Profile</a> <a href="#privacy-safety">Privacy and safety</a> <a href="#display">Sound and display</a> <a href="#sign-in">Sign-in and recovery</a> <a href="#your-data">Your data</a></nav>
+${section("profile-section", "Profile", panel("Profile management", html`<p>Change the name, headline, mood and birthday that other members see, or manage your profile picture and design.</p><p><a class="button" href="/settings/profile">Edit profile details</a> <a href="/edit">Design editor</a> · <a href="/u/${user.username}/photos">Photos and profile picture</a> · <a href="/audio">My audio</a></p>`, "narrow"))}
+${section("privacy-safety", "Privacy and safety", html`${parts.privacy}${parts.comments}${parts.blocked}${parts.steal}`)}
+${section("display", "Sound and display", html`${panel(
+  "Autoplay",
+  html`<form method="post" action="/settings/autoplay" class="autosave">
+<label class="check"><input type="checkbox" name="allow_autoplay"${user.allow_autoplay ? html` checked` : ""}> Let profiles play music and videos when I visit</label>
+<p class="hint">Only boxes their owner set to play on load start by themselves. Your browser still has the last word on sound: when it says no, the player just waits for you to press play. Firefox and Safari let you allow autoplay for this site in their site settings (the icon left of the address). Chrome and Edge decide for themselves and say yes more often the more you use the site. Phones usually say no.</p>
+<button type="submit">Save</button>
+</form>`,
+  "narrow",
+)}${panel(
+  "Accessibility",
+  html`<form method="post" action="/settings/accessibility" class="autosave">
+<label class="check"><input type="checkbox" name="straighten_boxes"${user.straighten_boxes ? html` checked` : ""}> Straighten tilted boxes</label>
+<p class="hint">Profiles can turn their boxes at an angle. Tick this to see every box straight, which is easier to read. Phones always show boxes straight.</p>
+<button type="submit">Save</button>
+</form>`,
+  "narrow",
+)}`)}
+${section("sign-in", "Sign-in and recovery", html`${panel(
   "Change password",
   html`<form method="post" action="/settings/password" data-derive data-username="${user.username}">
 <input type="text" name="username_hint" value="${user.username}" autocomplete="username" hidden>
@@ -205,8 +238,7 @@ ${panel(
 <p class="form-status" role="status"></p>
 </form>`,
   "narrow",
-)}
-${panel(
+)}${panel(
   "Authenticator app",
   html`<details><summary>Move recovery to a new phone or app</summary>
 <form method="post" action="/settings/authenticator" data-derive data-username="${user.username}">
@@ -217,32 +249,13 @@ ${authenticatorFields(newSecretB32, user.username)}
 <p class="form-status" role="status"></p>
 </form></details>`,
   "narrow",
-)}
-${panel(
-  "Autoplay",
-  html`<form method="post" action="/settings/autoplay">
-<label class="check"><input type="checkbox" name="allow_autoplay"${user.allow_autoplay ? html` checked` : ""}> Let profiles play music and videos when I visit</label>
-<p class="hint">Only boxes their owner set to play on load start by themselves. Your browser still has the last word on sound: when it says no, the player just waits for you to press play. Firefox and Safari let you allow autoplay for this site in their site settings (the icon left of the address). Chrome and Edge decide for themselves and say yes more often the more you use the site. Phones usually say no.</p>
-<button type="submit">Save</button>
-</form>`,
-  "narrow",
-)}
-${panel(
-  "Accessibility",
-  html`<form method="post" action="/settings/accessibility">
-<label class="check"><input type="checkbox" name="straighten_boxes"${user.straighten_boxes ? html` checked` : ""}> Straighten tilted boxes</label>
-<p class="hint">Profiles can turn their boxes at an angle. Tick this to see every box straight, which is easier to read. Phones always show boxes straight.</p>
-<button type="submit">Save</button>
-</form>`,
-  "narrow",
-)}
-${extra}
-${panel(
+)}${panel(
   "Sessions",
   html`<p>Signed in on a computer you don't use any more? This signs you out on every device, including this one.</p>
 <form method="post" action="/settings/signout-all"><button class="secondary" type="submit">Sign out everywhere</button></form>`,
   "narrow",
-)}`,
+)}`)}
+${section("your-data", "Your data", html`${parts.spaces}${parts.deleteAll}`)}`,
     { script: true },
   );
 }

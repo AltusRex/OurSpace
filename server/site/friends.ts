@@ -225,7 +225,7 @@ ${
 ${panel(
   "Everyone else on OurSpace",
   everyone.results.length
-    ? html`<ul class="people">${everyone.results.map((p) =>
+    ? html`<p><a href="/people">Search by name, or see friends of your friends</a></p><ul class="people">${everyone.results.map((p) =>
         person(p, html`<form method="post" action="/friends/add/${p.username}" class="inline"><input type="hidden" name="back" value="/friends"><button type="submit" class="small">Add</button></form>`),
       )}</ul>`
     : html`<p class="muted">You know everyone here already.</p>`,

@@ -89,8 +89,9 @@ export function inviteTable(rows: (MyInviteRow & { created_by_name?: string | nu
 }
 
 export function newLinkPanel(link: string): Html {
-  return html`<section class="panel"><h1>New invite link</h1><div class="body"><p>Send this to the person you're inviting. It works once, and it won't be shown again.</p>
-<p class="link-box"><code>${link}</code></p></div></section>`;
+  return html`<section class="panel"><h1>New invite link</h1><div class="body"><p>Send this to the person you're inviting. It works once, and it won't be shown again, so copy it now.</p>
+<p class="link-box"><code id="new-invite-link">${link}</code></p>
+<p class="link-actions"><button type="button" data-copy="new-invite-link" hidden>Copy link</button> <button type="button" class="secondary" data-share="new-invite-link" data-title="Join me on OurSpace" data-text="Here's your invite to OurSpace:" hidden>Share…</button></p></div></section>`;
 }
 
 export async function invitesPage(ctx: Ctx, u: SessionUser, newLink?: string, error?: string, status = 200): Promise<Response> {

@@ -29,6 +29,7 @@ import { setupHtmlComposer } from "../../../playground/html-composer.js";
 import { setupHtmlTab } from "../../../playground/html-tab.js";
 import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
 import { setupSharedBlocks } from "../../../playground/shared-blocks.js";
+import { embedStandIns, galleryPresets, presetSwatches, PRESET_BLURBS } from "./preview.js";
 
 interface ProfileApi {
   username: string;
@@ -37,6 +38,7 @@ interface ProfileApi {
   data: ProfileData;
   photos?: { ref: string; url: string; caption: string }[];
   audio?: { ref: string; url: string; title: string }[];
+  scripting?: { allowed: boolean; needFriends?: number; friends?: number };
 }
 
 const editorStarted = performance.now();
@@ -88,7 +90,8 @@ const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin).join("
 
 function forPreview(doc: string): string {
   const attr = (s: string) => s.replace(/"/g, "%22").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29");
-  doc = doc.replace("</head>", "<style>.sc-root{min-height:0!important}</style></head>");
+  doc = embedStandIns(doc);
+  doc = doc.replace("</head>", "<style>.sc-root{min-height:0!important}.embed-standin{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;padding:8px;background:#111;color:#eee;font:13px/1.3 sans-serif;text-align:center;border:1px dashed #666}</style></head>");
   doc = doc.replace(
     /<meta http-equiv="Content-Security-Policy" content="[^"]*">/,
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; media-src https: data:; font-src https: data:; style-src 'unsafe-inline'; frame-src ${EMBED_ORIGINS}">`,
@@ -108,7 +111,6 @@ const msgCount = $<HTMLSpanElement>("msg-count");
 const outBox = $<HTMLPreElement>("output");
 const status = $<HTMLParagraphElement>("status");
 const saveState = $<HTMLSpanElement>("save-state");
-const presetSel = $<HTMLSelectElement>("preset");
 const autoplay = $<HTMLInputElement>("autoplay");
 const undoBtn = $<HTMLButtonElement>("undo");
 const redoBtn = $<HTMLButtonElement>("redo");
@@ -117,8 +119,6 @@ const fileInput = $<HTMLInputElement>("load-file");
 const dialog = $<HTMLDialogElement>("check-dialog");
 $("version").textContent = `v${SPACECSS_VERSION}`;
 
-presetSel.append(Object.assign(document.createElement("option"), { value: "", textContent: "Pick a template…" }));
-for (const [key, p] of Object.entries(PRESETS)) presetSel.append(Object.assign(document.createElement("option"), { value: key, textContent: p.label }));
 
 let data: ProfileData = { user: { name: "you" } };
 let username = "";
@@ -157,17 +157,28 @@ function loadAudio(tracks: ProfileApi["audio"] = []) {
   }
 }
 
-const store = new Store(livePreset(structuredClone(PRESETS.free.layout)));
+/** Where a brand-new member starts: the plain Classic look with their name, no sample photos or demo text. */
+const STARTER = "classic";
+const store = new Store(livePreset(structuredClone(PRESETS[STARTER].layout)));
 const editor = new Editor(store, { frame: preview, overlay: $<HTMLDivElement>("overlay"), panel: $<HTMLDivElement>("design-panel") });
-$("refresh-audio").addEventListener("click", async () => {
+// Coming back to this tab (say, from uploading in Photos or My audio): pick up the new files.
+let lastRefresh = Date.now();
+async function refreshMedia() {
+  if (!ready || Date.now() - lastRefresh < 5000) return;
+  lastRefresh = Date.now();
   try {
-    const res = await fetch("/api/audio", { credentials: "same-origin" });
-    if (!res.ok) throw new Error("Could not refresh audio");
-    loadAudio(await res.json() as ProfileApi["audio"]);
-    editor.renderPanel(); schedule(0);
-    status.textContent = "Audio library refreshed. Choose a track in your Music player box.";
-  } catch (e) { reportDiagnostic("load", e); status.textContent = "Could not refresh your audio library. Try again."; }
-});
+    const [a, p] = await Promise.all([fetch("/api/audio", { credentials: "same-origin" }), fetch("/api/photos", { credentials: "same-origin" })]);
+    let changed = false;
+    if (a.ok) {
+      const before = JSON.stringify(AUDIO_URLS);
+      loadAudio((await a.json()) as ProfileApi["audio"]);
+      changed ||= before !== JSON.stringify(AUDIO_URLS);
+    }
+    if (p.ok) for (const photo of (await p.json()) as NonNullable<ProfileApi["photos"]>) if (!PHOTO_URLS[photo.ref] && addPhoto(photo)) changed = true;
+    if (changed) { editor.renderPanel(); schedule(0); }
+  } catch (e) { reportDiagnostic("load", e); }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void refreshMedia(); });
 setupScriptTab(store, editor, { checkSyntax });
 const htmlTab = setupHtmlTab(store,(id,inner)=>editor.select(id,inner));
 setupHtmlComposer(store,editor,{storageKey:()=>username?"ourspace.html-components."+username:null,event:e=>reportUX(("ux-html-"+e) as Extract<import("../../shared/editor-diagnostics.js").DiagnosticStage,`ux-${string}`>)});
@@ -344,14 +355,37 @@ boxesBox.addEventListener("input", () => {
   }
 });
 autoplay.addEventListener("change", () => schedule(0));
-presetSel.addEventListener("change", () => {
-  const key = presetSel.value;
-  presetSel.value = "";
-  if (!key) return;
-  if (!confirm("Replace your layout with this template? You can undo it, and nothing changes on your profile until you save.")) return;
-  editor.select(null);
-  store.set(livePreset(structuredClone(PRESETS[key].layout)), "file");
-});
+// The template gallery: a card per look, with its colours.
+const lookDialog = $<HTMLDialogElement>("look-dialog");
+let firstLook = false;
+function openLooks(first = false) {
+  firstLook = first;
+  $("look-intro").textContent = first
+    ? "Welcome! Pick a look to start from. You can change every part of it, and nothing is published until you press Save profile."
+    : "Start from one of these, then change anything you like. Your current layout is replaced, but Undo brings it back, and nothing is published until you press Save profile.";
+  $("look-close").textContent = first ? "Start with the Classic look" : "Keep what I have";
+  lookDialog.showModal();
+}
+$<HTMLDivElement>("look-grid").replaceChildren(
+  ...galleryPresets(PRESETS).map(([key, p]) => {
+    const card = Object.assign(document.createElement("button"), { type: "button", className: "look-card" });
+    const swatch = Object.assign(document.createElement("span"), { className: "look-swatch" });
+    swatch.setAttribute("aria-hidden", "true");
+    for (const c of presetSwatches(p.layout)) swatch.append(Object.assign(document.createElement("i"), { style: `background:${c}` }));
+    card.append(swatch, Object.assign(document.createElement("b"), { textContent: p.label }), Object.assign(document.createElement("span"), { className: "blurb", textContent: PRESET_BLURBS[key] ?? "" }));
+    card.addEventListener("click", () => {
+      lookDialog.close();
+      editor.select(null);
+      store.set(livePreset(structuredClone(PRESETS[key].layout)), "file");
+      reportUX("ux-template-picked");
+      showSaveState();
+    });
+    return card;
+  }),
+);
+$("pick-look").addEventListener("click", () => openLooks(false));
+$("look-close").addEventListener("click", () => lookDialog.close());
+lookDialog.addEventListener("close", () => { if (firstLook) showSaveState(); firstLook = false; });
 undoBtn.addEventListener("click", () => store.undo());
 redoBtn.addEventListener("click", () => store.redo());
 $("download").addEventListener("click", () => downloadLayout(store.layout));
@@ -504,13 +538,24 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   data = api.data;
   loadAudio(api.audio);
   for (const p of api.photos ?? []) addPhoto(p);
-  const start = api.layout ? (readLayoutFile(api.layout).layout ?? livePreset(PRESETS.free.layout)) : livePreset(structuredClone(PRESETS.free.layout));
+  if (api.scripting && !api.scripting.allowed) {
+    const need = api.scripting.needFriends ?? 0;
+    const have = api.scripting.friends ?? 0;
+    const lock = Object.assign(document.createElement("p"), {
+      className: "script-lock",
+      textContent: `Scripts unlock once you have ${need} friends (you have ${have}). You can write and try one now, but your profile won't save with it until then.`,
+    });
+    $("pane-script").prepend(lock);
+  }
+  const start = api.layout ? (readLayoutFile(api.layout).layout ?? livePreset(PRESETS[STARTER].layout)) : livePreset(structuredClone(PRESETS[STARTER].layout));
   savedJson = api.layout ? JSON.stringify(start) : "";
   store.reset(start, "init");
   ready = true;
   reportUX("ux-editor-ready", performance.now() - editorStarted);
-  showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a template or start editing, then Save");
+  showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a look or start editing, then Save");
   modes.syncActive();
+  // A brand-new member: offer the looks before anything else (unless they came to add a library box).
+  if (!api.layout && !new URLSearchParams(location.search).has("block")) openLooks(true);
   // Opened from "Add to my profile" in the block library.
   await sharedBlocks.addFromAddress();
 

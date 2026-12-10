@@ -261,7 +261,7 @@ describe("delete everything", () => {
       expect(db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
     }
     // The old cookie no longer signs anyone in.
-    expect((await call(env, "GET", "/settings", { cookie: pal })).headers.get("Location")).toBe("/login");
+    expect((await call(env, "GET", "/settings", { cookie: pal })).headers.get("Location")).toMatch(/^\/login/);
   });
 
   it("won't delete the only admin", async () => {

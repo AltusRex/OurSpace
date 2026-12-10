@@ -41,7 +41,7 @@ import * as birthdays from "./birthdays.js";
 import * as privacy from "./privacy.js";
 import * as library from "./library.js";
 import * as steal from "./steal.js";
-import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, type Ctx } from "./context.js";
+import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, safeNext, type Ctx } from "./context.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
 
@@ -134,7 +134,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
 
   if (method === "GET") {
     if (path === "/") return homeView(ctx);
-    if (path === "/login") return ctx.user ? redirect("/") : page(views.loginPage());
+    if (path === "/login") return ctx.user ? redirect(safeNext(url.searchParams.get("next"))) : page(views.loginPage({ next: safeNext(url.searchParams.get("next")) }));
     if (path === "/recover") return page(views.recoverPage());
     if (path === "/privacy") return page(views.legalPage(ctx.user, legal.privacy));
     if (path === "/terms") return page(views.legalPage(ctx.user, legal.terms));
@@ -272,13 +272,14 @@ async function loginPost(ctx: Ctx): Promise<Response> {
   const form = await readForm(ctx.req);
   if (!form) return formError(views.loginPage({ error: "That form didn't come through. Try again." }));
   const username = normalizeUsername(form.get("username") ?? "");
+  const next = safeNext(form.get("next"));
   const key = parseClientKey(form.get("key"));
-  if (!key) return formError(views.loginPage({ username, error: NO_JS }));
+  if (!key) return formError(views.loginPage({ username, next, error: NO_JS }));
 
   const userKey = `login:${username}`;
   const ipKey = `ip:${clientIp(ctx.req)}`;
   if (await isLocked(ctx.db, [userKey, ipKey], ctx.now)) {
-    return formError(views.loginPage({ username, error: "Too many wrong tries. Wait 15 minutes and try again." }), 429);
+    return formError(views.loginPage({ username, next, error: "Too many wrong tries. Wait 15 minutes and try again." }), 429);
   }
   const row = USERNAME_RE.test(username)
     ? await ctx.db.prepare("SELECT id, pw_salt, pw_hash FROM users WHERE username = ?").bind(username).first<{ id: number; pw_salt: string; pw_hash: string }>()
@@ -289,14 +290,14 @@ async function loginPost(ctx: Ctx): Promise<Response> {
     await recordFailure(ctx.db, userKey, LOGIN_PER_USER, ctx.now);
     await recordFailure(ctx.db, ipKey, LOGIN_PER_IP, ctx.now);
     ctx.track("login-failed");
-    return formError(views.loginPage({ username, error: "Wrong username or password." }), 401);
+    return formError(views.loginPage({ username, next, error: "Wrong username or password." }), 401);
   }
   await clearFailures(ctx.db, userKey);
   await pruneThrottle(ctx.db, ctx.now);
   const session = await newSession(ctx.db, row.id, ctx.now);
   await ctx.db.batch(session.statements);
   ctx.track("login");
-  return redirect("/", { "Set-Cookie": session.cookie });
+  return redirect(next, { "Set-Cookie": session.cookie });
 }
 
 async function logoutPost(ctx: Ctx): Promise<Response> {
@@ -306,7 +307,7 @@ async function logoutPost(ctx: Ctx): Promise<Response> {
 
 /* ---------------------------------------------------------------- invites and joining */
 
-type InviteGrant = { kind: "bootstrap" } | { kind: "invite"; id: number };
+type InviteGrant = { kind: "bootstrap" } | { kind: "invite"; id: number; invitedBy: string | null };
 
 async function findInvite(ctx: Ctx, token: string): Promise<InviteGrant | null> {
   const boot = ctx.env.BOOTSTRAP_INVITE;
@@ -315,16 +316,16 @@ async function findInvite(ctx: Ctx, token: string): Promise<InviteGrant | null> 
     return any ? null : { kind: "bootstrap" };
   }
   const row = await ctx.db
-    .prepare("SELECT id FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?")
+    .prepare("SELECT i.id, u.display_name FROM invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ?")
     .bind(await sha256Hex(token), ctx.now)
-    .first<{ id: number }>();
-  return row ? { kind: "invite", id: row.id } : null;
+    .first<{ id: number; display_name: string | null }>();
+  return row ? { kind: "invite", id: row.id, invitedBy: row.display_name } : null;
 }
 
 async function joinGet(ctx: Ctx, token: string): Promise<Response> {
   const grant = await findInvite(ctx, token);
   if (!grant) return page(views.messagePage(ctx.user, "Invite not valid", INVITE_INVALID), 404);
-  return page(views.joinPage(token, base32Encode(newTotpSecret()), {}, undefined, grant.kind === "bootstrap"));
+  return page(views.joinPage(token, base32Encode(newTotpSecret()), {}, undefined, grant.kind === "bootstrap", grant.kind === "invite" ? grant.invitedBy : null));
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
@@ -345,7 +346,7 @@ async function joinPost(ctx: Ctx, token: string): Promise<Response> {
   const values = { display_name: form.get("display_name") ?? "", username: form.get("username") ?? "" };
   const firstAdmin = grant.kind === "bootstrap";
   const fail = (error: string) =>
-    formError(views.joinPage(token, secret && secret.length === 20 ? secretB32 : base32Encode(newTotpSecret()), values, error, firstAdmin));
+    formError(views.joinPage(token, secret && secret.length === 20 ? secretB32 : base32Encode(newTotpSecret()), values, error, firstAdmin, grant.kind === "invite" ? grant.invitedBy : null));
 
   const displayName = cleanDisplayName(values.display_name);
   const username = normalizeUsername(values.username);
@@ -719,14 +720,19 @@ async function profileGet(ctx: Ctx, u: SessionUser): Promise<Response> {
     .bind(u.id)
     .first<ProfileOwner & { layout_json: string | null; updated_at: number | null }>();
   if (!row) return json({ error: "Not found" }, 404);
-  const [data, own, tracks] = await Promise.all([
+  const [data, own, tracks, settings] = await Promise.all([
     loadProfileData(ctx.db, row, ctx.url.origin, ctx.env.CONTENT_ORIGIN),
     ctx.db.prepare("SELECT id, object_key, caption FROM photos WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 300").bind(u.id).all<{ id: number; object_key: string; caption: string }>(),
     audio.ownTracks(ctx.db, u.id),
+    loadSettings(ctx.db),
   ]);
+  // Told up front, so a member doesn't find out about the friends rule only when Save fails.
+  const scripting = (await canScript(ctx.db, u, settings))
+    ? { allowed: true }
+    : { allowed: false, needFriends: settings.scriptUnlockFriends, friends: (await ctx.db.prepare("SELECT COUNT(*) AS n FROM friends WHERE user_id = ? AND status = 'accepted'").bind(u.id).first<{ n: number }>())?.n ?? 0 };
   // The member's own photos, for the editor's picture picker (`media:photo-<id>`).
   const photoList = own.results.map((p) => ({ ref: `media:photo-${p.id}`, url: photos.pictureUrl(ctx, p.object_key), caption: p.caption }));
-  return json({ username: row.username, layout: row.layout_json ? JSON.parse(row.layout_json) : null, updatedAt: row.updated_at, data, photos: photoList, audio: tracks.map(t => ({ ref: `media:audio-${t.id}`, url: audioUrl(ctx.env.CONTENT_ORIGIN, t.object_key), title: t.title })) });
+  return json({ username: row.username, layout: row.layout_json ? JSON.parse(row.layout_json) : null, updatedAt: row.updated_at, data, photos: photoList, audio: tracks.map(t => ({ ref: `media:audio-${t.id}`, url: audioUrl(ctx.env.CONTENT_ORIGIN, t.object_key), title: t.title })), scripting });
 }
 
 async function profilePost(ctx: Ctx, u: SessionUser): Promise<Response> {

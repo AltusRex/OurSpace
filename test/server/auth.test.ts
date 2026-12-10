@@ -296,11 +296,27 @@ describe("site pages", () => {
     expect(page).not.toMatch(/\son[a-z]+=/i);
   });
 
-  it("signed-out visitors are sent to sign in", async () => {
+  it("signed-out visitors are sent to sign in, remembering where they were going", async () => {
     for (const path of ["/settings", "/edit", "/friends", "/u/writer", "/admin"]) {
       const res = await call(env, "GET", path);
       expect(res.status).toBe(303);
-      expect(res.headers.get("Location")).toBe("/login");
+      expect(res.headers.get("Location")).toBe(`/login?next=${encodeURIComponent(path)}`);
+    }
+    await join(env, BOOT, "writer", "correct horse battery");
+    const page = await (await call(env, "GET", "/login?next=%2Fu%2Fwriter")).text();
+    expect(page).toContain("Sign in to see that page");
+    expect(page).toContain('name="next" value="/u/writer"');
+    const res = await call(env, "POST", "/login", { form: { username: "writer", key: await key("writer", "correct horse battery"), next: "/u/writer" } });
+    expect(res.headers.get("Location")).toBe("/u/writer");
+  });
+
+  it("only sends people to this site's own pages after sign-in", async () => {
+    await join(env, BOOT, "writer", "correct horse battery");
+    for (const next of ["//evil.example/x", "https://evil.example", "/\\evil.example", "javascript:alert(1)", "/u/writer?x=1"]) {
+      const res = await call(env, "POST", "/login", { form: { username: "writer", key: await key("writer", "correct horse battery"), next } });
+      expect(res.headers.get("Location")).toBe("/");
+      const page = await (await call(env, "GET", `/login?next=${encodeURIComponent(next)}`)).text();
+      expect(page).not.toContain('name="next"');
     }
   });
 

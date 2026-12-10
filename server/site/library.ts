@@ -97,13 +97,13 @@ export async function listApi(ctx: Ctx, me: SessionUser): Promise<Response> {
 
 export async function getApi(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
   const row = await ctx.db.prepare(`${SELECT} WHERE b.id = ?`).bind(id).first<BlockRow>();
-  return row ? json({ block: toApi(row, me) }) : json({ error: "That block isn't in the library any more." }, 404);
+  return row ? json({ block: toApi(row, me) }) : json({ error: "That box isn't in the library any more." }, 404);
 }
 
 export async function publishApi(ctx: Ctx, me: SessionUser): Promise<Response> {
   if (!(ctx.req.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/json")) return json({ error: "Expected JSON." }, 415);
   const text = await ctx.req.text();
-  if (text.length > MAX_SAVED_BOX_BYTES + 2048) return json({ error: `That block is too big to share (the limit is ${MAX_SAVED_BOX_BYTES / 1024} KB).` }, 413);
+  if (text.length > MAX_SAVED_BOX_BYTES + 2048) return json({ error: `That box is too big to share (the limit is ${MAX_SAVED_BOX_BYTES / 1024} KB).` }, 413);
   let body: { name?: unknown; description?: unknown; box?: unknown };
   try {
     body = JSON.parse(text);
@@ -112,25 +112,25 @@ export async function publishApi(ctx: Ctx, me: SessionUser): Promise<Response> {
   }
   const name = clean(body?.name, MAX_NAME);
   const description = clean(body?.description, MAX_DESCRIPTION);
-  if (!name) return json({ error: "Give the block a name." }, 400);
+  if (!name) return json({ error: "Give the box a name." }, 400);
   if (!plausibleBox(body.box)) return json({ error: "That isn't a box the editor can add." }, 400);
   const box = body.box;
   const boxJson = JSON.stringify(box);
-  if (boxJson.length > MAX_SAVED_BOX_BYTES) return json({ error: `That block is too big to share (the limit is ${MAX_SAVED_BOX_BYTES / 1024} KB).` }, 413);
-  if (usesOwnUploads(box)) return json({ error: "This block uses photos or songs you uploaded, which only work on your own profile. Swap them for built-in art or a picture link, then share it." }, 400);
+  if (boxJson.length > MAX_SAVED_BOX_BYTES) return json({ error: `That box is too big to share (the limit is ${MAX_SAVED_BOX_BYTES / 1024} KB).` }, 413);
+  if (usesOwnUploads(box)) return json({ error: "This box uses photos or songs you uploaded, which only work on your own profile. Swap them for built-in art or a picture link, then share it." }, 400);
   const hasScript = layoutHasScript({ containers: [box] });
-  if (hasScript && !(await canScript(ctx.db, me, await loadSettings(ctx.db)))) return json({ error: "This block has a script, and scripts aren't unlocked for you yet." }, 403);
+  if (hasScript && !(await canScript(ctx.db, me, await loadSettings(ctx.db)))) return json({ error: "This box has a script, and scripts aren't unlocked for you yet." }, 403);
   const blocked = await loadBlocklist(ctx.db);
-  for (const [what, value] of [["The name", name], ["The description", description], ["Something in the block", boxText(box)]] as const) {
+  for (const [what, value] of [["The name", name], ["The description", description], ["Something in the box", boxText(box)]] as const) {
     const why = hustleCheck(value, blocked);
-    if (why) return json({ error: `${what} ${why}. The block library is hustle-free, so it wasn't shared.` }, 400);
+    if (why) return json({ error: `${what} ${why}. The box library is hustle-free, so it wasn't shared.` }, 400);
   }
   const counts = await ctx.db
     .prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN created_at > ? THEN 1 ELSE 0 END) AS today FROM shared_blocks WHERE author_id = ?")
     .bind(ctx.now - 86400, me.id)
     .first<{ total: number; today: number | null }>();
-  if ((counts?.total ?? 0) >= MAX_PUBLISHED) return json({ error: `You can share up to ${MAX_PUBLISHED} blocks. Take one down first.` }, 409);
-  if ((counts?.today ?? 0) >= PUBLISH_PER_DAY) return json({ error: `That's ${PUBLISH_PER_DAY} blocks shared today. Share more tomorrow!` }, 429);
+  if ((counts?.total ?? 0) >= MAX_PUBLISHED) return json({ error: `You can share up to ${MAX_PUBLISHED} boxes. Take one down first.` }, 409);
+  if ((counts?.today ?? 0) >= PUBLISH_PER_DAY) return json({ error: `That's ${PUBLISH_PER_DAY} boxes shared today. Share more tomorrow!` }, 429);
   const row = await ctx.db
     .prepare("INSERT INTO shared_blocks (author_id, name, description, box_json, has_script, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id")
     .bind(me.id, name, description, boxJson, hasScript ? 1 : 0, ctx.now)
@@ -156,7 +156,7 @@ async function removeBlock(ctx: Ctx, me: SessionUser, id: number): Promise<boole
 
 export async function removeApi(ctx: Ctx, me: SessionUser, id: number): Promise<Response> {
   await ctx.req.text();
-  return (await removeBlock(ctx, me, id)) ? json({ ok: true }) : json({ error: "That block isn't yours to take down." }, 404);
+  return (await removeBlock(ctx, me, id)) ? json({ ok: true }) : json({ error: "That box isn't yours to take down." }, 404);
 }
 
 /* ---------------------------------------------------------------- the /library page */
@@ -195,18 +195,18 @@ export async function libraryPage(ctx: Ctx, me: SessionUser): Promise<Response> 
   const rows = await search(ctx, q, sort);
   return page(
     layout(
-      "Block library",
+      "Box library",
       me,
-      html`<section class="panel"><h1>Block library</h1><div class="body">
-<p>Boxes other members made for everyone to use: games, toys, fancy headers and more. Add one, then make it yours in the editor. To share your own, select a box in the <a href="/edit">editor</a> and use <b>Share in the block library</b>.</p>
+      html`<section class="panel"><h1>Box library</h1><div class="body">
+<p>Boxes other members made for everyone to use: games, toys, fancy headers and more. Add one, then make it yours in the editor. To share your own, select a box in the <a href="/edit">editor</a> and use <b>Share in the box library</b>.</p>
 <form method="get" action="/library" class="library-search">
 <label for="library-q" class="sr-only">Search</label>
-<input type="search" id="library-q" name="q" value="${q}" placeholder="Search blocks" maxlength="60">
+<input type="search" id="library-q" name="q" value="${q}" placeholder="Search boxes" maxlength="60">
 <select name="sort" aria-label="Sort"><option value="new"${sort === "new" ? html` selected` : ""}>Newest</option><option value="popular"${sort === "popular" ? html` selected` : ""}>Most used</option></select>
 <button type="submit" class="small">Search</button>
 </form>
-${rows.length ? blockList(me, rows) : html`<p class="muted">${q ? "No blocks match that search." : "Nobody has shared a block yet. Be the first!"}</p>`}
-<p class="hint">Blocks with a script run on your profile once scripting is unlocked for you. Everything in a block is checked again when you save your profile, just like boxes you make yourself.</p>
+${rows.length ? blockList(me, rows) : html`<p class="muted">${q ? "No boxes match that search." : "Nobody has shared a box yet. Be the first!"}</p>`}
+<p class="hint">Boxes with a script run on your profile once scripting is unlocked for you. Everything in a box is checked again when you save your profile, just like boxes you make yourself.</p>
 </div></section>`,
     ),
   );

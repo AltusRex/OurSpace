@@ -226,13 +226,15 @@ export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: 
   )}</div><div class="column left">${col(all, "left")}</div><div class="column right">${col(all, "right")}</div></main></div>`;
 }
 
-/** Platform default look, driven by theme tokens. Users override any of it. */
+/** Platform default look, driven by theme tokens. Users override any of it.
+ * `.sc-root` clips what spills past its bottom (an empty group's hidden children, say), so the
+ * page never ends in a band of plain page colour below the profile's own background. */
 export const BASE_CSS = `
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{background:var(--page-bg,#e5e5e5)}
 .sc-root{--bg:#e5e5e5;--text:#000;--link:#039;--accent:#f60;--box-bg:#fff;--box-border:#6699cc;--title-bg:#6699cc;--title-text:#fff;--label-bg:#b1d0f0;--font:Verdana,Arial,sans-serif;
-  min-height:100vh;background:var(--bg);color:var(--text);font:12px/1.4 var(--font);padding:12px}
+  min-height:100vh;background:var(--bg);color:var(--text);font:12px/1.4 var(--font);padding:12px;overflow-y:clip}
 .sc-root a{color:var(--link)}
 .sc-layout{max-width:var(--sc-width);margin:0 auto}
 .sc-classic{display:grid;grid-template-columns:minmax(0,var(--sc-left,2fr)) minmax(0,var(--sc-right,3fr));grid-template-areas:"full full" "left right";gap:12px}

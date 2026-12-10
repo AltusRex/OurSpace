@@ -438,6 +438,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
   </div>
 </header>
 <main class="band">
+  <div class="phone-tabs" role="group" aria-label="Show on this screen"><button type="button" id="phone-edit" aria-pressed="true">Edit</button><button type="button" id="phone-preview" aria-pressed="false">Preview</button></div>
   <div class="work">
     <section class="editor" aria-label="Editor">
       <div class="mode-switch" role="group" aria-label="Editing mode">

@@ -47,6 +47,17 @@ export function scriptTargets(layout: Layout): { target: Target; src: string }[]
   return out;
 }
 
+/** Examples for "Insert an example". $BOX becomes self (a box's script) or box("name"). */
+export const SNIPPETS: { label: string; code: string }[] = [
+  { label: "Spin when clicked", code: `$BOX:on("click", function(b)\n  b:spin(360, 0.6)\n  after(0.6, function() b:spin(0, 0) end)\nend)` },
+  { label: "Bob up and down forever", code: `local up = true\nevery(0.8, function()\n  $BOX:move_by(0, up and -8 or 8, { time = 0.8 })\n  up = not up\nend)` },
+  { label: "Play a sound when clicked", code: `$BOX:on("click", function()\n  sound.play("coin")\nend)` },
+  { label: "Count clicks", code: `local clicks = 0\n$BOX:on("click", function(b)\n  clicks = clicks + 1\n  b:set_text("clicked " .. clicks .. " times")\nend)` },
+  { label: "Random message every few seconds", code: `local lines = { "thanks 4 the add!", "pc4pc?", "rawr" }\nevery(3, function()\n  $BOX:set_text(lines[random(1, #lines)])\nend)` },
+  { label: "Fade in when the profile opens", code: `$BOX:fade(0, 0)\nafter(0.3, function() $BOX:fade(1, 1) end)` },
+  { label: "React to a key", code: `on_key(function(key)\n  if key == " " then $BOX:scale(1.2, 0.2) end\nend)` },
+];
+
 export function setupScriptTab(store: Store, editor: Editor | null, opts: ScriptTabOptions = {}) {
   const box = document.getElementById("script") as HTMLTextAreaElement | null;
   const status = document.getElementById("script-status");
@@ -77,6 +88,7 @@ export function setupScriptTab(store: Store, editor: Editor | null, opts: Script
     pick.value = target;
   };
 
+  let setBadLine = (_n: number) => {};
   const check = () => {
     if (!status) return;
     const src = box.value;
@@ -99,6 +111,16 @@ export function setupScriptTab(store: Store, editor: Editor | null, opts: Script
       ? `Problem on ${problem}`
       : `${opts.checkSyntax ? "Looks good." : "Saved with your layout."} This script is for ${where}.${tag}${more} All scripts: ${total.toFixed(1)} KB.`;
     status.className = problem ? "panel-note bad" : "panel-note";
+    const lineNo = problem ? Number(/^line (\d+)/.exec(problem)?.[1] ?? 0) : 0;
+    if (lineNo) {
+      const jump = document.createElement("button");
+      jump.type = "button";
+      jump.className = "linklike";
+      jump.textContent = `Go to line ${lineNo}`;
+      jump.addEventListener("click", () => goToLine(lineNo));
+      status.append(" ", jump);
+    }
+    setBadLine(lineNo);
   };
 
   const show = (t: Target) => {
@@ -109,6 +131,38 @@ export function setupScriptTab(store: Store, editor: Editor | null, opts: Script
       ? `-- A script for the "${target}" box. Here, self is this box:\n-- self:on("click", function() self:spin(360, 0.5) end)`
       : "-- A script for your whole profile. Pick a starter above to see how scripts work.";
     check();
+  };
+
+  // Line numbers beside the code, with the line a problem is on marked.
+  const wrap = document.createElement("div");
+  wrap.className = "code-wrap";
+  const gutter = document.createElement("pre");
+  gutter.className = "code-gutter";
+  gutter.setAttribute("aria-hidden", "true");
+  box.replaceWith(wrap);
+  wrap.append(gutter, box);
+  let badLine = 0;
+  const drawGutter = () => {
+    const n = Math.max(1, box.value.split("\n").length);
+    const lines: HTMLElement[] = [];
+    for (let i = 1; i <= n; i++) {
+      const span = document.createElement("span");
+      span.textContent = String(i);
+      if (i === badLine) span.className = "bad";
+      lines.push(span);
+    }
+    gutter.replaceChildren(...lines);
+    gutter.scrollTop = box.scrollTop;
+  };
+  box.addEventListener("scroll", () => { gutter.scrollTop = box.scrollTop; });
+  /** Selects line n in the code, so the problem is right there. */
+  const goToLine = (n: number) => {
+    const lines = box.value.split("\n");
+    const start = lines.slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0);
+    box.focus();
+    box.setSelectionRange(start, start + (lines[n - 1]?.length ?? 0));
+    const lh = parseFloat(getComputedStyle(box).lineHeight) || 20;
+    box.scrollTop = Math.max(0, (n - 3) * lh);
   };
 
   store.on((layout, source) => {
@@ -123,12 +177,44 @@ export function setupScriptTab(store: Store, editor: Editor | null, opts: Script
   box.addEventListener("input", () => {
     store.set(withScript(store.layout, target, box.value), "script", `script-typing:${target}`);
   });
+  setBadLine = (n: number) => { badLine = n; drawGutter(); };
+  box.addEventListener("input", drawGutter);
+  drawGutter();
   box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Keep the indent of the line above (one step more after "then", "do", "function(...)" or "{").
+      const before = box.value.slice(0, box.selectionStart);
+      const line = before.slice(before.lastIndexOf("\n") + 1);
+      const indent = /^\s*/.exec(line)![0] + (/(\bthen|\bdo|\bfunction\s*[\w.:]*\([^)]*\)|\belse|\brepeat|\{)\s*$/.test(line) ? "  " : "");
+      e.preventDefault();
+      box.setRangeText("\n" + indent, box.selectionStart, box.selectionEnd, "end");
+      box.dispatchEvent(new Event("input"));
+      return;
+    }
     if (e.key !== "Tab" || e.shiftKey) return;
     e.preventDefault();
     box.setRangeText("  ", box.selectionStart, box.selectionEnd, "end");
     box.dispatchEvent(new Event("input"));
   });
+
+  // "Insert an example": short snippets that show the OurSpace commands, put in at the cursor.
+  const examples = document.createElement("select");
+  examples.setAttribute("aria-label", "Insert an example");
+  examples.append(new Option("Insert an example…", ""), ...SNIPPETS.map((sn, i) => new Option(sn.label, String(i))));
+  examples.addEventListener("change", () => {
+    const sn = SNIPPETS[Number(examples.value)];
+    examples.value = "";
+    if (!sn) return;
+    const firstBox = store.layout.containers[0]?.id ?? "about";
+    const who = target ? "self" : `box("${firstBox}")`;
+    const code = sn.code.replace(/\$BOX/g, who);
+    const at = box.selectionStart;
+    const pre = at > 0 && box.value[at - 1] !== "\n" ? "\n" : "";
+    box.focus();
+    box.setRangeText(pre + code + "\n", at, box.selectionEnd, "end");
+    box.dispatchEvent(new Event("input"));
+  });
+  (starter?.parentElement ?? wrap.parentElement)?.append(examples);
 
   /** Opens the Script tab on one box's script. */
   const openFor = (id: Target) => {

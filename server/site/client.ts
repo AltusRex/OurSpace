@@ -262,6 +262,59 @@ export const CLIENT_JS = `"use strict";
     toggle.setAttribute("aria-expanded", String(open));
   });
 })();
+// Top 8: tap friends in the order you want them; the eight dropdowns stay for no-script browsers.
+(() => {
+  const form = document.querySelector("form.top8-form");
+  if (!form) return;
+  const selects = Array.from(form.querySelectorAll("select"));
+  if (selects.length !== 8) return;
+  const friends = Array.from(selects[0].options).filter((o) => o.value).map((o) => ({ value: o.value, label: o.textContent.replace(/ \\([a-z0-9_]+\\)$/, "") }));
+  const nameOf = (v) => (friends.find((f) => f.value === v) || { label: v }).label;
+  let picks = selects.map((s) => s.value).filter(Boolean);
+  const ui = document.createElement("div");
+  ui.className = "top8-picker";
+  const slots = document.createElement("ol");
+  slots.className = "top8-slots";
+  const pool = document.createElement("div");
+  pool.className = "top8-pool";
+  const help = document.createElement("p");
+  help.className = "hint";
+  help.textContent = "Tap friends below in the order you want them. Use the arrows to reorder, × to take someone out.";
+  const write = () => selects.forEach((s, i) => { s.value = picks[i] || ""; });
+  const draw = () => {
+    write();
+    slots.replaceChildren(...Array.from({ length: 8 }, (_, i) => {
+      const li = document.createElement("li");
+      const v = picks[i];
+      if (!v) { li.className = "empty"; li.textContent = "empty"; return li; }
+      const name = document.createElement("span");
+      name.textContent = nameOf(v);
+      const mk = (txt, label, fn, off) => { const b = document.createElement("button"); b.type = "button"; b.className = "small secondary"; b.textContent = txt; b.setAttribute("aria-label", label + " " + nameOf(v)); b.disabled = !!off; b.addEventListener("click", fn); return b; };
+      li.append(name,
+        mk("\u2190", "Move up", () => { [picks[i - 1], picks[i]] = [picks[i], picks[i - 1]]; draw(); }, i === 0),
+        mk("\u2192", "Move down", () => { [picks[i + 1], picks[i]] = [picks[i], picks[i + 1]]; draw(); }, i === picks.length - 1),
+        mk("\u00d7", "Take out", () => { picks.splice(i, 1); draw(); }));
+      return li;
+    }));
+    pool.replaceChildren(...friends.map((f) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "small" + (picks.includes(f.value) ? " picked" : "");
+      b.textContent = f.label;
+      b.setAttribute("aria-pressed", String(picks.includes(f.value)));
+      b.addEventListener("click", () => {
+        if (picks.includes(f.value)) picks = picks.filter((p) => p !== f.value);
+        else if (picks.length < 8) picks.push(f.value);
+        draw();
+      });
+      return b;
+    }));
+  };
+  ui.append(help, slots, pool);
+  form.classList.add("enhanced");
+  form.prepend(ui);
+  draw();
+})();
 `;
 
 export const SITE_CSS = `
@@ -351,6 +404,15 @@ button.small,.button.small{margin:0 0 0 6px;padding:4px 10px;font-size:13px}
 .top8-form label{margin:0}
 .top8-form select{padding:6px;font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .top8-form button{grid-column:1/-1;justify-self:start}
+.top8-form.enhanced>label,.top8-form.enhanced>select{display:none}
+.top8-picker{grid-column:1/-1}
+.top8-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0;padding-left:24px}
+.top8-slots li{padding:4px 6px;border:1px solid var(--line);background:var(--bg);display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.top8-slots li span{flex:1 1 100%;font-weight:bold;overflow-wrap:anywhere}
+.top8-slots li.empty{color:var(--muted);font-style:italic}
+.top8-slots li button,.top8-pool button{margin:0;grid-column:auto}
+.top8-pool{display:flex;flex-wrap:wrap;gap:6px}
+.top8-pool button.picked{background:var(--good)}
 .new-strip{list-style:none;margin:0;padding:0;color:var(--bad);font-weight:bold}
 .new-strip a{color:var(--bad)}
 .comment.pending{opacity:.75;border-left:3px solid var(--accent);padding-left:8px}

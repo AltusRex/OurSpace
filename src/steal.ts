@@ -8,6 +8,11 @@
  * saves, and then it is compiled again like any box they made themselves (sanitizer, link
  * filter, media proxy, script rules).
  *
+ * Only the owner's own work gets a button: a box with a Lua script, or HTML that didn't come from
+ * a template or the Custom box starter (isCustomBox). Stock boxes (a Top 8, comments, a video,
+ * an untouched template box) are skipped: the visitor's editor has them already. That's decided
+ * from the box's content every time, so it needs no marks in saved layouts.
+ *
  * What a copy leaves behind:
  *  - hidden boxes (the owner hid them, so visitors never saw them);
  *  - the owner's uploaded photos and songs (`media:photo-N`, `media:audio-N`), which belong to them;
@@ -17,6 +22,7 @@
  * instead: the copy's `--@space` lines become `--@join owner/name`, so it plays on the owner's
  * space rather than opening a new, empty one.
  */
+import { EXTRA_HTML_KEY } from "./containers.js";
 import type { ContainerInstance, Layout } from "./model.js";
 import { mergeSpaceTags, parseSpaceTags, SPACE_NAME, USER_NAME, type HostedSpace } from "./script/spaces.js";
 
@@ -31,36 +37,64 @@ function walk(list: ContainerInstance[] | undefined, fn: (b: ContainerInstance) 
 }
 
 /**
- * Boxes that came with a template, and boxes of a type the templates use, get no "Steal this!"
- * button. A layout saved before the marks existed is adopted once: every box in it counts as a
- * template box, except a Custom box the member added (the editor names those "box", "box-2", ...).
+ * Box types that show the owner's own details (their header, About me words, their song). They
+ * are never offered on their own, and a copy of a group blanks their words.
  */
-const ADDED_CUSTOM_BOX = /^box(-[2-9]\d*)?$/;
+export const PERSONAL_BOX_TYPES: ReadonlySet<string> = new Set(["header", "blurbs", "music-player"]);
 
-/** A box the member added with the editor's "Custom box" button. */
-const addedCustomBox = (b: { id: string; type: string }) => b.type === "box" && ADDED_CUSTOM_BOX.test(b.id);
+/** HTML settings that make a box the owner's own work: a Custom box's content and "Additional HTML". */
+const HTML_KEYS = ["html", EXTRA_HTML_KEY] as const;
 
 /**
- * Marks every box in an older saved layout as a template box, except the Custom boxes the member
- * added. Boxes inside groups are marked too. The layout remembers it was adopted.
+ * What the editor already gives everyone: the HTML of every template box and of the Custom box
+ * starter. A box whose only content is one of these is "stock": the visitor has it already.
+ * Templates write `{name}` where the member's name goes, so those become patterns.
  */
-export function adoptLegacyLayout(layout: Layout): Layout {
-  if (layout?.stealMarks === true || !Array.isArray(layout?.containers)) return layout;
-  return { ...layout, stealMarks: true, containers: adoptLegacyBoxes(layout.containers) };
+export interface StockHtml {
+  exact: Set<string>;
+  patterns: RegExp[];
 }
 
-/** The same, for a list of boxes (a compiled profile keeps no layout fields). */
-export function adoptLegacyBoxes<T extends { id: string; type: string; fromTemplate?: boolean; children?: T[] }>(containers: T[]): T[] {
-  const mark = (b: T): T => ({ ...b, fromTemplate: true, ...(b.children ? { children: b.children.map(mark) } : {}) }) as T;
-  return containers.map((b) => (b && typeof b === "object" && !addedCustomBox(b) ? mark(b) : b));
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+export function stockHtml(layouts: Pick<Layout, "containers">[], extra: string[] = []): StockHtml {
+  const exact = new Set<string>();
+  const patterns: RegExp[] = [];
+  const add = (v: unknown) => {
+    if (typeof v !== "string" || !v.trim()) return;
+    const html = squash(v);
+    if (!html.includes("{name}")) return void exact.add(html);
+    // Any display name, as the editor escaped it (no tags, no line breaks).
+    const re = html.split("{name}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^<>\\n]{1,120}");
+    patterns.push(new RegExp(`^${re}$`));
+  };
+  for (const l of layouts) walk(l.containers, (b) => HTML_KEYS.forEach((k) => add(b.props?.[k])));
+  extra.forEach(add);
+  return { exact, patterns };
 }
+
+const isStock = (html: string, stock: StockHtml) => {
+  const v = squash(html);
+  return stock.exact.has(v) || stock.patterns.some((re) => re.test(v));
+};
 
 /**
- * Box types that never get a "Steal this!" button: the profile's default header, About me and
- * music player boxes. They show the owner's own name, photo, words and song, so no copy is
- * offered for them, even when the owner has styled the box.
+ * Whether a box is the owner's own work, worth stealing: it (or a shown box inside it) has a
+ * script, or HTML that didn't come from a template. Stock boxes with only settings (a Top 8, a
+ * comments box, a video) and untouched template boxes are not: the visitor can add those already.
  */
-export const DEFAULT_BOX_TYPES: ReadonlySet<string> = new Set(["header", "blurbs", "music-player"]);
+export function isCustomBox(box: ContainerInstance, stock: StockHtml): boolean {
+  const check = (b: ContainerInstance, depth: number): boolean => {
+    if (!b || typeof b !== "object" || b.hidden === true || depth > 8) return false;
+    if (typeof b.script === "string" && b.script.trim()) return true;
+    for (const k of HTML_KEYS) {
+      const v = b.props?.[k];
+      if (typeof v === "string" && v.trim() && !(k === "html" && PERSONAL_BOX_TYPES.has(b.type)) && !isStock(v, stock)) return true;
+    }
+    return Array.isArray(b.children) && b.children.some((c) => check(c, depth + 1));
+  };
+  return check(box, 0);
+}
 
 /** Every script in a box tree. */
 export function boxScripts(box: ContainerInstance): string[] {
@@ -75,20 +109,13 @@ export function boxScripts(box: ContainerInstance): string[] {
 export const hostedSpaces = (box: ContainerInstance): HostedSpace[] => mergeSpaceTags(boxScripts(box)).hosts;
 
 /**
- * Whether a top-level box may be stolen: it exists, isn't one of the default box types, isn't
- * hidden, and its owner didn't switch stealing off for it.
+ * The top-level boxes a visitor may steal: shown, not switched off by the owner, not one of the
+ * owner's personal boxes, and the owner's own work (see isCustomBox).
  */
-export function stealableBoxes(layout: Pick<Layout, "containers" | "stealMarks"> | null | undefined): ContainerInstance[] {
-  const list = Array.isArray(layout?.containers) ? (layout!.stealMarks === true ? layout!.containers : adoptLegacyBoxes(layout!.containers)) : [];
+export function stealableBoxes(layout: Pick<Layout, "containers"> | null | undefined, stock: StockHtml): ContainerInstance[] {
+  const list = Array.isArray(layout?.containers) ? layout!.containers : [];
   return list.filter(
-    (b) =>
-      b &&
-      typeof b === "object" &&
-      typeof b.id === "string" &&
-      !DEFAULT_BOX_TYPES.has(b.type) &&
-      b.fromTemplate !== true &&
-      b.hidden !== true &&
-      b.noSteal !== true,
+    (b) => b && typeof b === "object" && typeof b.id === "string" && b.hidden !== true && b.noSteal !== true && !PERSONAL_BOX_TYPES.has(b.type) && isCustomBox(b, stock),
   );
 }
 
@@ -118,11 +145,14 @@ export function stealCopy(box: ContainerInstance, owner: string): StolenBox {
   });
   const copy = JSON.parse(text) as ContainerInstance;
 
-  // Hidden boxes inside it stay behind; so do the owner's switch, the template mark and the position.
+  // Hidden boxes inside it stay behind; so do the owner's switch and position.
   const prune = (b: ContainerInstance) => {
     delete b.hidden;
     delete b.noSteal;
-    delete b.fromTemplate;
+    // Marks older editors added; they mean nothing on the visitor's profile.
+    delete (b as { fromTemplate?: unknown }).fromTemplate;
+    // The owner's About me words stay theirs, even inside a group.
+    if (b.type === "blurbs" && b.props) for (const k of ["aboutMe", "meet"]) if (k in b.props) b.props[k] = "";
     if (Array.isArray(b.children)) {
       b.children = b.children.filter((ch) => ch && typeof ch === "object" && ch.hidden !== true);
       b.children.forEach(prune);

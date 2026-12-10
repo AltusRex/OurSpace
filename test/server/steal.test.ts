@@ -19,16 +19,19 @@ beforeEach(async () => {
 const host = SCRIPT_STARTERS["star-board-host"];
 const layout: Layout = {
   version: 1,
-  stealMarks: true,
   css: "#fancy { color: hotpink; }",
+  script: "-- the whole page\nevery(1, function() end)\n",
+  theme: { accent: "#ff00aa" },
   containers: [
+    { id: "me", type: "header" },
+    { id: "about", type: "blurbs", props: { aboutMe: "<p>my private-ish words</p>", meet: "<p>you</p>" }, script: "self:spin(10, 1)" },
+    { id: "pals", type: "top8", title: "My friends" },
+    { id: "network", type: "box", props: { html: '<p class="network">Writer is in your extended network</p>' } },
+    { id: "starter", type: "box", title: "My box", props: { html: "<p>Write anything here. <b>HTML</b> works.</p>" } },
     { id: "fancy", type: "box", title: "Fancy", props: { html: '<p>sparkle <img src="media:stars" alt="stars"></p>' }, script: "self:spin(360, 1)" },
     { id: "kept", type: "box", title: "Kept", noSteal: true, props: { html: "<p>mine only</p>" } },
+    { id: "shop", type: "box", title: "Shop", props: { html: "<p>tip jar: venmo me</p>" } },
     { id: "draft", type: "box", title: "Draft", hidden: true, props: { html: "<p>secret draft</p>" } },
-    { id: "me", type: "header" },
-    { id: "about", type: "blurbs", props: { aboutMe: "<p>my words</p>" } },
-    { id: "song", type: "music-player" },
-    { id: "tpl", type: "top8", fromTemplate: true },
     { id: "star-zone", type: "group", title: "Star zone", children: host.boxes.map((b) => (b.id === host.scriptBox ? { ...b, script: host.script } : b)) as any },
   ],
 };
@@ -53,28 +56,30 @@ describe("Steal this!", () => {
   it("shows the buttons to visitors, never to the owner, and they open the main site", async () => {
     const src = await frameSrc("writer", pal);
     expect(src).toContain("&t=1");
-    expect(await text(pal, "/u/writer")).toContain('href="/u/writer/steal"');
+    expect(await text(pal, "/u/writer")).toContain('href="/u/writer/source"');
     const doc = await (await fetchContent(env, src)).text();
     expect(doc).toContain(`<a class="sc-steal" href="${SITE}/u/writer/steal/fancy" target="_top"`);
     expect(doc).toContain(`<a class="sc-steal join" href="${SITE}/u/writer/steal/star-zone" target="_top"`);
-    expect(doc).not.toContain("/steal/kept");
-    expect(doc).not.toContain("/steal/draft");
-    // The default boxes get no button either, not even the owner's own words and song.
-    for (const id of ["me", "about", "song", "tpl"]) expect(doc).not.toContain(`/steal/${id}`);
+    // Only the owner's own work: stock boxes, untouched template boxes and personal boxes get none.
+    expect([...doc.matchAll(/class="sc-steal[^"]*" href="[^"]+\/steal\/([a-z0-9-]+)"/g)].map((m) => m[1])).toEqual(["fancy", "shop", "star-zone"]);
 
     const own = await frameSrc("writer", writer);
     expect(own).not.toContain("t=1");
-    expect(await text(writer, "/u/writer")).not.toContain("Steal a box");
+    expect(await text(writer, "/u/writer")).toContain('href="/u/writer/source"'); // owners can see their own View source
     expect(await (await fetchContent(env, own)).text()).not.toContain("sc-steal");
   });
 
-  it("lists what's up for grabs and shows exactly what you take, script included", async () => {
-    const list = await text(pal, "/u/writer/steal");
-    expect(list).toContain('href="/u/writer/steal/fancy"');
-    expect(list).toContain('href="/u/writer/steal/star-zone">Join this!');
-    expect(list).not.toContain("Kept");
-    expect(list).not.toContain("Draft");
-    for (const id of ["me", "about", "song", "tpl"]) expect(list).not.toContain(`/u/writer/steal/${id}`);
+  it("View source shows the profile-wide script and CSS and the owner's own boxes, with their buttons", async () => {
+    const list = await text(pal, "/u/writer/source");
+    expect(await text(pal, "/u/writer/steal")).toBe(list);
+    expect(list).toContain("<pre class=\"steal-script\">-- the whole page\nevery(1, function() end)</pre>");
+    expect(list).toContain("<pre class=\"steal-script\">#fancy { color: hotpink; }</pre>");
+    expect(list).toContain("<th>accent</th><td><code>#ff00aa</code></td>");
+    expect([...list.matchAll(/href="\/u\/writer\/steal\/([a-z0-9-]+)">(Steal|Join) this!/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["fancy Steal", "shop Steal", "star-zone Join"]);
+    expect(list).toContain("a stock box everyone has in the editor");
+    expect(list).toContain("Writer keeps this one to themselves.");
+    // Kept, hidden and personal content stays out.
+    for (const secret of ["mine only", "secret draft", "Draft", "my private-ish words"]) expect(list).not.toContain(secret);
     const page = await text(pal, "/u/writer/steal/fancy");
     expect(page).toContain('<pre class="steal-script">self:spin(360, 1)</pre>');
     expect(page).toContain('action="/u/writer/steal/fancy"');
@@ -104,7 +109,7 @@ describe("Steal this!", () => {
     expect(json).not.toContain("--@space starboard");
     expect(json).toContain('"space":"writer/starboard"');
     // Placing it on pal's profile pairs it with writer's board.
-    const res = await saveLayout(env, pal, { version: 1, stealMarks: true, containers: [got.box] });
+    const res = await saveLayout(env, pal, { version: 1, containers: [got.box] });
     expect(res.body.ok).toBe(true);
     expect(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM space_members").get()).toEqual({ n: 1 });
   });
@@ -147,7 +152,6 @@ describe("Steal this!", () => {
   it("leaves the owner's uploads behind and keeps the hustle filter and script lock", async () => {
     await saveLayout(env, writer, {
       version: 1,
-      stealMarks: true,
       containers: [
         { id: "pic", type: "box", title: "Pic", props: { html: '<p>me <img src="media:photo-4" alt="me"></p>' } },
         { id: "shop", type: "box", title: "Shop", script: 'self:set_text("tip jar: venmo me")' },
@@ -166,6 +170,20 @@ describe("Steal this!", () => {
     env.DB.raw.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('script_unlock_friends', '5', 0)").run();
     expect((await post(stranger, "/u/writer/steal/spin")).status).toBe(403);
     expect(saved("stranger")).toEqual([]);
+  });
+
+  it("View source hides any part the hustle filter would block, and follows the owner's switch", async () => {
+    const list = await text(pal, "/u/writer/source");
+    expect(list).not.toContain("venmo");
+    expect(list).toMatch(/Hidden: this part [^<]+\./);
+    expect(await text(writer, "/u/writer/source")).toContain("mine only"); // the owner sees their own
+    await post(writer, "/settings/steal", {});
+    const off = await call(env, "GET", "/u/writer/source", { cookie: pal });
+    expect(off.status).toBe(403);
+    expect(await off.text()).not.toContain("hotpink");
+    expect(await text(pal, "/u/writer")).not.toContain("View source");
+    await post(writer, "/settings/privacy", { private: "on" });
+    expect(await text(stranger, "/u/writer/source")).toContain("This profile is set to private.");
   });
 
   it("your own profile just points you at your editor", async () => {

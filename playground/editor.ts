@@ -13,8 +13,10 @@ import { htmlFields } from "./html-tab.js";
 import { htmlTree, previewNodePath, previewElement } from "./html-tree.js";
 import { UPLOAD_LABELS } from "./samples.js";
 import { ENTER_EFFECTS, HOVER_EFFECTS, IDLE_EFFECTS, WEATHER, type BoxEffects, type PageEffects } from "../src/effects.js";
+import { STARTER_BOX_HTML } from "./presets.js";
+import { STOCK_HTML } from "./stock.js";
+import { isCustomBox, PERSONAL_BOX_TYPES } from "../src/steal.js";
 import { readVisualCss, updateVisualCss, renameDirectCss, duplicateDirectCss, type VisualTarget } from "./css-bridge.js";
-import { DEFAULT_BOX_TYPES } from "../src/steal.js";
 import { applyClassicOrder, canNest, classicSlot, columnOf, moveIntoGroup, moveToPage, parentOf, setClassicColumn, setSplit, SPLIT_DEFAULT, SPLIT_MAX, SPLIT_MIN, toSections, type ArrangeItem, type ClassicColumn } from "./arrange.js";
 
 const GRID = 8;
@@ -58,7 +60,7 @@ export const STARTERS: Record<string, { props?: Record<string, unknown>; title?:
   "music-player": { w: 320, h: 130, props: { track: "media:song", song: "Song title", artist: "Artist" } },
   embed: { w: 420, h: 120, props: { provider: "youtube", id: "dQw4w9WgXcQ" } },
   image: { w: 220, h: 220, props: { src: "media:me", alt: "" } },
-  box: { w: 300, h: 160, title: "My box", props: { html: "<p>Write anything here. <b>HTML</b> works.</p>" } },
+  box: { w: 300, h: 160, title: "My box", props: { html: STARTER_BOX_HTML } },
   links: { w: 280, h: 160, props: { items: [{ label: "my art blog", url: "https://example.org/art" }] } },
   marquee: { w: 400, h: 40, props: { text: "~*~ thanks for the add ~*~" } },
   group: { w: 600, h: 220, props: { direction: "row", gap: 8 } },
@@ -1349,10 +1351,9 @@ export class Editor {
     turnRow.className = "turn-row";
     turnRow.append(turn, straight);
     titleRows.push(turnRow, note("Or drag the round handle above the box. Shift turns in 15° steps; [ and ] turn it a degree at a time."));
-    if (depth === 0 && box.fromTemplate !== true && !DEFAULT_BOX_TYPES.has(box.type)) {
-      // Visitors get a "Steal this!" button on top-level boxes unless the owner keeps one to themselves.
-      // Boxes from a template, and the header, About me and music player boxes, never get one,
-      // so they have no switch.
+    if (depth === 0 && !PERSONAL_BOX_TYPES.has(box.type) && isCustomBox(box, STOCK_HTML)) {
+      // Visitors get a "Steal this!" button on the owner's own boxes (a script, or HTML that isn't
+      // a template's) unless the owner keeps one to themselves. Stock boxes never get one.
       titleRows.push(
         checkField("Visitors can “Steal this!”", box.noSteal !== true, (v) => edit((b) => (v ? delete b.noSteal : (b.noSteal = true)), "noSteal")),
         note("A copy goes to their editor, without hidden boxes or your uploaded photos and songs. Settings can switch it off for your whole profile."),

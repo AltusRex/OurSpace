@@ -12,10 +12,11 @@
  *    It reaches their profile when they place it and save, and is compiled again then.
  */
 import type { ContainerInstance, Layout } from "../../src/model.js";
-import { containerType } from "../../src/containers.js";
+import { containerType, EXTRA_HTML_KEY } from "../../src/containers.js";
 import { layoutHasScript } from "../../src/index.js";
-import { hostedSpaces, stealableBoxes, stealCopy, type StolenBox } from "../../src/steal.js";
+import { hostedSpaces, PERSONAL_BOX_TYPES, stealableBoxes, stealCopy, type StolenBox } from "../../src/steal.js";
 import { snapshotBoxStyles } from "../../playground/css-bridge.js";
+import { STOCK_HTML } from "../../playground/stock.js";
 import { html, type Html } from "../shared/html.js";
 import { readForm, redirect } from "../shared/http.js";
 import { hustleCheck } from "../shared/hustle.js";
@@ -49,7 +50,7 @@ const panel = (title: string, body: Html) => html`<section class="panel narrow s
 const back = (o: { username: string; display_name: string }) => html`<a href="/u/${o.username}">&larr; Back to ${o.display_name}'s profile</a>`;
 
 /** The owner and their layout, or the page to show instead (missing, blocked, private, switched off, your own). */
-async function load(ctx: Ctx, me: SessionUser, rawName: string): Promise<{ owner: Owner; boxes: ContainerInstance[]; layout: Layout } | Response> {
+async function load(ctx: Ctx, me: SessionUser, rawName: string, allowSelf = false): Promise<{ owner: Owner; boxes: ContainerInstance[]; layout: Layout } | Response> {
   const owner = await ctx.db
     .prepare("SELECT u.id, u.username, u.display_name, COALESCE(p.allow_steal, 1) AS allow_steal, p.layout_json FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.username = ?")
     .bind(rawName.toLowerCase())
@@ -58,13 +59,13 @@ async function load(ctx: Ctx, me: SessionUser, rawName: string): Promise<{ owner
   // Same answer as a missing profile, so a block isn't announced.
   if ((await blockState(ctx.db, me.id, owner.id)) === "blocked-me") return notFound(me);
   if ((await privacy.access(ctx.db, me.id, owner.id)) === "private") return privacy.privatePage(ctx, me, owner);
-  if (owner.id === me.id) return page(views.page("Steal this!", me, panel("That's yours already", html`<p>These are your own boxes, so they're already in your <a href="/edit">editor</a>. To stop visitors stealing them, see <a href="/settings#steal">Settings</a>, or switch it off for one box in the editor.</p><p>${back(owner)}</p>`)));
-  if (!owner.allow_steal) return page(views.page("Steal this!", me, panel("Hands off!", html`<p>${owner.display_name} keeps their boxes to themselves. Ask them nicely how they made it!</p><p>${back(owner)}</p>`)), 403);
+  if (owner.id === me.id && !allowSelf) return page(views.page("Steal this!", me, panel("That's yours already", html`<p>These are your own boxes, so they're already in your <a href="/edit">editor</a>. To stop visitors stealing them, see <a href="/settings#steal">Settings</a>, or switch it off for one box in the editor.</p><p>${back(owner)}</p>`)));
+  if (!owner.allow_steal && owner.id !== me.id) return page(views.page("Steal this!", me, panel("Hands off!", html`<p>${owner.display_name} keeps their boxes and their source to themselves. Ask them nicely how they made it!</p><p>${back(owner)}</p>`)), 403);
   let layout: Layout | null = null;
   try {
     layout = owner.layout_json ? (JSON.parse(owner.layout_json) as Layout) : null;
   } catch {}
-  return { owner, boxes: stealableBoxes(layout), layout: layout ?? ({ containers: [] } as unknown as Layout) };
+  return { owner, boxes: stealableBoxes(layout, STOCK_HTML), layout: layout ?? ({ containers: [] } as unknown as Layout) };
 }
 
 /** The copy, with the styles the owner's CSS gave it carried along where they can be. */
@@ -81,25 +82,78 @@ const typeLabel = (b: ContainerInstance) => containerType(b.type)?.label ?? b.ty
 const nameOf = (b: ContainerInstance) => (typeof b.title === "string" && b.title.trim() ? b.title.trim().slice(0, 60) : typeLabel(b));
 const verb = (join: boolean) => (join ? "Join this!" : "Steal this!");
 
-/** GET /u/:name/steal: every box on the profile that's up for grabs, from the main site. */
-export async function listPage(ctx: Ctx, me: SessionUser, name: string): Promise<Response> {
-  const hit = await load(ctx, me, name);
+/**
+ * GET /u/:name/source (and /u/:name/steal): "View source". Everything profile-wide that made the
+ * page (its Lua script, its CSS, theme and effects) and the HTML and scripts of the owner's own
+ * boxes, each with its Steal this! or Join this! button. Hidden boxes and About me words are left
+ * out, and any part the anti-hustle filter would block is shown as a note instead.
+ */
+export async function sourcePage(ctx: Ctx, me: SessionUser, name: string): Promise<Response> {
+  const hit = await load(ctx, me, name, true);
   if (hit instanceof Response) return hit;
-  const { owner, boxes } = hit;
-  const items = boxes.map((b) => {
-    const join = hostedSpaces(b).length > 0;
-    return html`<li><a class="button small${join ? " join" : ""}" href="/u/${owner.username}/steal/${b.id}">${verb(join)}</a> <b>${nameOf(b)}</b> <span class="muted">(${typeLabel(b)}${layoutHasScript({ containers: [b] }) ? ", with a script" : ""})</span></li>`;
+  const { owner, boxes, layout } = hit;
+  const mine = owner.id === me.id;
+  const blocked = await loadBlocklist(ctx.db);
+  /** Source text, unless the hustle filter would block it. */
+  const code = (text: string, cls = "steal-script") => {
+    const why = hustleCheck(text, blocked);
+    return why ? html`<p class="muted">Hidden: this part ${why}.</p>` : html`<pre class="${cls}">${text}</pre>`;
+  };
+  const stealable = new Set(boxes.map((b) => b.id));
+  const shown = (Array.isArray(layout.containers) ? layout.containers : []).filter((b) => b && typeof b === "object" && b.hidden !== true);
+
+  /** The HTML and scripts in one box tree, labelled by box. */
+  const parts = (box: ContainerInstance): Html[] => {
+    const out: Html[] = [];
+    const walk = (b: ContainerInstance, depth: number) => {
+      if (!b || typeof b !== "object" || b.hidden === true || depth > 8) return;
+      const where = depth ? html` <span class="muted">(inside, #${b.id})</span>` : "";
+      for (const [key, label] of [["html", "HTML"], [EXTRA_HTML_KEY, "Additional HTML"]] as const) {
+        const v = b.props?.[key];
+        if (typeof v === "string" && v.trim() && !(PERSONAL_BOX_TYPES.has(b.type) && key === "html")) out.push(html`<p><b>${label}</b>${where}</p>${code(v)}`);
+      }
+      if (typeof b.script === "string" && b.script.trim()) out.push(html`<p><b>Lua script</b>${where}</p>${code(b.script)}`);
+      (b.children ?? []).forEach((c) => walk(c, depth + 1));
+    };
+    walk(box, 0);
+    return out;
+  };
+
+  const theme = layout.theme && typeof layout.theme === "object" ? Object.entries(layout.theme).filter(([, v]) => typeof v === "string" && v) : [];
+  const effects = layout.effects && typeof layout.effects === "object" ? Object.entries(layout.effects).filter(([, v]) => typeof v === "string" && v) : [];
+  const script = typeof layout.script === "string" ? layout.script.trim() : "";
+  const css = typeof layout.css === "string" ? layout.css.trim() : "";
+  const mode = layout.canvas && typeof layout.canvas === "object" && typeof (layout.canvas as { mode?: unknown }).mode === "string" ? String((layout.canvas as { mode: string }).mode) : "classic";
+
+  const boxItems = shown.map((b) => {
+    const join = stealable.has(b.id) && hostedSpaces(b).length > 0;
+    const button = stealable.has(b.id) && !mine ? html` <a class="button small${join ? " join" : ""}" href="/u/${owner.username}/steal/${b.id}">${verb(join)}</a>` : "";
+    const custom = stealable.has(b.id) || (!PERSONAL_BOX_TYPES.has(b.type) && b.noSteal === true);
+    const body = custom ? parts(b) : [];
+    const kind = PERSONAL_BOX_TYPES.has(b.type) ? `${typeLabel(b)}, ${owner.display_name}'s own` : custom ? typeLabel(b) : `${typeLabel(b)}, a stock box everyone has in the editor`;
+    return html`<li><div class="source-box-head"><b>${nameOf(b)}</b> <span class="muted">#${b.id} · ${kind}${b.noSteal === true ? ", kept back from stealing" : ""}</span>${button}</div>${
+      b.noSteal === true && !mine ? html`<p class="muted">${owner.display_name} keeps this one to themselves.</p>` : body.length ? html`<details><summary>Show its source</summary>${body}</details>` : ""
+    }</li>`;
   });
+
   return page(
     views.page(
-      `Steal from ${owner.display_name}`,
+      `View source: ${owner.display_name}`,
       me,
-      panel(
-        `Steal a box from ${owner.display_name}`,
-        html`<p>Like something on ${owner.display_name}'s page? Take a copy for your own profile. It goes into <b>My boxes</b> in your editor, and nothing changes on your profile until you place it there and save.</p>
-${items.length ? html`<ul class="steal-list">${items}</ul>` : html`<p class="muted">There's nothing to steal here yet.</p>`}
-<p>${back(owner)}</p>`,
-      ),
+      html`<section class="panel steal source"><h1>View source: ${owner.display_name}'s profile</h1><div class="body">
+<p>How ${mine ? "your" : `${owner.display_name}'s`} page is made: the profile-wide script and CSS, and the HTML and scripts of ${mine ? "your" : "their"} own boxes. ${mine ? "This is what visitors see here." : html`Boxes with a <b>Steal this!</b> button go into <b>My boxes</b> in your editor; nothing changes on your profile until you place them and save.`}</p>
+<h2>Page</h2>
+<p>Layout: <b>${mode}</b>${effects.length ? html` · Effects: ${effects.map(([k, v]) => `${k} ${v}`).join(", ")}` : ""}</p>
+${theme.length ? html`<details><summary>Theme (${theme.length})</summary><table class="source-theme">${theme.map(([k, v]) => html`<tr><th>${k}</th><td><code>${String(v)}</code></td></tr>`)}</table></details>` : ""}
+<h2>Profile script (Lua)</h2>
+${script ? code(script) : html`<p class="muted">No profile-wide script.</p>`}
+<h2>CSS</h2>
+${css ? code(css) : html`<p class="muted">No hand-written CSS.</p>`}
+<h2>Boxes</h2>
+${boxItems.length ? html`<ul class="steal-list source-boxes">${boxItems}</ul>` : html`<p class="muted">No boxes yet.</p>`}
+<p class="hint">Copy anything you like by selecting it. Hidden boxes, About me words and the photos and songs ${mine ? "you" : owner.display_name} uploaded aren't shown or copied.${mine ? html` To hide this page from visitors, switch off <a href="/settings#steal">Steal this!</a> in Settings.` : ""}</p>
+<p>${back(owner)}</p>
+</div></section>`,
     ),
   );
 }

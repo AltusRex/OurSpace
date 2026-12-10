@@ -126,7 +126,7 @@ export function settingsPanels(me: SessionUser, privacy: PrivacySettings, saved:
     "Steal this!",
     html`${saved === "steal" ? html`<p class="ok" role="status">Saved.</p>` : ""}<form class="autosave" method="post" action="/settings/steal">
 <label class="check"><input type="checkbox" name="allow_steal"${privacy.allowSteal ? html` checked` : ""}> Let visitors steal my boxes</label>
-<p class="hint">Visitors who can see your profile get a <b>Steal this!</b> button on most boxes you add, which copies it (with its style and script) into their editor. Boxes whose script hosts a shared space get <b>Join this!</b>, which copies the version that joins your space. Boxes that came with a template, your header, About me and music player boxes, hidden boxes, and the photos and songs you uploaded are never copied. To keep one box to yourself, switch it off for that box in the editor.</p>
+<p class="hint">Visitors who can see your profile get a <b>Steal this!</b> button on the boxes that are your own work: a box with a Lua script, or HTML you wrote. It copies the box (with its style and script) into their editor. Boxes whose script hosts a shared space get <b>Join this!</b>, which copies the version that joins your space. Stock boxes everyone already has (a Top 8, comments, untouched template boxes), your header, About me and music player, hidden boxes, and the photos and songs you uploaded are never copied. Visitors can also open <b>View source</b> to see your profile script, CSS and your boxes' HTML. Switching this off hides both. To keep one box to yourself, switch it off for that box in the editor.</p>
 <button type="submit">Save</button>
 </form>`,
     "steal",

@@ -9,7 +9,9 @@
  * requests carry a signature made at save time (server/shared/media.ts).
  */
 import { hasScripts, renderProfileDocument, profileHeaders, type CompiledProfile } from "../../src/index.js";
-import { adoptLegacyBoxes } from "../../src/steal.js";
+import type { Layout } from "../../src/model.js";
+import { stealableBoxes } from "../../src/steal.js";
+import { STOCK_HTML } from "../../playground/stock.js";
 import { ConfigError, deriveKeys } from "../shared/crypto.js";
 import { nowSeconds, type D1Database } from "../shared/d1.js";
 import { verifyFrame } from "../shared/frame.js";
@@ -37,6 +39,7 @@ const RUNTIME_PATH = "/rt/lua-runtime.js";
 
 interface ProfileRow extends ProfileOwner {
   compiled_json: string | null;
+  layout_json: string | null;
 }
 
 const BASE_HEADERS = {
@@ -117,7 +120,7 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
     return plain(403, "Open this profile from OurSpace.");
   }
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.display_name, COALESCE(p.headline, '') AS headline, COALESCE(p.mood, '') AS mood, p.compiled_json
+    `SELECT u.id, u.username, u.display_name, COALESCE(p.headline, '') AS headline, COALESCE(p.mood, '') AS mood, p.compiled_json, p.layout_json
      FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.username = ?`,
   )
     .bind(username)
@@ -138,8 +141,6 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
     });
   }
   const stored = JSON.parse(row.compiled_json) as CompiledProfile;
-  // A profile saved before template marks existed: its boxes count as template boxes once.
-  if (!stored.stealMarks && Array.isArray(stored.containers)) stored.containers = adoptLegacyBoxes(stored.containers);
   const [data, settings] = await Promise.all([loadProfileData(env.DB, row, siteOrigin, mediaOrigin), loadSettings(env.DB)]);
   // Embed sites an admin switched off: their players render as a note, and the CSP drops them.
   data.embedsOff = settings.embedsOff;
@@ -153,12 +154,21 @@ async function profile(req: Request, env: ContentEnv, username: string): Promise
   const viewer = {
     allowAutoplay: url.searchParams.get("a") === "1",
     straightenBoxes: url.searchParams.get("r") === "0",
-    ...(url.searchParams.get("t") === "1" ? { stealBase: `${siteOrigin}/u/${row.username}/steal/` } : {}),
+    ...(url.searchParams.get("t") === "1" ? { stealBase: `${siteOrigin}/u/${row.username}/steal/`, stealIds: stealIdsOf(row.layout_json) } : {}),
   };
   const doc = renderProfileDocument(compiled, data, { mediaOrigin, script, viewer });
   return new Response(doc, {
     headers: { ...profileHeaders(compiled, mediaOrigin, siteOrigin, script), "Cache-Control": "private, no-cache", "Content-Type": "text/html; charset=utf-8" },
   });
+}
+
+/** The boxes that get "Steal this!": decided from the saved layout, the same way the steal pages decide. */
+function stealIdsOf(layoutJson: string | null): string[] {
+  try {
+    return layoutJson ? stealableBoxes(JSON.parse(layoutJson) as Layout, STOCK_HTML).map((b) => b.id) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The script runtime. Loaded by sandboxed (opaque-origin) profile frames and the editor preview. */

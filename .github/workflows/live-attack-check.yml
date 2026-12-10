@@ -81,7 +81,7 @@ jobs:
              DELETE FROM link_stats WHERE domain GLOB '*.test' OR domain = 'test';" > /dev/null
           echo "Test account, invite and .test link stats removed."
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: live-attack-report

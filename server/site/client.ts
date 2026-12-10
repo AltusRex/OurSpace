@@ -621,5 +621,27 @@ body.profile-view .site-foot{display:none}
   body.profile-view .profile-bar img.avatar{width:32px;height:32px}
 }
 .new-message button{margin-top:0}
+.welcome-toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;box-sizing:border-box;width:max-content;max-width:calc(100vw - 32px);padding:10px 14px;background:var(--panel);color:var(--ink);border:2px solid var(--accent);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.welcome-toast .button.small{margin:0}
+.welcome-toast .close{margin-left:4px;font-size:20px;line-height:1;text-decoration:none;color:var(--muted)}
+.welcome-form fieldset{border:0;padding:0;margin:0 0 18px}
+.welcome-form legend{font-size:16px;font-weight:bold;color:var(--brand-2);padding:0}
+.welcome-form legend .hint{font-weight:normal;font-size:13px;color:var(--muted)}
+.welcome .body>p:first-of-type,.welcome-form{max-width:620px}
+.look-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:8px}
+.look-choice{margin:0;font-weight:normal}
+.look-choice input{position:absolute;opacity:0;width:1px;height:1px}
+.look-choice .look-card{display:flex;flex-direction:column;gap:4px;height:100%;box-sizing:border-box;padding:8px;border:2px solid var(--line);border-radius:6px;background:var(--field);cursor:pointer}
+.look-choice input:checked+.look-card{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.look-choice input:focus-visible+.look-card{outline:2px solid var(--accent);outline-offset:2px}
+.look-choice .look-swatch{display:block;width:100%;height:28px;border-radius:4px;border:1px solid rgba(0,0,0,.2)}
+.look-choice .blurb{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;vertical-align:middle}
+.warn{padding:8px 10px;border-left:4px solid var(--accent);background:var(--bg)}
+.make-it-yours .checklist{list-style:none;margin:0;padding:0}
+.make-it-yours .checklist li{padding:4px 0 4px 26px;position:relative}
+.make-it-yours .checklist li::before{content:"";position:absolute;left:0;top:7px;width:14px;height:14px;border:2px solid var(--brand-2);border-radius:3px}
+.make-it-yours .checklist li.done{color:var(--muted)}
+.make-it-yours .checklist li.done::before{background:var(--good);border-color:var(--good)}
 time[data-local]{white-space:nowrap}
 `.trim();

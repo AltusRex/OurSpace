@@ -42,11 +42,12 @@ export type StatEvent =
   | "box-stolen"
   | "box-joined"
   | "steal-on"
-  | "steal-off";
+  | "steal-off"
+  | "welcome-done";
 
 const ROUTES: [RegExp, string][] = [
   [/^\/$/, "/"],
-  [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback|bulletins|privacy|terms|licenses)$/, ""],
+  [/^\/(login|logout|recover|settings|admin|edit|friends|messages|invites|feedback|bulletins|privacy|terms|licenses|welcome|goodbye|people)$/, ""],
   [/^\/bulletins\/delete$/, ""],
   [/^\/join\/[^/]+$/, "/join/:invite"],
   [/^\/u\/[^/]+$/, "/u/:name"],

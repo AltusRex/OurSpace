@@ -98,13 +98,15 @@ body.editor-page{margin:0}
   .head p{display:none}
   .controls{gap:6px}
   .controls #live{display:none}
-  .controls button,.layout-tools summary{min-height:32px;padding:4px 8px;font-size:13px}
+  .controls button,.layout-tools summary,.controls a.start-over{min-height:32px;padding:4px 8px;font-size:13px}
   .save-state{font-size:12px}
 }
 .site-bar .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#ff6600;color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:bold}
 .save-state{font-size:13px;color:#dbe6ff}
 .save-state.unsaved{color:#ffcc66;font-weight:bold}
 .controls a.button-link{color:#fff;font-size:14px}
+.controls a.start-over{display:inline-flex;align-items:center;min-height:36px;box-sizing:border-box;padding:6px 10px;border:1px solid #8fb0e8;border-radius:4px;color:#fff;font-size:14px;text-decoration:none}
+.controls a.start-over:hover{background:rgba(255,255,255,.12)}
 #script-preview{display:block;width:100%;height:75vh;border:0;background:#fff}
 .frame-outer.running{height:auto!important;overflow:visible}
 .script-help ul{margin:6px 0;padding-left:20px}

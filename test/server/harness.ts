@@ -113,3 +113,11 @@ export async function inviteLink(env: Env, adminCookie: string, note = "friend")
   if (!m) throw new Error("no invite link on page");
   return m[1];
 }
+
+/**
+ * Gives every member without a saved design an empty one. The editor sends members who have
+ * never saved a design to "Make it yours" first, so tests about the editor page start here.
+ */
+export function designAll(env: Env): void {
+  env.DB.raw.exec(`UPDATE profiles SET layout_json = '{"version":1,"containers":[]}' WHERE layout_json IS NULL`);
+}

@@ -1,6 +1,6 @@
 /** The menu bar overhaul: five everyday links, Create and You menus, the slim profile line. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { BOOT, call, clearFriendships, inviteLink, join, makeEnv, type Env } from "./harness.js";
+import { BOOT, designAll, call, clearFriendships, inviteLink, join, makeEnv, type Env } from "./harness.js";
 
 let env: Env;
 let admin: string;
@@ -41,6 +41,7 @@ describe("top bar", () => {
   });
 
   it("is the same bar in the editor", async () => {
+    designAll(env);
     const page = await text(pal, "/edit");
     expect(page).toContain('<details class="nav-menu"><summary class="nav">Create</summary>');
     expect(page).toContain('<details class="nav-menu nav-you">');

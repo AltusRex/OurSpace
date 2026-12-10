@@ -393,6 +393,7 @@ export function profilePage(
   source = false,
   block: Html = html``,
   iBlocked = false,
+  welcome = false,
 ): Html {
   const mine = user.username === owner.username;
   // One slim line in the site bar: who this is (with their pages in a small menu) and the main action.
@@ -412,7 +413,9 @@ ${mine ? html`<a class="button small bar-action" href="/edit">Design my profile<
     html`<iframe class="profile-frame" src="${frameSrc}" title="${owner.display_name}'s profile"
   sandbox="${sandbox}"${scripted ? html` data-scores="/u/${owner.username}/scores" data-via="${owner.username}"` : ""}
   allow="encrypted-media; picture-in-picture; fullscreen; autoplay"
-  referrerpolicy="no-referrer" loading="eager"></iframe>`,
+  referrerpolicy="no-referrer" loading="eager"></iframe>${welcome
+    ? html`<div class="welcome-toast" role="status"><b>Your profile is live!</b> <a class="button small" href="/edit">Design it more</a> <a class="button small secondary" href="/">Go to Home</a> <a href="/u/${owner.username}" class="close" aria-label="Close">×</a></div>`
+    : ""}`,
     { script: scripted, bodyClass: "profile-view", barExtra: line },
   );
 }
@@ -452,7 +455,7 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
       <button type="button" id="redo" class="edit-only" disabled title="Redo (Ctrl+Y)">Redo</button>
       <button type="button" id="live" aria-pressed="false" title="Hide the editor and see your profile as visitors will (Esc to go back)">Preview</button>
       <button type="button" id="save" class="primary" title="Publish (Ctrl+S)">Save profile</button>
-      <button type="button" id="pick-look" class="edit-only" title="Start from one of the ready-made looks">Pick a look</button>
+      <a id="start-over" class="start-over edit-only" href="/welcome" title="Answer a few questions and pick a new look">Start from scratch</a>
 
       <span id="save-state" class="save-state" role="status">Loading your profile…</span>
 
@@ -560,12 +563,6 @@ export function editorPage(user: SessionUser, contentOrigin = ""): Html {
     <p><b>Links</b> to your other socials are fine. Shop and donation links get removed when you save.</p>
   </div>
 </main>
-<dialog id="look-dialog" class="look-dialog" aria-labelledby="look-title">
-  <h2 id="look-title">Pick a look</h2>
-  <p id="look-intro">Start from one of these, then change anything you like. Nothing is published until you press Save profile.</p>
-  <div id="look-grid" class="look-grid"></div>
-  <div class="dialog-actions"><button type="button" id="look-close">Keep what I have</button></div>
-</dialog>
 <dialog id="check-dialog" aria-labelledby="check-title">
   <h2 id="check-title">Layout check</h2>
   <p id="check-headline"></p>

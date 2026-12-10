@@ -1,6 +1,6 @@
 /** UX audit batch 1: smaller paths through the site that used to be hidden or awkward. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { BOOT, call, follow, inviteLink, join, makeEnv, type Env } from "./harness.js";
+import { BOOT, designAll, call, follow, inviteLink, join, makeEnv, type Env } from "./harness.js";
 
 let env: Env;
 let writer: string;
@@ -88,6 +88,7 @@ describe("comments and friends", () => {
 describe("one menu everywhere", () => {
   it("the editor uses the main site menu, with the unread count", async () => {
     await call(env, "POST", "/messages/writer", { cookie: pal, form: { body: "yo" } });
+    designAll(env);
     const editor = await text(writer, "/edit");
     for (const link of ['href="/bulletins"', 'href="/messages">Messages <span class="count">1</span>', 'href="/library">Box library']) expect(editor).toContain(link);
   });

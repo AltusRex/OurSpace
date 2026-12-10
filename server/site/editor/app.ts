@@ -29,7 +29,7 @@ import { setupHtmlComposer } from "../../../playground/html-composer.js";
 import { setupHtmlTab } from "../../../playground/html-tab.js";
 import { apiLibrary, setupMyBoxes } from "../../../playground/my-boxes.js";
 import { setupSharedBlocks } from "../../../playground/shared-blocks.js";
-import { embedStandIns, galleryPresets, presetSwatches, PRESET_BLURBS } from "./preview.js";
+import { embedStandIns } from "./preview.js";
 
 interface ProfileApi {
   username: string;
@@ -355,37 +355,6 @@ boxesBox.addEventListener("input", () => {
   }
 });
 autoplay.addEventListener("change", () => schedule(0));
-// The template gallery: a card per look, with its colours.
-const lookDialog = $<HTMLDialogElement>("look-dialog");
-let firstLook = false;
-function openLooks(first = false) {
-  firstLook = first;
-  $("look-intro").textContent = first
-    ? "Welcome! Pick a look to start from. You can change all of it, and nothing goes live until you Save."
-    : "Start from one of these and change anything you like. Undo brings your old one back, and nothing goes live until you Save.";
-  $("look-close").textContent = first ? "Start with the Classic look" : "Keep what I have";
-  lookDialog.showModal();
-}
-$<HTMLDivElement>("look-grid").replaceChildren(
-  ...galleryPresets(PRESETS).map(([key, p]) => {
-    const card = Object.assign(document.createElement("button"), { type: "button", className: "look-card" });
-    const swatch = Object.assign(document.createElement("span"), { className: "look-swatch" });
-    swatch.setAttribute("aria-hidden", "true");
-    for (const c of presetSwatches(p.layout)) swatch.append(Object.assign(document.createElement("i"), { style: `background:${c}` }));
-    card.append(swatch, Object.assign(document.createElement("b"), { textContent: p.label }), Object.assign(document.createElement("span"), { className: "blurb", textContent: PRESET_BLURBS[key] ?? "" }));
-    card.addEventListener("click", () => {
-      lookDialog.close();
-      editor.select(null);
-      store.set(livePreset(structuredClone(PRESETS[key].layout)), "file");
-      reportUX("ux-template-picked");
-      showSaveState();
-    });
-    return card;
-  }),
-);
-$("pick-look").addEventListener("click", () => openLooks(false));
-$("look-close").addEventListener("click", () => lookDialog.close());
-lookDialog.addEventListener("close", () => { if (firstLook) showSaveState(); firstLook = false; });
 undoBtn.addEventListener("click", () => store.undo());
 redoBtn.addEventListener("click", () => store.redo());
 $("download").addEventListener("click", () => downloadLayout(store.layout));
@@ -571,10 +540,8 @@ function showCheck(report: CheckReport, openLabel: string, open: (l: Layout) => 
   store.reset(start, "init");
   ready = true;
   reportUX("ux-editor-ready", performance.now() - editorStarted);
-  showSaveState(api.layout ? "All changes saved" : "Not published yet: pick a look or start editing, then Save");
+  showSaveState(api.layout ? "All changes saved" : "Not published yet. Press Save when you're ready.");
   modes.syncActive();
-  // A brand-new member: offer the looks before anything else (unless they came to add a library box).
-  if (!api.layout && !new URLSearchParams(location.search).has("block")) openLooks(true);
   // Opened from "Add to my profile" in the block library.
   await sharedBlocks.addFromAddress();
 

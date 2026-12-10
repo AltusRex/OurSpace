@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Layout } from "../../src/model.js";
-import { BOOT, call, CONTENT, cookieFrom, fetchContent, inviteLink, join, makeEnv, saveLayout, SITE, type Env, clearFriendships } from "./harness.js";
+import { BOOT, designAll, call, CONTENT, cookieFrom, fetchContent, inviteLink, join, makeEnv, saveLayout, SITE, type Env, clearFriendships } from "./harness.js";
 import { fakeFetch, PNG } from "./net.js";
 
 let env: Env;
@@ -193,6 +193,7 @@ describe("saving a profile", () => {
   });
 
   it("serves the editor page with its own CSP", async () => {
+    designAll(env);
     const res = await call(env, "GET", "/edit", { cookie });
     const csp = res.headers.get("Content-Security-Policy")!;
     expect(csp).toContain("script-src 'self'");

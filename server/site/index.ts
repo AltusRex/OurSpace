@@ -16,6 +16,8 @@ import * as people from "./people.js";
 import * as social from "./social.js";
 import { MAX_LAYOUT_BYTES, saveProfile, loadBlocklist } from "./profile-api.js";
 import { hustleCheck } from "../shared/hustle.js";
+import { checkDetails, cleanDisplayName } from "./details.js";
+import * as welcome from "./welcome.js";
 import { DUMMY_RECORD, hashForStorage, normalizeUsername, parseClientKey, PASSWORD_SCHEME, USERNAME_RE, verifyPassword } from "../shared/passwords.js";
 import { clearFailures, isLocked, pruneThrottle, LOGIN_PER_IP, LOGIN_PER_USER, recordFailure, RECOVER_PER_USER } from "../shared/throttle.js";
 import { base32Decode, base32Encode, newTotpSecret, totpContext, verifyTotp } from "../shared/totp.js";
@@ -163,7 +165,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/admin/trace") return requireAdmin(ctx, (u) => photos.tracePage(ctx, u));
     if (profile) return requireUser(ctx, (u) => profileView(ctx, u, profile[1]));
     if (comments && !comments[2]) return requireUser(ctx, (u) => commentsView(ctx, u, comments[1].toLowerCase()));
-    if (path === "/edit") return requireUser(ctx, (u) => page(views.editorPage(u, new URL(env.CONTENT_ORIGIN).origin), 200, { "Content-Security-Policy": editorCsp(new URL(env.CONTENT_ORIGIN).origin, EMBED_ORIGINS) }));
+    if (path === "/welcome") return requireUser(ctx, (u) => welcome.welcomeGet(ctx, u));
+    if (path === "/edit") return requireUser(ctx, (u) => editorView(ctx, u));
     if (path === "/api/profile") return ctx.user ? profileGet(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/api/photos") return ctx.user ? photos.listApi(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/api/audio") return ctx.user ? json((await audio.ownTracks(ctx.db, ctx.user.id)).map(t => ({ ref: `media:audio-${t.id}`, url: audioUrl(env.CONTENT_ORIGIN, t.object_key), title: t.title }))) : json({ error: "Sign in first." }, 401);
@@ -250,6 +253,7 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
     if (path === "/spaces/clear") return requireUser(ctx, (u) => spaces.clear(ctx, u));
     if (path === "/spaces/write") return ctx.user ? spaces.write(ctx, ctx.user) : json({ error: "Sign in first." }, 401);
     if (path === "/spaces/leave") return requireUser(ctx, (u) => spaces.leave(ctx, u));
+    if (path === "/welcome") return requireUser(ctx, (u) => welcome.welcomePost(ctx, u));
     if (path === "/invites") return requireInviter(ctx, (u) => invites.createPost(ctx, u));
     if (path === "/invites/revoke") return requireInviter(ctx, (u) => invites.revokePost(ctx, u));
     if (path === "/feedback") return requireUser(ctx, (u) => feedback.feedbackPost(ctx, u));
@@ -263,13 +267,23 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
 async function homeView(ctx: Ctx): Promise<Response> {
   const u = ctx.user;
   if (!u) return page(views.homePage(null));
-  const [members, board, fresh, bdays] = await Promise.all([social.newMembersPanel(ctx, u), bulletins.loadBoard(ctx, u, 5), bulletins.newBulletinCount(ctx, u), birthdays.upcomingBirthdays(ctx, u)]);
+  const [members, board, fresh, bdays, checklist] = await Promise.all([social.newMembersPanel(ctx, u), bulletins.loadBoard(ctx, u, 5), bulletins.newBulletinCount(ctx, u), birthdays.upcomingBirthdays(ctx, u), welcome.makeItYoursPanel(ctx, u)]);
   const counts = await social.newForYouCounts(ctx, u, fresh);
   const boardPanel = html`<section class="panel"><h1>Bulletin board</h1><div class="body">${
     board.length ? bulletins.bulletinList(u, board, ctx.now) : html`<p class="muted">No bulletins from your friends right now.</p>`
   }<p><a href="/bulletins">See all bulletins or post one</a></p></div></section>`;
   const notice = ctx.url.searchParams.get("reset") ? "Password changed. You're signed out everywhere else." : undefined;
-  return page(views.homePage(u, html`${social.newForYouPanel(u, counts)}${birthdays.birthdaysPanel(bdays)}${boardPanel}${members}`, notice));
+  return page(views.homePage(u, html`${checklist}${social.newForYouPanel(u, counts)}${birthdays.birthdaysPanel(bdays)}${boardPanel}${members}`, notice));
+}
+
+/** The editor. A member who has never saved a design goes through "Make it yours" first. */
+async function editorView(ctx: Ctx, u: SessionUser): Promise<Response> {
+  if (!ctx.url.searchParams.has("block")) {
+    const designed = await ctx.db.prepare("SELECT 1 AS x FROM profiles WHERE user_id = ? AND layout_json IS NOT NULL").bind(u.id).first();
+    if (!designed) return redirect("/welcome");
+  }
+  const origin = new URL(ctx.env.CONTENT_ORIGIN).origin;
+  return page(views.editorPage(u, origin), 200, { "Content-Security-Policy": editorCsp(origin, EMBED_ORIGINS) });
 }
 
 /* ---------------------------------------------------------------- sign in */
@@ -334,12 +348,7 @@ async function joinGet(ctx: Ctx, token: string): Promise<Response> {
   return page(views.joinPage(token, base32Encode(newTotpSecret()), {}, undefined, grant.kind === "bootstrap", grant.kind === "invite" ? grant.invitedBy : null));
 }
 
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
-
-export function cleanDisplayName(raw: string): string | null {
-  const name = raw.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim();
-  return name.length >= 1 && [...name].length <= 40 ? name : null;
-}
+export { cleanDisplayName };
 
 async function joinPost(ctx: Ctx, token: string): Promise<Response> {
   const grant = await findInvite(ctx, token);
@@ -421,7 +430,8 @@ async function joinPost(ctx: Ctx, token: string): Promise<Response> {
   const session = await newSession(db, user!.id, ctx.now);
   await db.batch(session.statements);
   ctx.track("signup");
-  return redirect(`/u/${username}`, { "Set-Cookie": session.cookie });
+  // Straight into "Make it yours", so nobody lands on an empty profile.
+  return redirect("/welcome", { "Set-Cookie": session.cookie });
 }
 
 /* ---------------------------------------------------------------- recovery */
@@ -557,18 +567,11 @@ async function updateProfileSettings(ctx: Ctx, u: SessionUser): Promise<Response
   if (!form) return profileSettings(ctx, u, undefined, "That form didn't come through. Try again.", 400);
   const draft = { displayName: form.get("display_name") ?? "", headline: form.get("headline") ?? "", mood: form.get("mood") ?? "", birthMonth: form.get("birth_month") ?? "", birthDay: form.get("birth_day") ?? "" };
   const fail = (error: string) => profileSettings(ctx, u, draft, error, 400);
-  const name = cleanDisplayName(draft.displayName);
-  if (!name) return fail("Choose a display name of 1 to 40 characters.");
-  const clean = (s: string) => s.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim();
-  const headline = clean(draft.headline), mood = clean(draft.mood);
-  if ([...headline].length > 160 || [...mood].length > 60) return fail("Headlines can have up to 160 characters and moods up to 60.");
+  const checked = await checkDetails(ctx.db, draft);
+  if (!checked.ok) return fail(checked.error);
+  const { name, headline, mood } = checked;
   const bday = birthdays.parseBirthday(draft.birthMonth, draft.birthDay);
   if (bday === "invalid") return fail("Pick both a month and a day for your birthday, or leave both blank.");
-  const blocked = await loadBlocklist(ctx.db);
-  for (const [label, value] of [["Display name", name], ["Headline", headline], ["Mood", mood]]) {
-    const why = hustleCheck(value, blocked);
-    if (why) return fail(`${label} ${why}. OurSpace is hustle-free.`);
-  }
   await ctx.db.batch([
     ctx.db.prepare("UPDATE users SET display_name = ?, birth_month = ?, birth_day = ? WHERE id = ?").bind(name, bday?.month ?? null, bday?.day ?? null, u.id),
     ctx.db.prepare("INSERT INTO profiles (user_id, headline, mood, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET headline = excluded.headline, mood = excluded.mood").bind(u.id, headline, mood, ctx.now),
@@ -700,7 +703,7 @@ async function profileView(ctx: Ctx, u: SessionUser, rawName: string): Promise<R
   // Friends (and the owner) see a birthday note in the bar on the day itself.
   const bday = rel === "self" || rel === "friends" ? await birthdays.loadBirthday(ctx.db, owner.id) : null;
   const birthdayToday = !!bday && birthdays.daysUntil(bday, ctx.now) === 0;
-  return page(views.profilePage(u, { ...owner, picture, birthdayToday }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted, stealable, allowsSteal || owner.id === u.id, blockHtml, blocked === "i-blocked"));
+  return page(views.profilePage(u, { ...owner, picture, birthdayToday }, src, profileSandbox({ frameOrigins }, scripted), bar, scripted, stealable, allowsSteal || owner.id === u.id, blockHtml, blocked === "i-blocked", owner.id === u.id && ctx.url.searchParams.has("welcome")));
 }
 
 async function commentsView(ctx: Ctx, u: SessionUser, name: string, commentError?: { error: string; draft: string }): Promise<Response> {

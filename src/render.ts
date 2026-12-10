@@ -17,7 +17,6 @@ import { containerType, EXTRA_HTML_KEY, esc } from "./containers.js";
 import { ID_PREFIX, ROOT_CLASS, TYPE_CLASS_PREFIX } from "./css.js";
 import type { ProfileData, Viewer } from "./model.js";
 import type { ScriptLimits } from "./script/limits.js";
-import { DEFAULT_BOX_TYPES } from "./steal.js";
 import { EFFECTS_CSS, weatherHtml } from "./effects.js";
 import { parseSpaceTags } from "./script/spaces.js";
 
@@ -127,7 +126,7 @@ export function renderProfileDocument(profile: CompiledProfile, data: ProfileDat
 <meta name="referrer" content="no-referrer">
 <title>${esc(data.user.name)}</title>
 <style>${BASE_CSS}</style>
-<style>${profile.css}</style>${viewer.straightenBoxes ? `\n<style>.sc-root .sc-box{rotate:none!important}</style>` : ""}${stealBaseOf(viewer) ? `\n<style>${STEAL_CSS}</style>` : ""}
+<style>${profile.css}</style>${viewer.straightenBoxes ? `\n<style>.sc-root .sc-box{rotate:none!important}</style>` : ""}${stealBaseOf(viewer) && viewer.stealIds?.length ? `\n<style>${STEAL_CSS}</style>` : ""}
 </head>
 <body>
 ${body}${profile.effects ? weatherHtml(profile.effects) : ""}${script}
@@ -157,7 +156,7 @@ export function renderBody(profile: CompiledProfile, data: ProfileData, viewer: 
   const hostIds = new Set((profile.boxScripts ?? []).filter((s) => parseSpaceTags(s.script).hosts.length > 0).map((s) => s.box));
   const hosts = (c: CompiledContainer): boolean => hostIds.has(c.id) || c.children.some(hosts);
   const stealLink = (c: CompiledContainer): string => {
-    if (!stealBase || c.noSteal || c.fromTemplate || DEFAULT_BOX_TYPES.has(c.type)) return "";
+    if (!stealBase || c.noSteal || !viewer.stealIds?.includes(c.id)) return "";
     const join = hosts(c);
     const label = join ? "Join this!" : "Steal this!";
     const what = c.title ? `${label} Copy “${c.title.replace(/\{name\}/g, data.user.name).slice(0, 60)}” to your editor` : `${label} Copy this box to your editor`;

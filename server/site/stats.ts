@@ -56,6 +56,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/u\/[^/]+\/photos$/, "/u/:name/photos"],
   [/^\/u\/[^/]+\/blog$/, "/u/:name/blog"],
   [/^\/u\/[^/]+\/steal(\/[^/]+)?$/, "/u/:name/steal"],
+  [/^\/u\/[^/]+\/source$/, "/u/:name/source"],
   [/^\/blog$/, ""],
   [/^\/library$/, ""],
   [/^\/library\/\d+\/delete$/, "/library/:id/delete"],

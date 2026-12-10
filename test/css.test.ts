@@ -7,6 +7,21 @@ describe("scoping and aliases", () => {
     const { css: out } = css("body{color:red} html{color:blue} :root{--x:1} profile{margin:0}");
     expect(out).toBe(".sc-root{color:red}.sc-root{color:blue}.sc-root{--x:1}.sc-root{margin:0}");
   });
+  it("copies only scrollbar-width and scrollbar-color from the profile root onto the document", () => {
+    expect(css("body{color:red;scrollbar-width:thin;scrollbar-color:#C99A2E transparent}").css).toBe(
+      ".sc-root{color:red;scrollbar-width:thin;scrollbar-color:#C99A2E transparent}html{scrollbar-width:thin;scrollbar-color:#C99A2E transparent}",
+    );
+    expect(css("@media (prefers-color-scheme:light){:root{scrollbar-color:#8A6414 transparent}}").css).toBe(
+      "@media (prefers-color-scheme:light){.sc-root{scrollbar-color:#8A6414 transparent}html{scrollbar-color:#8A6414 transparent}}",
+    );
+  });
+  it("never lets anything else reach the document root", () => {
+    // Only a rule for the profile root alone is copied, and only its scrollbar declarations.
+    expect(css("body p, html{scrollbar-width:none}").css).toBe(".sc-root p,.sc-root{scrollbar-width:none}");
+    expect(css("body{background:url(https://x.test/a.png);position:fixed;scrollbar-width:none}").css).toMatch(/html\{scrollbar-width:none\}$/);
+    expect(css("body{color:red}").css).not.toContain("html");
+    expect(css("@keyframes k{from{scrollbar-color:red blue}}").css).not.toContain("html");
+  });
   it("prefixes every other selector with .sc-root", () => {
     expect(css("a:hover, div > p, *{color:red}").css).toBe(".sc-root a:hover,.sc-root div>p,.sc-root *{color:red}");
   });

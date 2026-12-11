@@ -27,6 +27,7 @@ export function page(title: string, user: SessionUser | null, content: Html, opt
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
+<meta name="google-site-verification" content="wl-iIl7Hq4Wtv96YsFbJz5M044P2AMxaKaJHXuG0dNA">
 <title>${title} | OurSpace</title>
 <link rel="stylesheet" href="/static/site.css?v=${ASSET_VERSION}">
 <script src="/static/auth.js?v=${ASSET_VERSION}" defer></script>

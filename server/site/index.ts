@@ -45,6 +45,7 @@ import * as privacy from "./privacy.js";
 import * as library from "./library.js";
 import * as steal from "./steal.js";
 import { asset, formError, json, page, requireAdmin, requireInviter, requireUser, safeNext, type Ctx } from "./context.js";
+import { robotsTxt, sitemapXml } from "./seo.js";
 
 const EMBED_ORIGINS = Object.values(EMBED_PROVIDERS).map((p) => p.origin);
 
@@ -91,6 +92,8 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   const url = new URL(req.url);
   const path = url.pathname;
   const method = req.method === "HEAD" ? "GET" : req.method;
+  // Share previews need absolute links in the page head (the preview image).
+  views.setSiteOrigin(url.origin);
 
   if (method === "GET" && path === "/static/site.css") return asset(SITE_CSS, "text/css; charset=utf-8");
   if (method === "GET" && path === "/static/auth.js") return asset(CLIENT_JS, "text/javascript; charset=utf-8");
@@ -105,7 +108,15 @@ async function route(req: Request, env: SiteEnv, events: StatEvent[], exec?: { w
   }
   if (method === "GET" && path === "/goodbye") return page(views.messagePage(null, "Account deleted", "Your account and everything in it are gone. Thanks for being part of OurSpace."));
   if (method === "GET" && path === "/licenses") return asset(legal.noticesText, "text/plain; charset=utf-8");
-  if (method === "GET" && path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8");
+  if (method === "GET" && path === "/robots.txt") return asset(robotsTxt(url.origin), "text/plain; charset=utf-8");
+  if (method === "GET" && path === "/sitemap.xml") return asset(sitemapXml(url.origin), "application/xml; charset=utf-8");
+  if (method === "GET" && (path === "/favicon.svg" || path === "/static/og.jpg")) {
+    if (!env.ASSETS) return new Response("Not found", { status: 404 });
+    const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin), { headers: req.headers }));
+    const headers = new Headers(res.headers);
+    headers.set("Cache-Control", "public, max-age=86400");
+    return new Response(res.body, { status: res.status, headers });
+  }
 
   if (method !== "GET" && method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD, POST" } });
   if (method === "POST" && !isSameOrigin(req)) return new Response("Cross-site form posts are not allowed.", { status: 403 });

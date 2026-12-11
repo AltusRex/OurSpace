@@ -85,7 +85,7 @@ const ROUTES: [RegExp, string][] = [
 
 /** A route pattern with names and tokens taken out, or "other". Static files aren't counted. */
 export function routeLabel(path: string): string | null {
-  if (path.startsWith("/static/") || path === "/robots.txt" || path === "/favicon.ico" || path === "/api/editor-diagnostics") return null;
+  if (path.startsWith("/static/") || path === "/robots.txt" || path === "/sitemap.xml" || path === "/favicon.svg" || path === "/favicon.ico" || path === "/api/editor-diagnostics") return null;
   for (const [re, label] of ROUTES) {
     const m = re.exec(path);
     if (m) return label === "" ? path : label.replace("$1", m[1] ?? "");

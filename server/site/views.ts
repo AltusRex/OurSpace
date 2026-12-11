@@ -9,6 +9,7 @@ import { SCRIPT_SETTINGS, MEDIA_SETTINGS, EMBED_SETTINGS } from "../shared/setti
 import type { AudioUsage } from "./audio.js";
 import { CLIENT_JS, SITE_CSS } from "./client.js";
 import { activityPanel, dailyTable, type DailyStatRow, type HourlyStatRow } from "./activity.js";
+import { SITE_DESCRIPTION } from "./seo.js";
 export type { DailyStatRow, HourlyStatRow } from "./activity.js";
 
 /** Changes whenever the site's own CSS or script changes, so browsers never keep an old copy. */
@@ -20,7 +21,25 @@ function contentHash(text: string): string {
   return (h >>> 0).toString(36);
 }
 
-export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string; photos?: boolean; barExtra?: Html } = {}): Html {
+/** The site's own address, for the absolute image link in share previews. Set once per request. */
+let siteOrigin = "";
+export function setSiteOrigin(origin: string): void {
+  siteOrigin = origin.replace(/\/+$/, "");
+}
+
+/** Link preview cards (Slack, Discord, iMessage, X) read these Open Graph tags. */
+function socialMeta(fullTitle: string, description: string): Html {
+  const image = `${siteOrigin}/static/og.jpg`;
+  return html`<meta property="og:site_name" content="OurSpace">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${fullTitle}">
+<meta property="og:description" content="${description}">
+<meta property="og:image" content="${image}">
+<meta property="og:image:alt" content="The OurSpace logo on a navy background">
+<meta name="twitter:card" content="summary_large_image">`;
+}
+
+export function page(title: string, user: SessionUser | null, content: Html, opts: { script?: boolean; bodyClass?: string; photos?: boolean; barExtra?: Html; description?: string } = {}): Html {
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -28,7 +47,11 @@ export function page(title: string, user: SessionUser | null, content: Html, opt
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
 <meta name="google-site-verification" content="wl-iIl7Hq4Wtv96YsFbJz5M044P2AMxaKaJHXuG0dNA">
+<meta name="description" content="${opts.description ?? SITE_DESCRIPTION}">
+<meta name="theme-color" content="#003366">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>${title} | OurSpace</title>
+${socialMeta(`${title} | OurSpace`, opts.description ?? SITE_DESCRIPTION)}
 <link rel="stylesheet" href="/static/site.css?v=${ASSET_VERSION}">
 <script src="/static/auth.js?v=${ASSET_VERSION}" defer></script>
 ${opts.photos ? html`<script src="/static/photos.js?v=${ASSET_VERSION}" defer></script>` : ""}
